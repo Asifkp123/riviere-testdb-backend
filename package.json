@@ -1,0 +1,30 @@
+{
+  "name": "riviere-cloud-backend",
+  "version": "1.0.0",
+  "description": "Production-ready cloud backend for Rivire, optimized for Google Cloud Run deployment.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [
+    "riviere",
+    "backend",
+    "api",
+    "nodejs",
+    "express",
+    "cloud",
+    "google-cloud-run"
+  ],
+  "author": "Spinecodes",
+  "license": "ISC",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^17.3.1",
+    "express": "^5.2.1",
+    "firebase-admin": "^13.6.1"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.11"
+  }
+}
