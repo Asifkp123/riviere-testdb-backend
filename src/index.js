@@ -1,6 +1,7 @@
 const express = require("express");
 const cors = require("cors");
-const todayDeliveryOverview = require("./functions");
+const todayDeliveryOverview = require("./today_delivery_overview");
+const updateFiveGallonStock = require("./stock-update");
 
 const app = express();
 app.use(cors());
@@ -29,6 +30,8 @@ app.get("/api/today-delivery-overview", async (req, res) => {
     });
   }
 });
+
+app.post("/api/update-five-gallon-stock", (req, res) => updateFiveGallonStock(req, res));
 
 const PORT = process.env.PORT || 8080;
 
