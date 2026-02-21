@@ -547,7 +547,7 @@ module.exports = async function updateFiveGallonStock(req, res) {
         try {
             await Promise.all([
                 batch.commit(),
-                lastBillStockUpdate(loginUserId, billId),
+                lastBillStockUpdate(loginUserId, billId, loginJobRole, routeIdList),
             ]);
 
             console.log(`WRITE SUCCESS | WRITE #1 | STOCKS/${docId}/PRODUCTS/${filledFiveGallonId} | STOCK=${updatedStock} | Written successfully`);
@@ -564,7 +564,21 @@ module.exports = async function updateFiveGallonStock(req, res) {
         }
 
         console.log("--- Stock Update Successfully Completed ---");
-        return res.status(200).json({ success: true, message: "Stock updated successfully." });
+        return res.status(200).json({
+            success: true,
+            message: "Stock Update Successfully Completed",
+            data: {
+                updatedStock,
+                updatedEmptyStock,
+                actualFilledGallonStock,
+                actualEmptyGallonStock,
+                fiveGallonBottleCount,
+                damageFilledSum,
+                focBottleCount,
+                mfocBottleCount,
+                damageEmptySum
+            }
+        });
 
     } catch (e) {
         console.error(`ERROR | updateFiveGallonStock | Unhandled top-level error | Error: ${e.message}`);
@@ -575,18 +589,61 @@ module.exports = async function updateFiveGallonStock(req, res) {
 // ===============================
 // HELPER: lastBillStockUpdate (WRITE #7)
 // ===============================
-async function lastBillStockUpdate(loginUserId, billId) {
+async function lastBillStockUpdate(loginUserId, billId, loginJobRole, routeIdList) {
     try {
-        await db.collection("BILLS").doc(billId).set(
-            {
-                LAST_STOCK_UPDATE_BY: loginUserId,
-                LAST_STOCK_UPDATE_AT: admin.firestore.FieldValue.serverTimestamp()
-            },
-            { merge: true }
-        );
-        console.log(`WRITE SUCCESS | WRITE #7 | lastBillStockUpdate | BILLS/${billId} | LAST_STOCK_UPDATE_BY=${loginUserId} | Written successfully`);
+        const addedDate = new Date();
+
+        let docId;
+        if (loginJobRole !== "Salesman") {
+            docId = loginUserId;
+        } else {
+            if (!routeIdList || routeIdList.length === 0) {
+                console.log("lastBillStockUpdate | No route ID available for this staff. Skipping.");
+                return;
+            }
+            docId = routeIdList[0];
+        }
+
+        console.log(`lastBillStockUpdate | START | docId=${docId} | billId=${billId} | loginJobRole=${loginJobRole}`);
+
+        const stockSnapshot = await db
+            .collection("STOCKS")
+            .doc(docId)
+            .collection("PRODUCTS")
+            .get();
+
+        if (stockSnapshot.empty) {
+            console.log(`lastBillStockUpdate | STOCKS/${docId}/PRODUCTS is empty. Skipping writes.`);
+            return;
+        }
+
+        console.log(`lastBillStockUpdate | READ SUCCESS | STOCKS/${docId}/PRODUCTS | docs=${stockSnapshot.size}`);
+
+        const productWritePromises = stockSnapshot.docs.map((productDoc) => {
+            const map = productDoc.data();
+            return db
+                .collection("LAST_BILL_STOCK")
+                .doc(billId)
+                .collection("PRODUCTS_STOCK")
+                .doc(productDoc.id)
+                .set(map);
+        });
+
+        await Promise.all(productWritePromises);
+        console.log(`lastBillStockUpdate | WRITE SUCCESS | LAST_BILL_STOCK/${billId}/PRODUCTS_STOCK | totalProducts=${stockSnapshot.size} | Written successfully`);
+
+        await db.collection("LAST_BILL_STOCK").doc(billId).set({
+            ADDED_DATE:       admin.firestore.Timestamp.fromDate(addedDate),
+            ADDED_DATE_MILLI: addedDate.getTime(),
+            BILL_ID:          billId,
+            ADDED_BY:         loginUserId,
+            FROM_WHERE:       "NEW",
+        });
+
+        console.log(`lastBillStockUpdate | WRITE SUCCESS | LAST_BILL_STOCK/${billId} | ADDED_BY=${loginUserId} | FROM_WHERE=NEW | Written successfully`);
+
     } catch (error) {
-        console.error(`WRITE ERROR | WRITE #7 | lastBillStockUpdate | BILLS/${billId} | Failed to write | Error: ${error.message}`);
+        console.error(`lastBillStockUpdate | WRITE ERROR | LAST_BILL_STOCK/${billId} | Failed | Error: ${error.message}`);
         throw error;
     }
 }
