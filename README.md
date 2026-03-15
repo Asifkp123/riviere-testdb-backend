@@ -193,11 +193,12 @@ gcloud auth login
 gcloud config set project <YOUR_GCP_PROJECT_ID>
 
 # Build and push image via Cloud Build, then deploy
-gcloud run deploy riviere-backend `
+gcloud run deploy riviere-cloud-functions-backend `
   --source . `
   --region us-central1 `
   --platform managed `
-  --allow-unauthenticated
+  --allow-unauthenticated `
+  --project nepoliclub-9b81f
 ```
 
 > ⚠️ **Important:** Do not commit `serviceAccountKey.json` to version control. Use [Google Secret Manager](https://cloud.google.com/secret-manager) or mount it as a Cloud Run secret.
