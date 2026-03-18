@@ -419,7 +419,7 @@ module.exports = async function updateFiveGallonStock(req, res) {
                     const agreementType = productData['AGREEMENT_TYPE'] ?? '';
                     let quantity = 0;
                     if (typeof productData['QUANTITY'] === 'number') {
-                        quantity = Math.trunc(productData['QUANTITY'] || 0) - Math.trunc(productData['FOC'] || 0);
+                        quantity = Math.trunc(productData['QUANTITY'] || 0) + Math.trunc(productData['FOC'] || 0);
                     }
 
                     if (productId !== '' && agreementType !== '') {
