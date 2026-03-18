@@ -189,9 +189,6 @@ docker run -p 8080:8080 riviere-backend
 # Authenticate
 gcloud auth login
 
-# Set the project
-gcloud config set project <YOUR_GCP_PROJECT_ID>
-
 # Build and push image via Cloud Build, then deploy
 gcloud run deploy riviere-cloud-functions-backend `
   --source . `
@@ -216,3 +213,4 @@ gcloud run deploy riviere-cloud-functions-backend `
 ## Author
 
 **Spinecodes** — Built for Rivière Mineral Water distribution operations.
+
