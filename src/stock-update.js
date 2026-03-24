@@ -441,7 +441,7 @@ module.exports = async function updateFiveGallonStock(req, res) {
                     const agreementType = productData['AGREEMENT_TYPE'] ?? '';
                     let quantity = 0;
                     if (typeof productData['QUANTITY'] === 'number') {
-                        quantity = Math.trunc(productData['QUANTITY']);
+                        quantity = Math.trunc(productData['QUANTITY'] || 0) + Math.trunc(productData['FOC'] || 0);
                     }
                     // ✅ FOC add
                     const focQty = typeof productData['FOC'] === 'number' ? Math.trunc(productData['FOC']) : 0;
