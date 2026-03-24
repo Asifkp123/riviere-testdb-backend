@@ -121,7 +121,7 @@ module.exports = async function updateFiveGallonStock(req, res) {
 
         let stockDoc, transferQuery, unloadedTransferQuery, sentTransferQuery,
             billDocs, fiveGallonResult, emptyGallonResult, focBottleResult,
-            mfocBottleResult, couponTransferDocs, couponBillDocs;
+            mfocBottleResult, couponTransferDocs, couponUnloadingDocs, couponBillDocs;
 
         try {
             [
@@ -135,6 +135,7 @@ module.exports = async function updateFiveGallonStock(req, res) {
                 focBottleResult,
                 mfocBottleResult,
                 couponTransferDocs,
+                couponUnloadingDocs,
                 couponBillDocs,
             ] = await Promise.all([
 
@@ -191,8 +192,14 @@ module.exports = async function updateFiveGallonStock(req, res) {
                     .where('TRANSFER_TO_STAFF_ID', '==', loginUserId)
                     .where('TRANSFER_TYPE', '==', 'COUPON_TRANSFER')
                     .where('TRANSFER_STATUS', '==', 'Approved')
+                    .where('TYPE', '==', 'LOADING')
                     .get(),
-
+                db.collection('STOCK_TRANSFER')
+                    .where('TRANSFER_TO_STAFF_ID', '==', loginUserId)
+                    .where('TRANSFER_TYPE', '==', 'COUPON_TRANSFER')
+                    .where('TRANSFER_STATUS', '==', 'Approved')
+                    .where('TYPE', '==', 'UNLOADING')
+                    .get(),
                 // READ #11 — BILLS: Coupon book docs (no date filter — all-time)
                 db.collection('BILLS')
                     .where('ADDED_BY_ID', '==', loginUserId)
@@ -345,7 +352,22 @@ module.exports = async function updateFiveGallonStock(req, res) {
             }
         }
         console.log(`PROCESS SUCCESS | READ #10 | STOCK_TRANSFER Coupon Transfers | uniqueCouponIds=${Object.keys(couponApprovedMap).length} | approvedMap=${JSON.stringify(couponApprovedMap)}`);
+        const couponUnloadingMap = {};
 
+        for (const doc of couponUnloadingDocs.docs) {
+            const data = doc.data();
+            const coupons = data['COUPONS'];
+            if (Array.isArray(coupons)) {
+                for (const coupon of coupons) {
+                    const couponId = coupon['couponId'] ?? '';
+                    const quantity = coupon['quantity'] ?? 0;
+                    if (couponId !== '') {
+                        couponUnloadingMap[couponId] = (couponUnloadingMap[couponId] ?? 0) + quantity;
+                    }
+                }
+            }
+        }
+        console.log(`PROCESS SUCCESS | READ #10 | UNLOADING | uniqueCouponIds=${Object.keys(couponUnloadingMap).length} | unloadingMap=${JSON.stringify(couponUnloadingMap)}`);
         // ===============================
         // 1️⃣3️⃣ PROCESS COUPON BILLS
         // ===============================
@@ -421,6 +443,9 @@ module.exports = async function updateFiveGallonStock(req, res) {
                     if (typeof productData['QUANTITY'] === 'number') {
                         quantity = Math.trunc(productData['QUANTITY']);
                     }
+                    // ✅ FOC add
+                    const focQty = typeof productData['FOC'] === 'number' ? Math.trunc(productData['FOC']) : 0;
+                    quantity = quantity + focQty;
 
                     if (productId !== '' && agreementType !== '') {
                         const targetProductId =
@@ -521,20 +546,26 @@ module.exports = async function updateFiveGallonStock(req, res) {
             otherProductWriteCount++;
         }
         console.log(`WRITE QUEUED | WRITE #5 SUMMARY | Other Products loop complete | totalProductsQueued=${otherProductWriteCount}`);
+        const allCouponIds = new Set([
+            ...Object.keys(couponApprovedMap),
+            ...Object.keys(couponUnloadingMap),
+            ...Object.keys(couponSoldMap),
+        ]);
 
         // WRITE #6 — STOCKS/{loginUserId}/PRODUCTS/{couponId} → { STOCK: finalCouponStock } (coupon loop)
         let couponWriteCount = 0;
-        for (const couponId of Object.keys(couponApprovedMap)) {
+        for (const couponId of allCouponIds) {
             const approvedQty = couponApprovedMap[couponId] ?? 0;
+            const unloadingQty = couponUnloadingMap[couponId] ?? 0;
             const soldQty = couponSoldMap[couponId] ?? 0;
-            const finalCouponStock = approvedQty - soldQty;
-
+            const finalCouponStock = approvedQty - unloadingQty - soldQty;
+            console.log(`DEBUG COUPON | couponId=${couponId} | Loaded=${approvedQty} | Unloaded=${unloadingQty} | Sold=${soldQty} | Final=${finalCouponStock}`);
             batch.set(
                 db.collection("STOCKS").doc(loginUserId).collection("PRODUCTS").doc(couponId),
                 { STOCK: finalCouponStock },
                 { merge: true }
             );
-            console.log(`WRITE QUEUED | WRITE #6 | STOCKS/${loginUserId}/PRODUCTS/${couponId} | Approved=${approvedQty} | Sold=${soldQty} | STOCK=${finalCouponStock}`);
+            console.log(`WRITE QUEUED | WRITE #6 | STOCKS/${loginUserId}/PRODUCTS/${couponId} | Approved=${approvedQty} | Unloading=${unloadingQty} | Sold=${soldQty} | STOCK=${finalCouponStock}`);
             couponWriteCount++;
         }
         console.log(`WRITE QUEUED | WRITE #6 SUMMARY | Coupon Stock loop complete | totalCouponsQueued=${couponWriteCount}`);
@@ -633,11 +664,11 @@ async function lastBillStockUpdate(loginUserId, billId, loginJobRole, routeIdLis
         console.log(`lastBillStockUpdate | WRITE SUCCESS | LAST_BILL_STOCK/${billId}/PRODUCTS_STOCK | totalProducts=${stockSnapshot.size} | Written successfully`);
 
         await db.collection("LAST_BILL_STOCK").doc(billId).set({
-            ADDED_DATE:       admin.firestore.Timestamp.fromDate(addedDate),
+            ADDED_DATE: admin.firestore.Timestamp.fromDate(addedDate),
             ADDED_DATE_MILLI: addedDate.getTime(),
-            BILL_ID:          billId,
-            ADDED_BY:         loginUserId,
-            FROM_WHERE:       "NEW",
+            BILL_ID: billId,
+            ADDED_BY: loginUserId,
+            FROM_WHERE: "NEW",
         });
 
         console.log(`lastBillStockUpdate | WRITE SUCCESS | LAST_BILL_STOCK/${billId} | ADDED_BY=${loginUserId} | FROM_WHERE=NEW | Written successfully`);
