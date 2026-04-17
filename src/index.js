@@ -1,9 +1,15 @@
 const express = require("express");
 const cors = require("cors");
+const compression = require("compression");
 const todayDeliveryOverview = require("./today_delivery_overview");
 const updateFiveGallonStock = require("./stock-update");
+const decrementInStocks = require("./decrementInStock");
 
 const app = express();
+app.use(compression({
+  level: 6,
+  threshold: 0
+}));
 app.use(cors());
 app.use(express.json());
 
@@ -32,6 +38,7 @@ app.get("/api/today-delivery-overview", async (req, res) => {
 });
 
 app.post("/api/update-five-gallon-stock", (req, res) => updateFiveGallonStock(req, res));
+app.post("/api/decrement-in-stocks", (req, res) =>  decrementInStocks(req, res));
 
 const PORT = process.env.PORT || 8080;
 
