@@ -433,6 +433,7 @@ module.exports = async function decrementInStocks(req, res) {
 
         // Bill products processing
         let allBillProducts = {};
+        
         let productSalesMap = {};
         let couponPlusCoolerQuantity = 0;
 
@@ -475,7 +476,7 @@ module.exports = async function decrementInStocks(req, res) {
                     let quantity = 0;
                     if (typeof couponData['QUANTITY'] === 'number') quantity = Math.trunc(couponData['QUANTITY']);
                     if (name.includes('J Coupon- 28+Cooler') || name.includes('U Coupon Cooler - 11')) {
-                       
+
                         couponPlusCoolerQuantity += quantity;
                     }
                 }
@@ -498,6 +499,11 @@ module.exports = async function decrementInStocks(req, res) {
                 }
             }
         }
+        const allProductIds = new Set([
+            ...Object.keys(productStockMap),
+            ...Object.keys(allBillProducts),
+            ...Object.keys(serviceReturnProductMap)
+        ]);
 
         // Batch write
         const batch = db.batch();
@@ -508,8 +514,7 @@ module.exports = async function decrementInStocks(req, res) {
 
         batch.set(stockRef.collection("PRODUCTS").doc(emptyFiveGallonId), { STOCK: updatedEmptyStock }, { merge: true });
         batch.set(stockRef, { EMPTY_FIVE_GALLON_BOTTLE_STOCK: updatedEmptyStock }, { merge: true });
-
-        for (const productId of Object.keys(allBillProducts)) {
+        for (const productId of allProductIds) {
             const totalLoadedQuantity = productStockMap[productId] ?? 0;
             const totalUnloadedQuantity = unloadedProductStockMap[productId] ?? 0;
             const totalSentQuantity = sentProductStockMap[productId] ?? 0;
@@ -521,6 +526,18 @@ module.exports = async function decrementInStocks(req, res) {
 
             batch.set(stockRef.collection("PRODUCTS").doc(productId), { STOCK: remainingStock }, { merge: true });
         }
+        // for (const productId of Object.keys(allBillProducts)) {
+        //     const totalLoadedQuantity = productStockMap[productId] ?? 0;
+        //     const totalUnloadedQuantity = unloadedProductStockMap[productId] ?? 0;
+        //     const totalSentQuantity = sentProductStockMap[productId] ?? 0;
+        //     const serviceReturnQuantity = serviceReturnProductMap[productId] ?? 0;
+
+        //     const actualTransferQuantity = (totalLoadedQuantity - totalUnloadedQuantity - totalSentQuantity) + serviceReturnQuantity;
+        //     const totalSoldQuantity = productSalesMap[productId] ?? 0;
+        //     const remainingStock = actualTransferQuantity - totalSoldQuantity;
+
+        //     batch.set(stockRef.collection("PRODUCTS").doc(productId), { STOCK: remainingStock }, { merge: true });
+        // }
 
         // Coupon stock update
         for (const couponId of Object.keys(couponApprovedMap)) {
