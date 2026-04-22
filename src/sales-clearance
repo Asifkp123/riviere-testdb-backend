@@ -1,0 +1,174 @@
+const admin = require("./firebase");
+const db = admin.firestore();
+
+// ====================== 1. FETCH SALES CLEARANCE ======================
+async function fetchSalesClearance(req, res) {
+    try {
+        const { lastDocId, limit = 20, searchQuery = "" } = req.body;
+        const pageSize = parseInt(limit);
+        const q = (searchQuery || "").trim().toLowerCase();
+        const qUpper = q.toUpperCase();
+
+        const today = new Date();
+        const todayStart = admin.firestore.Timestamp.fromDate(
+            new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0, 0, 0)
+        );
+        const todayEnd = admin.firestore.Timestamp.fromDate(
+            new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999)
+        );
+        const todayStartMs = todayStart.toMillis();
+        const todayEndMs = todayEnd.toMillis();
+
+        if (!q) {
+            let query = db.collection('BILLS')
+                .where('ADDED_BY_DATE', '>=', todayStart)
+                .where('ADDED_BY_DATE', '<=', todayEnd)
+                .orderBy('ADDED_BY_DATE', 'desc')
+                .limit(pageSize);
+
+            if (lastDocId) {
+                const lastDoc = await db.collection('BILLS').doc(lastDocId).get();
+                if (lastDoc.exists) query = query.startAfter(lastDoc);
+            }
+
+            const snapshot = await query.get();
+            const sales = [];
+            let lastVisible = null;
+            for (const doc of snapshot.docs) {
+                sales.push(mapDoc(doc, doc.data()));
+                lastVisible = doc.id;
+            }
+
+            return res.status(200).json({
+                success: true,
+                sales,
+                lastDocId: lastVisible,
+                hasMore: snapshot.docs.length >= pageSize,
+            });
+        }
+
+
+        const [snapName, snapPhone, snapRoute, snapBill, snapSalesman] = await Promise.all([
+
+            db.collection('BILLS')
+                .where('CUSTOMER_NAME', '>=', qUpper)
+                .where('CUSTOMER_NAME', '<=', qUpper + '\uf8ff')
+                .limit(pageSize).get(),
+
+            db.collection('BILLS')
+                .where('CUSTOMER_PHONE', '>=', q)
+                .where('CUSTOMER_PHONE', '<=', q + '\uf8ff')
+                .limit(pageSize).get(),
+
+
+            db.collection('BILLS')
+                .where('ADDED_BY_DATE', '>=', todayStart)
+                .where('ADDED_BY_DATE', '<=', todayEnd)
+                .where('ROUTE_NUMBER', '==', q)
+                .limit(pageSize).get(),
+
+            db.collection('BILLS')
+                .where('BILL_ID', '>=', qUpper)
+                .where('BILL_ID', '<=', qUpper + '\uf8ff')
+                .limit(pageSize).get(),
+
+            db.collection('BILLS')
+                .where('ADDED_BY_NAME', '>=', qUpper)
+                .where('ADDED_BY_NAME', '<=', qUpper + '\uf8ff')
+                .limit(pageSize).get(),
+        ]);
+
+        const seenDocIds = new Set();
+        const sales = [];
+
+        for (const snap of [snapName, snapPhone, snapRoute, snapBill, snapSalesman]) {
+            for (const doc of snap.docs) {
+      
+                if (seenDocIds.has(doc.id)) continue;
+
+                const data = doc.data();
+
+                const dateMs = data.ADDED_BY_DATE ? data.ADDED_BY_DATE.toMillis() : 0;
+                if (dateMs < todayStartMs || dateMs > todayEndMs) continue;
+
+                seenDocIds.add(doc.id);
+                sales.push(mapDoc(doc, data));
+            }
+        }
+
+    
+        sales.sort((a, b) => new Date(b.addedByDate) - new Date(a.addedByDate));
+
+        // console.log(`🔍 Search "${q}" → ${sales.length} results`);
+
+        return res.status(200).json({
+            success: true,
+            sales,
+            lastDocId: null,
+            hasMore: false,
+        });
+
+    } catch (error) {
+        console.error("❌ fetchSalesClearance ERROR:", error.message);
+        res.status(500).json({ success: false, error: error.message });
+    }
+}
+
+function mapDoc(doc, data) {
+    return {
+        billId: data.BILL_ID || doc.id,
+        customerName: data.CUSTOMER_NAME || '',
+        customerPhone: data.CUSTOMER_PHONE || '',
+        routeNumber: (data.ROUTE_NUMBER || '').toString(),
+        regionName: data.REGION || '',
+        regionId: data.REGION_ID || '',
+        addedByName: data.ADDED_BY_NAME || '',
+        addedById: data.ADDED_BY_ID || '',
+        addedByDesignation: data.ADDED_BY_DESIGNATION || '',
+        agreementType: data.AGREEMENT_TYPE || '',
+        addedByDate: data.ADDED_BY_DATE ? data.ADDED_BY_DATE.toDate() : new Date(),
+        source: 'BILLS',
+        agreementId: data.AGREEMENT_ID || '',
+    };
+}
+
+
+async function deleteSaleBackend(req, res) {
+    try {
+        const { billId, agreementId, agreementType, addedByDesignation, addedById, routeNumber, regionId } = req.body;
+
+        if (!billId) return res.status(400).json({ success: false, error: "billId is required" });
+
+        const batch = db.batch();
+        batch.delete(db.collection('BILLS').doc(billId));
+
+        if (agreementType && agreementId) {
+            batch.delete(db.collection('SERVICE_AGREEMENTS').doc(agreementId));
+        }
+
+        let stocksQuery;
+        if (addedByDesignation === "SALES EXECUTIVE") {
+            stocksQuery = db.collection('STOCKS').where('TYPE_ID', '==', addedById);
+        } else {
+            stocksQuery = db.collection('STOCKS')
+                .where('TYPE_NAME', '==', routeNumber)
+                .where('REGION_ID', '==', regionId);
+        }
+
+        const stocksSnap = await stocksQuery.get();
+        for (const stockDoc of stocksSnap.docs) {
+            batch.delete(stockDoc.ref.collection('STOCK_TRANSFER').doc(billId));
+        }
+
+        batch.delete(db.collection('STOCK_TRANSFER').doc(billId));
+        await batch.commit();
+
+        res.status(200).json({ success: true, message: "Sale deleted successfully", billId });
+
+    } catch (error) {
+        console.error("deleteSaleBackend error:", error);
+        res.status(500).json({ success: false, error: error.message });
+    }
+}
+
+module.exports = { fetchSalesClearance, deleteSaleBackend };

@@ -4,6 +4,7 @@ const compression = require("compression");
 const todayDeliveryOverview = require("./today_delivery_overview");
 const updateFiveGallonStock = require("./stock-update");
 const decrementInStocks = require("./decrementInStock");
+const { fetchSalesClearance, deleteSaleBackend } = require("./sales-clearance");
 
 const app = express();
 app.use(compression({
@@ -39,6 +40,8 @@ app.get("/api/today-delivery-overview", async (req, res) => {
 
 app.post("/api/update-five-gallon-stock", (req, res) => updateFiveGallonStock(req, res));
 app.post("/api/decrement-in-stocks", (req, res) =>  decrementInStocks(req, res));
+app.post("/api/fetch-sales-clearance", (req, res) => fetchSalesClearance(req, res));
+app.post("/api/delete-sale", (req, res) => deleteSaleBackend(req, res));
 
 const PORT = process.env.PORT || 8080;
 
