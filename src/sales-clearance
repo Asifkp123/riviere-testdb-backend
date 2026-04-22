@@ -6,8 +6,7 @@ async function fetchSalesClearance(req, res) {
     try {
         const { lastDocId, limit = 20, searchQuery = "" } = req.body;
         const pageSize = parseInt(limit);
-        const q = (searchQuery || "").trim().toLowerCase();
-        const qUpper = q.toUpperCase();
+        const q = (searchQuery || "").trim();
 
         const today = new Date();
         const todayStart = admin.firestore.Timestamp.fromDate(
@@ -19,6 +18,7 @@ async function fetchSalesClearance(req, res) {
         const todayStartMs = todayStart.toMillis();
         const todayEndMs = todayEnd.toMillis();
 
+     
         if (!q) {
             let query = db.collection('BILLS')
                 .where('ADDED_BY_DATE', '>=', todayStart)
@@ -48,46 +48,56 @@ async function fetchSalesClearance(req, res) {
         }
 
 
-        const [snapName, snapPhone, snapRoute, snapBill, snapSalesman] = await Promise.all([
+        const qUpper = q.toUpperCase();                       
+        const qLower = q.toLowerCase();                         
+        const qTitle = q.charAt(0).toUpperCase() + q.slice(1).toLowerCase(); // Afnitha
 
+        const makeRangeQueries = (field, value) => [
             db.collection('BILLS')
-                .where('CUSTOMER_NAME', '>=', qUpper)
-                .where('CUSTOMER_NAME', '<=', qUpper + '\uf8ff')
-                .limit(pageSize).get(),
+                .where(field, '>=', value)
+                .where(field, '<=', value + '\uf8ff')
+                .limit(pageSize).get()
+        ];
 
-            db.collection('BILLS')
-                .where('CUSTOMER_PHONE', '>=', q)
-                .where('CUSTOMER_PHONE', '<=', q + '\uf8ff')
-                .limit(pageSize).get(),
+        const allQueryPromises = [
+            // CUSTOMER_NAME — uppercase (DB format), lowercase, titlecase
+            ...makeRangeQueries('CUSTOMER_NAME', qUpper),
+            ...makeRangeQueries('CUSTOMER_NAME', qLower),
+            ...makeRangeQueries('CUSTOMER_NAME', qTitle),
 
+            // CUSTOMER_PHONE — numbers, case irrelevant
+            ...makeRangeQueries('CUSTOMER_PHONE', q),
 
+            // ROUTE_NUMBER — exact match (== no case issue)
             db.collection('BILLS')
                 .where('ADDED_BY_DATE', '>=', todayStart)
                 .where('ADDED_BY_DATE', '<=', todayEnd)
                 .where('ROUTE_NUMBER', '==', q)
                 .limit(pageSize).get(),
 
-            db.collection('BILLS')
-                .where('BILL_ID', '>=', qUpper)
-                .where('BILL_ID', '<=', qUpper + '\uf8ff')
-                .limit(pageSize).get(),
+            // BILL_ID — uppercase, lowercase
+            ...makeRangeQueries('BILL_ID', qUpper),
+            ...makeRangeQueries('BILL_ID', qLower),
 
-            db.collection('BILLS')
-                .where('ADDED_BY_NAME', '>=', qUpper)
-                .where('ADDED_BY_NAME', '<=', qUpper + '\uf8ff')
-                .limit(pageSize).get(),
-        ]);
+            // ADDED_BY_NAME — uppercase, lowercase, titlecase
+            ...makeRangeQueries('ADDED_BY_NAME', qUpper),
+            ...makeRangeQueries('ADDED_BY_NAME', qLower),
+            ...makeRangeQueries('ADDED_BY_NAME', qTitle),
+        ];
 
+        const snapshots = await Promise.all(allQueryPromises);
+
+        // ── Deduplicate using doc.id (always unique in Firestore)
         const seenDocIds = new Set();
         const sales = [];
 
-        for (const snap of [snapName, snapPhone, snapRoute, snapBill, snapSalesman]) {
+        for (const snap of snapshots) {
             for (const doc of snap.docs) {
-      
                 if (seenDocIds.has(doc.id)) continue;
 
                 const data = doc.data();
 
+                // Today filter in JS
                 const dateMs = data.ADDED_BY_DATE ? data.ADDED_BY_DATE.toMillis() : 0;
                 if (dateMs < todayStartMs || dateMs > todayEndMs) continue;
 
@@ -96,7 +106,6 @@ async function fetchSalesClearance(req, res) {
             }
         }
 
-    
         sales.sort((a, b) => new Date(b.addedByDate) - new Date(a.addedByDate));
 
         // console.log(`🔍 Search "${q}" → ${sales.length} results`);
