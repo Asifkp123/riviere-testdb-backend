@@ -5,7 +5,8 @@ const todayDeliveryOverview = require("./today_delivery_overview");
 const updateFiveGallonStock = require("./stock-update");
 const decrementInStocks = require("./decrementInStock");
 const { fetchSalesClearance, deleteSaleBackend } = require("./sales-clearance");
-
+const decrementInStockTest = require("./decrementInStockTest"); 
+const updateFiveGallonStockTest = require("./updateFivegallonStockTest");
 const app = express();
 app.use(compression({
   level: 6,
@@ -39,10 +40,11 @@ app.get("/api/today-delivery-overview", async (req, res) => {
 });
 
 app.post("/api/update-five-gallon-stock", (req, res) => updateFiveGallonStock(req, res));
+app.post("/api/update-five-gallon-stock-test", (req, res) => updateFiveGallonStockTest(req, res));
 app.post("/api/decrement-in-stocks", (req, res) =>  decrementInStocks(req, res));
 app.post("/api/fetch-sales-clearance", (req, res) => fetchSalesClearance(req, res));
 app.post("/api/delete-sale", (req, res) => deleteSaleBackend(req, res));
-
+app.post("/api/decrement-in-stocks-test", (req, res) => decrementInStockTest(req, res));
 const PORT = process.env.PORT || 8080;
 
 app.listen(PORT, "0.0.0.0", () => {
