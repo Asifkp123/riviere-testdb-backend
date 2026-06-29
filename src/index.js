@@ -45,6 +45,7 @@ app.post("/api/decrement-in-stocks", (req, res) =>  decrementInStocks(req, res))
 app.post("/api/fetch-sales-clearance", (req, res) => fetchSalesClearance(req, res));
 app.post("/api/delete-sale", (req, res) => deleteSaleBackend(req, res));
 app.post("/api/decrement-in-stocks-test", (req, res) => decrementInStockTest(req, res));
+app.get("/api/health", (req, res) => res.status(200).json({ status: "ok" }));
 const PORT = process.env.PORT || 8080;
 
 app.listen(PORT, "0.0.0.0", () => {

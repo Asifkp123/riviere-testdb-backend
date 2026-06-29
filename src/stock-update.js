@@ -37,14 +37,18 @@ module.exports = async function updateFiveGallonStock(req, res) {
         // ===============================
         // 3️⃣ DATE SETUP
         // ===============================
+        // const now = new Date();
+        // const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        // const startOfTomorrow = new Date(startOfToday);
+        // startOfTomorrow.setDate(startOfTomorrow.getDate() + 1);
+
+        // const startOfTodayTs = admin.firestore.Timestamp.fromDate(startOfToday);
+        // const startOfTomorrowTs = admin.firestore.Timestamp.fromDate(startOfTomorrow);
         const now = new Date();
-        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        const startOfTomorrow = new Date(startOfToday);
-        startOfTomorrow.setDate(startOfTomorrow.getDate() + 1);
-
-        const startOfTodayTs = admin.firestore.Timestamp.fromDate(startOfToday);
-        const startOfTomorrowTs = admin.firestore.Timestamp.fromDate(startOfTomorrow);
-
+        const uaeNow = new Date(now.getTime() + (4 * 60 * 60 * 1000));
+        const pad = (n) => String(n).padStart(2, '0');
+        const startDate = `${uaeNow.getUTCFullYear()}-${pad(uaeNow.getUTCMonth() + 1)}-${pad(uaeNow.getUTCDate())} 00:00:00`;
+        const endDate = `${uaeNow.getUTCFullYear()}-${pad(uaeNow.getUTCMonth() + 1)}-${pad(uaeNow.getUTCDate())} 23:59:59`;
         console.log(`--- DEBUG: Role: ${loginJobRole} | Route: ${route} | User: ${loginUserId} ---`);
 
         // ===============================
@@ -85,8 +89,8 @@ module.exports = async function updateFiveGallonStock(req, res) {
         let baseBillQuery = db.collection('STOCK_TRANSFER')
             .where('REGION_ID', '==', regionId)
             .where(billField, '==', billValue)
-            .where('ADDED_BY_DATE', '>=', startOfTodayTs)
-            .where('ADDED_BY_DATE', '<', startOfTomorrowTs);
+            .where('ADDED_BY_DATE', '>=', startDate)
+            .where('ADDED_BY_DATE', '<', endDate)
 
         if (isSalesman) {
             baseBillQuery = baseBillQuery.where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER']);
@@ -94,8 +98,8 @@ module.exports = async function updateFiveGallonStock(req, res) {
 
         let damageFilledQuery = db.collection('MARK_DAMAGE')
             .where('REGION_ID', '==', regionId)
-            .where('ADDED_DATE', '>=', startOfTodayTs)
-            .where('ADDED_DATE', '<', startOfTomorrowTs);
+            .where('ADDED_DATE', '>=', startDate)
+            .where('ADDED_DATE', '<', endDate)
 
         if (!isSalesman) {
             damageFilledQuery = damageFilledQuery.where('ADDED_BY', '==', loginUserId);
@@ -105,8 +109,8 @@ module.exports = async function updateFiveGallonStock(req, res) {
 
         let damageEmptyQuery = db.collection('MARK_DAMAGE')
             .where('REGION_ID', '==', regionId)
-            .where('ADDED_DATE', '>=', startOfTodayTs)
-            .where('ADDED_DATE', '<', startOfTomorrowTs);
+            .where('ADDED_DATE', '>=', startDate)
+            .where('ADDED_DATE', '<', endDate)
 
         if (!isSalesman) {
             damageEmptyQuery = damageEmptyQuery.where('ADDED_BY', '==', loginUserId);
@@ -148,8 +152,8 @@ module.exports = async function updateFiveGallonStock(req, res) {
                     .where('TRANSFER_STATUS', '==', 'Approved')
                     .where('REGION_ID', '==', regionId)
                     .where('TRANSFER_TYPE', '==', 'LOADED')
-                    .where('ADDED_DATE', '>=', startOfTodayTs)
-                    .where('ADDED_DATE', '<', startOfTomorrowTs)
+                    .where('ADDED_DATE', '>=', startDate)
+                    .where('ADDED_DATE', '<', endDate)
                     .get(),
 
                 // READ #3 — STOCK_TRANSFER: Unloaded transfers
@@ -158,8 +162,8 @@ module.exports = async function updateFiveGallonStock(req, res) {
                     .where('TRANSFER_STATUS', '==', 'Approved')
                     .where('REGION_ID', '==', regionId)
                     .where('TRANSFER_TYPE', '==', 'UNLOADED')
-                    .where('ADDED_DATE', '>=', startOfTodayTs)
-                    .where('ADDED_DATE', '<', startOfTomorrowTs)
+                    .where('ADDED_DATE', '>=', startDate)
+                    .where('ADDED_DATE', '<', endDate)
                     .get(),
 
                 // READ #4 — STOCK_TRANSFER: Sent transfers
@@ -168,8 +172,8 @@ module.exports = async function updateFiveGallonStock(req, res) {
                     .where('TRANSFER_STATUS', '==', 'Approved')
                     .where('REGION_ID', '==', regionId)
                     .where('TRANSFER_TYPE', '==', 'LOADED')
-                    .where('ADDED_DATE', '>=', startOfTodayTs)
-                    .where('ADDED_DATE', '<', startOfTomorrowTs)
+                    .where('ADDED_DATE', '>=', startDate)
+                    .where('ADDED_DATE', '<', endDate)
                     .get(),
 
                 // READ #5 — STOCK_TRANSFER: Bill docs (baseBillQuery)
@@ -533,7 +537,7 @@ module.exports = async function updateFiveGallonStock(req, res) {
             ...Object.keys(productStockMap),
             ...Object.keys(allBillProducts),
         ]);
-// for (const productId of Object.keys(allBillProducts)) {
+        // for (const productId of Object.keys(allBillProducts)) {
         for (const productId of allProductIds) {
             const actualTransferQuantity =
                 (productStockMap[productId] ?? 0) -

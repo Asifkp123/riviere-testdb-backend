@@ -151,13 +151,48 @@ async function deleteSaleBackend(req, res) {
 
         if (!billId) return res.status(400).json({ success: false, error: "billId is required" });
 
-        const batch = db.batch();
-        batch.delete(db.collection('BILLS').doc(billId));
+       
+        const billRef = db.collection('BILLS').doc(billId);
+        const billSnap = await billRef.get();
 
-        if (agreementType && agreementId) {
-            batch.delete(db.collection('SERVICE_AGREEMENTS').doc(agreementId));
+        if (billSnap.exists) {
+            const billData = billSnap.data();
+            const nowMs = Date.now();
+            await db.collection('DELETED_ENTRIES').doc(nowMs.toString()).set({
+                ...billData,
+                DELETED_AT: admin.firestore.FieldValue.serverTimestamp(),
+                DELETED_AT_MILLIS: nowMs,
+                ORIGINAL_BILL_ID: billId,
+            });
         }
 
+        // ✅ Delete STOCK_TRANSFER subcollection inside BILLS
+        const stSubRef = billRef.collection('STOCK_TRANSFER');
+        const stSubSnap = await stSubRef.get();
+        const batch1 = db.batch();
+        for (const doc of stSubSnap.docs) {
+            batch1.delete(doc.ref);
+        }
+        if (stSubSnap.docs.length > 0) await batch1.commit();
+
+        // ✅ Delete BILL
+        const batch2 = db.batch();
+        batch2.delete(billRef);
+
+        // ✅ Delete SERVICE_AGREEMENT + its STOCK_TRANSFER
+        if (agreementType && agreementId) {
+            const agRef = db.collection('SERVICE_AGREEMENTS').doc(agreementId);
+            const agSnap = await agRef.get();
+            if (agSnap.exists) {
+                const agStSnap = await agRef.collection('STOCK_TRANSFER').get();
+                for (const doc of agStSnap.docs) {
+                    batch2.delete(doc.ref);
+                }
+                batch2.delete(agRef);
+            }
+        }
+
+        // ✅ Delete STOCKS subcollection STOCK_TRANSFER
         let stocksQuery;
         if (addedByDesignation === "SALES EXECUTIVE") {
             stocksQuery = db.collection('STOCKS').where('TYPE_ID', '==', addedById);
@@ -166,14 +201,15 @@ async function deleteSaleBackend(req, res) {
                 .where('TYPE_NAME', '==', routeNumber)
                 .where('REGION_ID', '==', regionId);
         }
-
         const stocksSnap = await stocksQuery.get();
         for (const stockDoc of stocksSnap.docs) {
-            batch.delete(stockDoc.ref.collection('STOCK_TRANSFER').doc(billId));
+            batch2.delete(stockDoc.ref.collection('STOCK_TRANSFER').doc(billId));
         }
 
-        batch.delete(db.collection('STOCK_TRANSFER').doc(billId));
-        await batch.commit();
+        // ✅ Delete main STOCK_TRANSFER
+        batch2.delete(db.collection('STOCK_TRANSFER').doc(billId));
+
+        await batch2.commit();
 
         res.status(200).json({ success: true, message: "Sale deleted successfully", billId });
 

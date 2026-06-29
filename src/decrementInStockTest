@@ -18,10 +18,17 @@ module.exports = async function decrementInStockTest(req, res) {
         }
         const now = new Date();
         const uaeNow = new Date(now.getTime() + (4 * 60 * 60 * 1000));
+        const indiaNow = new Date(now.getTime() + (5.5 * 60 * 60 * 1000));
         const pad = (n) => String(n).padStart(2, '0');
         const startDate = `${uaeNow.getUTCFullYear()}-${pad(uaeNow.getUTCMonth() + 1)}-${pad(uaeNow.getUTCDate())} 00:00:00`;
         const endDate = `${uaeNow.getUTCFullYear()}-${pad(uaeNow.getUTCMonth() + 1)}-${pad(uaeNow.getUTCDate())} 23:59:59`;
-
+   console.log("====== TIME DEBUG ======");
+console.log("UTC Time    : " + now.toISOString());
+console.log("UAE Time    : " + uaeNow.toUTCString());
+console.log("India Time  : " + indiaNow.toUTCString());
+console.log("startDate   : " + startDate);
+console.log("endDate     : " + endDate);
+console.log("========================");
         console.log(`--- DEBUG: decrementInStocks | Route: ${routeNumber} | User: ${userId} ---`);
 
         // Execute all queries in parallel - exact same order as your Flutter code
