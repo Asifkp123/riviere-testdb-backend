@@ -1,12 +1,24 @@
 const express = require("express");
+require('dotenv').config();
 const cors = require("cors");
 const compression = require("compression");
 const todayDeliveryOverview = require("./today_delivery_overview");
 const updateFiveGallonStock = require("./stock-update");
-const decrementInStocks = require("./decrementInStock");
+const decrementInStocks = require("./decrementInStock.js");
 const { fetchSalesClearance, deleteSaleBackend } = require("./sales-clearance");
 const decrementInStockTest = require("./decrementInStockTest"); 
 const updateFiveGallonStockTest = require("./updateFivegallonStockTest");
+const customerRoutes  = require("./customer-excel-downloade/customerRoutes");
+const agreementRoutes = require("./customer-excel-downloade/agreementRoutes");
+const customerReportRouter = require("./customer-report-downloade");
+const customerAgreementNewExcel = require("./service-agreement-new-report-excel");
+const customerAgreementExtraExcel = require("./service-agreement-extra-report-excel");
+const customerAgreementReturnExcel = require("./service-agreement-return-report-excel");
+const customerAgreementLostExcel = require("./service-agreement-lost-report-excel");
+const customerAgreementCancelExcel = require("./service-agreement-cancel-report-excel");
+const existingCustomerExcel = require("./existing-customer-report-excel");
+const customerCunsumptionExcel = require("./customer-consumption-report-excel");
+const cancelledDsrExcel = require("./cancelled-dsr-excel");
 const app = express();
 app.use(compression({
   level: 6,
@@ -46,6 +58,18 @@ app.post("/api/fetch-sales-clearance", (req, res) => fetchSalesClearance(req, re
 app.post("/api/delete-sale", (req, res) => deleteSaleBackend(req, res));
 app.post("/api/decrement-in-stocks-test", (req, res) => decrementInStockTest(req, res));
 app.get("/api/health", (req, res) => res.status(200).json({ status: "ok" }));
+app.use("/api/customers",  customerRoutes);   // GET /api/customers/report
+                                              // GET /api/customers/report/excel
+app.use("/api/agreements", agreementRoutes);  // GET /api/agreements/report
+app.use("/api/customers/report", customerReportRouter);
+app.use("/api/service-agreements/report/new", customerAgreementNewExcel);
+app.use("/api/service-agreements/report/extra", customerAgreementExtraExcel);
+app.use("/api/service-agreements/report/return", customerAgreementReturnExcel);
+app.use("/api/service-agreements/report/lost", customerAgreementLostExcel);
+app.use("/api/service-agreements/report/cancel", customerAgreementCancelExcel);
+app.use("/api/existing-customers/report", existingCustomerExcel);
+app.use("/api/consumption-report", customerCunsumptionExcel);
+app.use("/api/cancelled-dsr-report", cancelledDsrExcel);
 const PORT = process.env.PORT || 8080;
 
 app.listen(PORT, "0.0.0.0", () => {

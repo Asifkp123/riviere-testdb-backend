@@ -8,4 +8,7 @@ if (!admin.apps.length) {
     });
 }
 
-module.exports = admin;
+const db = admin.firestore();
+
+module.exports = admin;        // keeps all existing files working
+module.exports.db = db;  
