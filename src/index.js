@@ -24,6 +24,7 @@ const shiftedCustomerReportExcel = require("./shifted-customer-report-excel");
 const newEnquiriesReportExcel = require("./new-enquiries-report-excel");
 const couponCustomerReportExcel = require("./coupon-customer-report-excel");
 const fetchSeOrRouteSalesReportForCashier = require("./cashier_region_sale_report/fetchSeOrRouteSalesReportForCashier");
+const fetchTotalProductsFromTotalSalesForCashier = require("./cashier_region_sale_report/fetchTotalProductsFromTotalSalesForCashier");
 const incrementReceiverStockDriver = require("./Driver-StockUpdating/incrementReceiverStockDriver");
 const app = express();
 app.use(compression({
@@ -57,6 +58,39 @@ app.get("/api/today-delivery-overview", async (req, res) => {
   }
 });
 
+app.get("/api/total-products-from-total-sales-cashier", async (req, res) => {
+  try {
+    const {
+      regionId,
+      routeNumber,
+      cashierId,
+      startDate,
+      endDate,
+      selectedSalesExecutiveId,
+    } = req.query;
+
+    const data = await fetchTotalProductsFromTotalSalesForCashier({
+      regionId,
+      routeNumber,
+      cashierId,
+      startDate,
+      endDate,
+      selectedSalesExecutiveId,
+    });
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error:", error.message);
+
+    res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
 app.get("/api/se-or-route-sales-report-cashier", async (req, res) => {
   try {
     const { regionId, startDate, endDate, routeNumber, staffId, cashierId } = req.query;
