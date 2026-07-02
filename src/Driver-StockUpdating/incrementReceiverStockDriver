@@ -1529,4 +1529,10 @@ async function decrementSenderStockRegion(regionId) {
 }
 
 
-module.exports = incrementReceiverStockDriver;
+// ========== EXPORTS ==========
+module.exports = {
+  incrementReceiverStockDriver,
+  decrementSenderStockDriver,
+  decrementSenderStockExecutive,
+  decrementSenderStockRegion
+};
