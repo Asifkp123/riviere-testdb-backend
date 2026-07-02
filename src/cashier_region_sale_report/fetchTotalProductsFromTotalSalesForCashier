@@ -1,5 +1,5 @@
 /// region total sales report
-const { db } = require("../firebaseAdmin"); // ⚠️ adjust to your actual Firestore admin export path
+const { db } = require("../firebase"); // ⚠️ adjust to your actual Firestore admin export path
 
 function aggregateDetailsByUnitPrice(details) {
     const grouped = {};
