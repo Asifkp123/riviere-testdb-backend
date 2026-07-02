@@ -31,7 +31,21 @@ app.use(compression({
   level: 6,
   threshold: 0
 }));
-app.use(cors());
+// app.use(cors());
+app.use(cors({
+  origin: true,                    // എല്ലാ ഓറിജിനും അനുവദിക്കാൻ
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"],
+  allowedHeaders: [
+    "Content-Type",
+    "Authorization",
+    "X-Requested-With",
+    "Accept",
+    "Origin"
+  ],
+  exposedHeaders: ["Content-Length", "X-Requested-With"]
+}));
+
 app.use(express.json());
 
 app.get("/api/today-delivery-overview", async (req, res) => {
@@ -91,6 +105,33 @@ app.get("/api/total-products-from-total-sales-cashier", async (req, res) => {
     });
   }
 });
+
+
+app.post("/api/update-five-gallon-stock", (req, res) => updateFiveGallonStock(req, res));
+app.post("/api/update-five-gallon-stock-test", (req, res) => updateFiveGallonStockTest(req, res));
+app.post("/api/decrement-in-stocks", (req, res) => decrementInStocks(req, res));
+app.post("/api/fetch-sales-clearance", (req, res) => fetchSalesClearance(req, res));
+app.post("/api/delete-sale", (req, res) => deleteSaleBackend(req, res));
+app.post("/api/decrement-in-stocks-test", (req, res) => decrementInStockTest(req, res));
+app.get("/api/health", (req, res) => res.status(200).json({ status: "ok" }));
+app.use("/api/customers", customerRoutes);   // GET /api/customers/report
+// GET /api/customers/report/excel
+app.use("/api/agreements", agreementRoutes);  // GET /api/agreements/report
+app.use("/api/customers/report", customerReportRouter);
+app.use("/api/service-agreements/report/new", customerAgreementNewExcel);
+app.use("/api/service-agreements/report/extra", customerAgreementExtraExcel);
+app.use("/api/service-agreements/report/return", customerAgreementReturnExcel);
+app.use("/api/service-agreements/report/lost", customerAgreementLostExcel);
+app.use("/api/service-agreements/report/cancel", customerAgreementCancelExcel);
+app.use("/api/existing-customers/report", existingCustomerExcel);
+app.use("/api/consumption-report", customerCunsumptionExcel);
+app.use("/api/cancelled-dsr-report", cancelledDsrExcel);
+app.use("/api/deposit", depositReportExcel);
+app.use("/api/shifted-customers/report", shiftedCustomerReportExcel);
+app.use("/api/new-enquiries/report", newEnquiriesReportExcel);
+app.use("/api/coupon-customers/report", couponCustomerReportExcel);
+app.post("/api/increment-receiver-stock-driver", (req, res) => incrementReceiverStockDriver(req, res));
+
 app.get("/api/se-or-route-sales-report-cashier", async (req, res) => {
   try {
     const { regionId, startDate, endDate, routeNumber, staffId, cashierId } = req.query;
@@ -117,31 +158,6 @@ app.get("/api/se-or-route-sales-report-cashier", async (req, res) => {
     });
   }
 });
-
-app.post("/api/update-five-gallon-stock", (req, res) => updateFiveGallonStock(req, res));
-app.post("/api/update-five-gallon-stock-test", (req, res) => updateFiveGallonStockTest(req, res));
-app.post("/api/decrement-in-stocks", (req, res) => decrementInStocks(req, res));
-app.post("/api/fetch-sales-clearance", (req, res) => fetchSalesClearance(req, res));
-app.post("/api/delete-sale", (req, res) => deleteSaleBackend(req, res));
-app.post("/api/decrement-in-stocks-test", (req, res) => decrementInStockTest(req, res));
-app.get("/api/health", (req, res) => res.status(200).json({ status: "ok" }));
-app.use("/api/customers", customerRoutes);   // GET /api/customers/report
-// GET /api/customers/report/excel
-app.use("/api/agreements", agreementRoutes);  // GET /api/agreements/report
-app.use("/api/customers/report", customerReportRouter);
-app.use("/api/service-agreements/report/new", customerAgreementNewExcel);
-app.use("/api/service-agreements/report/extra", customerAgreementExtraExcel);
-app.use("/api/service-agreements/report/return", customerAgreementReturnExcel);
-app.use("/api/service-agreements/report/lost", customerAgreementLostExcel);
-app.use("/api/service-agreements/report/cancel", customerAgreementCancelExcel);
-app.use("/api/existing-customers/report", existingCustomerExcel);
-app.use("/api/consumption-report", customerCunsumptionExcel);
-app.use("/api/cancelled-dsr-report", cancelledDsrExcel);
-app.use("/api/deposit", depositReportExcel);
-app.use("/api/shifted-customers/report", shiftedCustomerReportExcel);
-app.use("/api/new-enquiries/report", newEnquiriesReportExcel);
-app.use("/api/coupon-customers/report", couponCustomerReportExcel);
-app.post("/api/increment-receiver-stock-driver", (req, res) => incrementReceiverStockDriver(req, res));
 const PORT = process.env.PORT || 8080;
 
 app.listen(PORT, "0.0.0.0", () => {
