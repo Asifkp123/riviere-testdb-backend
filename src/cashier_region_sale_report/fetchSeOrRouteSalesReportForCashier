@@ -290,8 +290,6 @@ async function fetchSeOrRouteSalesReportForCashier({
 
 module.exports = fetchSeOrRouteSalesReportForCashier;
 
-/// region total sales report
-const { db } = require("../firebaseAdmin"); // ⚠️ adjust to your actual Firestore admin export path
 
 /**
  * Groups detail rows by unitPrice (+couponName when present) and sums
