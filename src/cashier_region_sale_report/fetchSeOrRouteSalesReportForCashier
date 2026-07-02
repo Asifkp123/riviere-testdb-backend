@@ -289,3 +289,5 @@ async function fetchSeOrRouteSalesReportForCashier({
 }
 
 module.exports = fetchSeOrRouteSalesReportForCashier;
+
+/// region total sales report
