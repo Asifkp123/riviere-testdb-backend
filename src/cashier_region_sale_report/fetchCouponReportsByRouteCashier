@@ -1,0 +1,181 @@
+const { db } = require("../firebase");
+const admin = require("firebase-admin");
+
+function toDouble(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+}
+
+function toInt(v) {
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) ? n : 0;
+}
+
+function toDateObj(input) {
+    if (!input) return null;
+    if (input instanceof Date) return input;
+    if (typeof input.toDate === "function") return input.toDate();
+    const d = new Date(input);
+    return isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * @param {Object} params
+ * @param {string|Date} params.startDate
+ * @param {string|Date} params.endDate
+ * @param {string} params.regionID
+ * @param {string} params.routeNumber
+ * @param {string} params.from
+ * @param {string} params.cashierId
+ */
+async function fetchCouponReportsByRouteCashier(params) {
+    const {
+        regionID,
+        routeNumber,
+        from,
+        cashierId,
+    } = params;
+
+    console.log(`from: ${from}`);
+    console.log(`regionId: ${regionID}`);
+
+    const start = toDateObj(params.startDate);
+    const end = toDateObj(params.endDate);
+
+    if (!start || !end) {
+        console.log("Date range not selected");
+        return {
+            couponLeafWiseReportMap: {},
+            totalCouponQuantity: 0,
+            totalCouponPrice: 0.0,
+            totalUniqueCustomers: 0
+        };
+    }
+
+    const pad = (n) => n.toString().padStart(2, "0");
+
+    const startOfDayStr = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())} 00:00:00`;
+    const endOfDayStr = `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())} 23:59:59`;
+
+    let snapQuery = db.collection("BILLS")
+        .where("SETTLED_BY", "==", cashierId)
+        .where("ADDED_BY_DATE", ">=", startOfDayStr)
+        .where("ADDED_BY_DATE", "<", endOfDayStr);
+
+    const routeStr = (routeNumber || "").trim().toLowerCase();
+    if (routeStr && routeStr !== "all") {
+        snapQuery = snapQuery.where("ROUTE_NUMBER", "==", routeNumber.trim());
+    }
+
+    // Optimize query by only selecting the specific fields needed
+    snapQuery = snapQuery.select(
+        "CUSTOMER_PHONE",
+        "ADDED_BY_DATE",
+        "CUSTOMER_NAME",
+        "COUPON_DETAILS",
+        "BILL_ID",
+        "ROUTE_NUMBER"
+    );
+
+    const couponLeafWiseReportMap = {};
+    const uniqueCustomerPhones = new Set();
+
+    try {
+        const snap = await snapQuery.get();
+
+        snap.docs.forEach((doc) => {
+            const data = doc.data();
+            const customerPhone = (data.CUSTOMER_PHONE ?? "").toString().trim();
+
+            let saleDate = new Date();
+            if (data.ADDED_BY_DATE) {
+                if (typeof data.ADDED_BY_DATE.toDate === "function") {
+                    saleDate = data.ADDED_BY_DATE.toDate();
+                } else {
+                    const parsed = new Date(data.ADDED_BY_DATE);
+                    if (!isNaN(parsed.getTime())) {
+                        saleDate = parsed;
+                    }
+                }
+            }
+
+            if (customerPhone.length > 0) {
+                uniqueCustomerPhones.add(customerPhone);
+            }
+
+            // MULTI COUPON SUPPORT
+            const couponDetailsList = data.COUPON_DETAILS ?? [];
+            if (Array.isArray(couponDetailsList)) {
+                couponDetailsList.forEach((couponEntry) => {
+                    if (!couponEntry || typeof couponEntry !== "object") return;
+
+                    const couponId = (couponEntry.coupon_id ?? "").toString().trim();
+                    const couponName = (couponEntry.coupon_name ?? "").toString().trim();
+                    const redeemedCount = toInt(couponEntry.redeemed_count);
+                    const unitPrice = toDouble(couponEntry.leaf_price);
+
+                    if (redeemedCount <= 0 || couponName.length === 0) return;
+
+                    const lineTotal = redeemedCount * unitPrice;
+
+                    const billDetail = {
+                        customerName: data.CUSTOMER_NAME ?? "Unknown",
+                        customerPhone: customerPhone,
+                        quantity: redeemedCount,
+                        totalPrice: lineTotal,
+                        time: saleDate
+                    };
+
+                    const key = `${couponName.toUpperCase()}_${unitPrice.toFixed(4)}`;
+
+                    if (couponLeafWiseReportMap[key]) {
+                        const existing = couponLeafWiseReportMap[key];
+                        couponLeafWiseReportMap[key] = {
+                            billId: existing.billId,
+                            couponId: existing.couponId,
+                            couponName: existing.couponName,
+                            unitPrice: existing.unitPrice,
+                            couponCount: existing.couponCount + redeemedCount,
+                            totalPrice: existing.totalPrice + lineTotal,
+                            saleDate: saleDate,
+                            billDetails: [...existing.billDetails, billDetail]
+                        };
+                    } else {
+                        couponLeafWiseReportMap[key] = {
+                            billId: data.BILL_ID ?? "",
+                            couponId: couponId,
+                            couponName: couponName,
+                            unitPrice: unitPrice,
+                            couponCount: redeemedCount,
+                            totalPrice: lineTotal,
+                            saleDate: saleDate,
+                            billDetails: [billDetail]
+                        };
+                    }
+                });
+            }
+        });
+
+        let totalCouponQuantity = 0;
+        let totalCouponPrice = 0.0;
+        Object.values(couponLeafWiseReportMap).forEach((item) => {
+            totalCouponQuantity += item.couponCount;
+            totalCouponPrice += item.totalPrice;
+        });
+
+        const totalUniqueCustomers = uniqueCustomerPhones.size;
+
+        return {
+            couponLeafWiseReportMap,
+            totalCouponQuantity,
+            totalCouponPrice,
+            totalUniqueCustomers
+        };
+
+    } catch (error) {
+        console.error("Error in fetchCouponReportsByRouteCashier backend function:", error);
+        throw error;
+    }
+}
+
+module.exports = fetchCouponReportsByRouteCashier;

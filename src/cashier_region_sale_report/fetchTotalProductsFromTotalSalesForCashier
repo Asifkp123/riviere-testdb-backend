@@ -205,8 +205,8 @@ async function fetchTotalProductsFromTotalSalesForCashier({
             let waterLineAmount = 0;
             if (netFilled > 0) {
                 waterLineAmount =
-                    taxCategory === "EXCLUDING" && fiveGallonVat > 0
-                        ? fiveGallonVat
+                    taxCategory === "EXCLUDING"
+                        ? netFilled * waterPrice * 1.05
                         : netFilled * waterPrice;
             }
 
@@ -379,7 +379,11 @@ async function fetchTotalProductsFromTotalSalesForCashier({
                         category.toLowerCase() === "facility" ||
                         plan.toLowerCase() === "facility";
 
-                    const lineAmount = isFacilityProduct ? 0 : productVatAmount;
+                    const isCouponProduct =
+                        productData.PRODUCT_STATUS === "COUPON_PRODUCT" ||
+                        plan.toLowerCase() === "coupon";
+
+                    const lineAmount = (isFacilityProduct || isCouponProduct) ? 0 : productVatAmount;
 
                     if (!productMap[name]) {
                         productMap[name] = {
@@ -519,15 +523,15 @@ async function fetchTotalProductsFromTotalSalesForCashier({
 
 
             }
-            console.log("-----------------------------------");
-            console.log("Bill ID :", billId);
-            console.log("Stored SALES_AMOUNT_TOTAL_ONLY :", data.SALES_AMOUNT_TOTAL_ONLY);
-            console.log("Calculated :", calculatedBillTotal);
-            console.log(
-                "Difference :",
-                Number(data.SALES_AMOUNT_TOTAL_ONLY || 0) - calculatedBillTotal
-            );
-            console.log("-----------------------------------");
+            // console.log("-----------------------------------");
+            // console.log("Bill ID :", billId);
+            // console.log("Stored SALES_AMOUNT_TOTAL_ONLY :", data.SALES_AMOUNT_TOTAL_ONLY);
+            // console.log("Calculated :", calculatedBillTotal);
+            // console.log(
+            //     "Difference :",
+            //     Number(data.SALES_AMOUNT_TOTAL_ONLY || 0) - calculatedBillTotal
+            // );
+            // console.log("-----------------------------------");
         });
 
 
@@ -543,7 +547,7 @@ async function fetchTotalProductsFromTotalSalesForCashier({
             );
 
             // DO NOT RECALCULATE totalAmount HERE
-            // Keep the totalAmount accumulated while processing bills.
+            // Keep the totalAmount accumulated while p;rocessing bills.
         });
         // Convert map to list (hide zeros)
         totalSalesProductsHistory = Object.values(productMap).filter(

@@ -28,6 +28,13 @@ const fetchSeOrRouteSalesReportForCashier = require("./cashier_region_sale_repor
 const fetchTotalProductsFromTotalSalesForCashier = require("./cashier_region_sale_report/fetchTotalProductsFromTotalSalesForCashier");
 const incrementReceiverStockDriver = require("./Driver-StockUpdating/incrementReceiverStockDriver");
 const incrementInStockExecutive = require("./salesExecutiveStockUpdate/incrementInStockExecutive");
+const fetchCustomersByCashReceivedForCashier = require("./cashier_region_sale_report/fetchCustomersByCashReceivedForCashier");
+const fetchCustomersByPaymentTypeForCashier = require("./cashier_region_sale_report/fetchCustomersByPaymentTypeForCashier");
+const fetchShortageOrExcessForCashier = require("./cashier_region_sale_report/fetchShortageOrExcessForCashier");
+const fetchCouponReportsByRouteCashier = require("./cashier_region_sale_report/fetchCouponReportsByRouteCashier");
+const fetchCouponBookSalesForCashier = require("./cashier_region_sale_report/fetchCouponBookSalesForCashier");
+const fetchDepositReturnsCashier = require("./cashier_region_sale_report/fetchDepositReturnsCashier");
+const fetchCustomersCreditDashForCashier = require("./cashier_region_sale_report/fetchCustomersCreditDashForCashier");
 const app = express();
 app.use(compression({
   level: 6,
@@ -168,6 +175,333 @@ app.get("/api/total-products-from-total-sales-cashier", async (req, res) => {
     });
   }
 });
+app.get("/api/customers-by-cash-received-cashier", async (req, res) => {
+  try {
+    console.log("API HIT: /api/customers-by-cash-received-cashier", req.query);
+
+    const {
+      regionId,
+      routeNumber,
+      cashierId,
+      startDate,
+      endDate,
+      selectedSalesExecutiveId,
+    } = req.query;
+
+    if (!regionId || !cashierId || !startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "regionId, cashierId, startDate and endDate are required query params",
+      });
+    }
+
+    const data = await fetchCustomersByCashReceivedForCashier({
+      regionId,
+      routeNumber,
+      cashierId,
+      startDate,
+      endDate,
+      selectedSalesExecutiveId,
+    });
+
+    console.log(
+      `Returning ${data.length} customer(s) for cashier ${cashierId}`
+    );
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/customers-by-cash-received-cashier:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/customers-by-payment-type-cashier", async (req, res) => {
+  try {
+    console.log("API HIT: /api/customers-by-payment-type-cashier", req.query);
+
+    const {
+      fromWhere,
+      regionId,
+      routeNumber,
+      startDate,
+      endDate,
+      staffId,
+      cashierId,
+    } = req.query;
+
+    if (!fromWhere || !regionId || !cashierId || !startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "fromWhere, regionId, cashierId, startDate and endDate are required query params",
+      });
+    }
+
+    const data = await fetchCustomersByPaymentTypeForCashier({
+      fromWhere,
+      regionId,
+      routeNumber,
+      startDate,
+      endDate,
+      staffId,
+      cashierId,
+    });
+
+    console.log(
+      `Returning ${data.length} customer(s) for cashier ${cashierId}`
+    );
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/customers-by-payment-type-cashier:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/shortage-or-excess-cashier", async (req, res) => {
+  try {
+    console.log("API HIT: /api/shortage-or-excess-cashier", req.query);
+
+    const {
+      regionId,
+      routeNumber,
+      type,
+      startDate,
+      endDate,
+      staffId,
+      cashierId,
+    } = req.query;
+
+    if (!regionId || !cashierId || !startDate || !endDate || !type) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "regionId, cashierId, startDate, endDate and type are required query params",
+      });
+    }
+
+    const data = await fetchShortageOrExcessForCashier({
+      regionId,
+      routeNumber,
+      type,
+      startDate,
+      endDate,
+      staffId,
+      cashierId,
+    });
+
+    console.log(
+      `Returning ${data.length} shortage/excess record(s) for cashier ${cashierId}`
+    );
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/shortage-or-excess-cashier:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/coupon-reports-by-route-cashier", async (req, res) => {
+  try {
+    console.log("API HIT: /api/coupon-reports-by-route-cashier", req.query);
+
+    const {
+      regionID,
+      routeNumber,
+      from,
+      startDate,
+      endDate,
+      cashierId,
+    } = req.query;
+
+    if (!regionID || !cashierId || !startDate || !endDate || !from) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "regionID, cashierId, startDate, endDate and from are required query params",
+      });
+    }
+
+    const data = await fetchCouponReportsByRouteCashier({
+      regionID,
+      routeNumber,
+      from,
+      startDate,
+      endDate,
+      cashierId,
+    });
+
+    console.log(
+      `Returning coupon reports for cashier ${cashierId}`
+    );
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/coupon-reports-by-route-cashier:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/coupon-book-sales-cashier", async (req, res) => {
+  try {
+    console.log("API HIT: /api/coupon-book-sales-cashier", req.query);
+
+    const {
+      regionId,
+      routeNumber,
+      startDate,
+      endDate,
+      cashierId,
+    } = req.query;
+
+    if (!regionId || !cashierId || !startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "regionId, cashierId, startDate and endDate are required query params",
+      });
+    }
+
+    const data = await fetchCouponBookSalesForCashier({
+      regionId,
+      routeNumber,
+      startDate,
+      endDate,
+      cashierId,
+    });
+
+    console.log(
+      `Returning coupon book sales for cashier ${cashierId}`
+    );
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/coupon-book-sales-cashier:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/deposit-returns-cashier", async (req, res) => {
+  try {
+    console.log("API HIT: /api/deposit-returns-cashier", req.query);
+
+    const {
+      regionId,
+      routeNumber,
+      startDate,
+      endDate,
+      cashierId,
+    } = req.query;
+
+    if (!regionId || !cashierId || !startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "regionId, cashierId, startDate and endDate are required query params",
+      });
+    }
+
+    const data = await fetchDepositReturnsCashier({
+      regionId,
+      routeNumber,
+      startDate,
+      endDate,
+      cashierId,
+    });
+
+    console.log(
+      `Returning deposit returns for cashier ${cashierId}`
+    );
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/deposit-returns-cashier:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/customers-credit-dash-cashier", async (req, res) => {
+  try {
+    console.log("API HIT: /api/customers-credit-dash-cashier", req.query);
+
+    const {
+      regionId,
+      routeNumber,
+      startDate,
+      endDate,
+      cashierId,
+    } = req.query;
+
+    if (!regionId || !cashierId || !startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "regionId, cashierId, startDate and endDate are required query params",
+      });
+    }
+
+    const data = await fetchCustomersCreditDashForCashier({
+      regionId,
+      routeNumber,
+      startDate,
+      endDate,
+      cashierId,
+    });
+
+    console.log(
+      `Returning credit dashboard records for cashier ${cashierId}`
+    );
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/customers-credit-dash-cashier:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
 const PORT = process.env.PORT || 8080;
 
 app.listen(PORT, "0.0.0.0", () => {

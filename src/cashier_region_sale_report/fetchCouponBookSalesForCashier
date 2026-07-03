@@ -1,0 +1,136 @@
+const { db } = require("../firebase");
+const admin = require("firebase-admin");
+
+function toDouble(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+}
+
+function toInt(v) {
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) ? n : 0;
+}
+
+function toDateObj(input) {
+    if (!input) return null;
+    if (input instanceof Date) return input;
+    if (typeof input.toDate === "function") return input.toDate();
+    const d = new Date(input);
+    return isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * @param {Object} params
+ * @param {string} params.regionId
+ * @param {string} params.routeNumber
+ * @param {string|Date} params.startDate
+ * @param {string|Date} params.endDate
+ * @param {string} params.cashierId
+ */
+async function fetchCouponBookSalesForCashier(params) {
+    const {
+        regionId,
+        routeNumber,
+        cashierId,
+    } = params;
+
+    const start = toDateObj(params.startDate);
+    const end = toDateObj(params.endDate);
+
+    if (!start || !end) {
+        console.log("Date range not selected");
+        return {
+            couponBookSaleReportList: [],
+            totalCouponBookSaleCount: 0,
+            totalCouponBookSaleAmount: 0.0,
+        };
+    }
+
+    const pad = (n) => n.toString().padStart(2, "0");
+
+    const startOfDayStr = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())} 00:00:00`;
+    const endOfDayStr = `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())} 23:59:59`;
+
+    try {
+        let listQuery = db.collection("BILLS")
+            .where("SETTLED_BY", "==", cashierId)
+            .where("STATUS", "==", "COMPLETED")
+            .where("COUPON_AMOUNT", ">", 0)
+            .where("ADDED_BY_DATE", ">=", startOfDayStr)
+            .where("ADDED_BY_DATE", "<=", endOfDayStr);
+
+        const routeStr = (routeNumber || "").trim().toLowerCase();
+        if (routeStr && routeStr !== "all") {
+            listQuery = listQuery.where("ROUTE_NUMBER", "==", routeNumber.trim());
+        }
+
+        const listSnapshot = await listQuery.get();
+
+        let totalAmountWithVat = 0.0;
+        let totalCouponAmountSum = 0.0;
+
+        const docsData = listSnapshot.docs.map((doc) => {
+            const data = doc.data();
+
+            let itemAmount = toDouble(data.COUPON_AMOUNT);
+            totalCouponAmountSum += itemAmount;
+
+            if (itemAmount === 0 && data.COUPON_DATA && typeof data.COUPON_DATA === "object") {
+                const couponMap = data.COUPON_DATA;
+                let couponSubtotal = 0.0;
+                Object.values(couponMap).forEach((couponVal) => {
+                    if (couponVal && typeof couponVal === "object") {
+                        const quantity = toDouble(couponVal.QUANTITY);
+                        const price = toDouble(couponVal.PRICE);
+                        couponSubtotal += quantity * price;
+                    }
+                });
+                itemAmount = couponSubtotal;
+            }
+
+            const taxCategory = (data.TAX_CATEGORY ?? 'INCLUDING').toString().trim().toUpperCase();
+            const isExcluding = taxCategory === 'EXCLUDING';
+            const vatAmount = toDouble(data.VAT_AMOUNT);
+
+            if (isExcluding && itemAmount > 0 && vatAmount > 0) {
+                totalAmountWithVat += (itemAmount + vatAmount);
+            } else {
+                totalAmountWithVat += itemAmount;
+            }
+
+            return data;
+        });
+
+        // Sort by ADDED_BY_DATE descending
+        docsData.sort((a, b) => {
+            const dateA = a.ADDED_BY_DATE ? new Date(a.ADDED_BY_DATE) : new Date(0);
+            const dateB = b.ADDED_BY_DATE ? new Date(b.ADDED_BY_DATE) : new Date(0);
+            return dateB - dateA;
+        });
+
+        const totalCouponBookSaleCount = docsData.length;
+        let totalCouponBookSaleAmount = 0.0;
+
+        if (totalCouponBookSaleCount > 0 && totalAmountWithVat > 0) {
+            totalCouponBookSaleAmount = totalAmountWithVat;
+        } else {
+            totalCouponBookSaleAmount = totalCouponAmountSum;
+        }
+
+        console.log(`couponBookSaleReportList.length: ${totalCouponBookSaleCount}`);
+        console.log(`totalAmountWithVat: ${totalAmountWithVat}`);
+        console.log(`totalCouponBookSaleAmount: ${totalCouponBookSaleAmount}`);
+
+        return {
+            couponBookSaleReportList: docsData,
+            totalCouponBookSaleCount,
+            totalCouponBookSaleAmount,
+        };
+
+    } catch (e) {
+        console.error("❌ Error fetching coupon book sales in backend:", e);
+        throw e;
+    }
+}
+
+module.exports = fetchCouponBookSalesForCashier;
