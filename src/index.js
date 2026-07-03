@@ -27,6 +27,7 @@ const couponCustomerReportExcel = require("./coupon-customer-report-excel");
 const fetchSeOrRouteSalesReportForCashier = require("./cashier_region_sale_report/fetchSeOrRouteSalesReportForCashier");
 const fetchTotalProductsFromTotalSalesForCashier = require("./cashier_region_sale_report/fetchTotalProductsFromTotalSalesForCashier");
 const incrementReceiverStockDriver = require("./Driver-StockUpdating/incrementReceiverStockDriver");
+const incrementInStockExecutive = require("./salesExecutiveStockUpdate/incrementInStockExecutive");
 const app = express();
 app.use(compression({
   level: 6,
@@ -34,7 +35,7 @@ app.use(compression({
 }));
 // app.use(cors());
 app.use(cors({
-  origin: true,
+  origin: true,                
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"],
   allowedHeaders: [
@@ -100,6 +101,16 @@ app.use("/api/shifted-customers/report", shiftedCustomerReportExcel);
 app.use("/api/new-enquiries/report", newEnquiriesReportExcel);
 app.use("/api/coupon-customers/report", couponCustomerReportExcel);
 app.post("/api/increment-receiver-stock-driver", (req, res) => incrementReceiverStockDriver(req, res));
+app.post("/api/increment-in-stock-executive", async (req, res) => {
+  try {
+    await incrementInStockExecutive(req.body);
+    return res.status(200).json({ message: "Stock updated successfully." });
+  } catch (e) {
+    console.log(`Error in increment-in-stock-executive route: ${e}`);
+    return res.status(500).json({ message: e.message || "Internal server error." });
+  }
+});
+
 
 app.get("/api/se-or-route-sales-report-cashier", async (req, res) => {
   try {
