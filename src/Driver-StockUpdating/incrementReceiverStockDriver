@@ -18,20 +18,22 @@ function getTodayRange() {
 // ═══════════════════════════════════════════════════════════════════════
 // 1) incrementReceiverStockDriver
 // ═══════════════════════════════════════════════════════════════════════
-async function incrementReceiverStockDriver({
-  senderRouteId,
-  senderDriverId,
-  transferToRouteId,
-  transferToExecutiveId,
-  executiveId,
-  regionId,
-  routeNumber,
-  transferToRouteNumber,
-  from,
-  routeId, // equivalent of prefs.getStringList('routeId').join(",")
-  userId, // equivalent of prefs.getString('userId')
-  transferCancelled = false, // equivalent of Dart instance flag
-}) {
+async function incrementReceiverStockDriver(req, res) {
+  const body = req.body || {};
+  const {
+    senderRouteId,
+    senderDriverId,
+    transferToRouteId,
+    transferToExecutiveId,
+    executiveId,
+    regionId,
+    routeNumber,
+    transferToRouteNumber,
+    from,
+    routeId,
+    userId,
+    transferCancelled,
+  } = body;
   console.log("╔══════════════════════════════════════════════════════════════╗");
   console.log("║ incrementReceiverStockDriver STARTED                           ║");
   console.log("╚══════════════════════════════════════════════════════════════╝");
@@ -70,11 +72,11 @@ async function incrementReceiverStockDriver({
       .where("TYPE_ID", "==", routeId)
       .get();
 
-    if (stockDoc.empty) {
-      console.log(`No STOCK document found for route ${routeId}`);
-      console.log(`❌ No STOCK document found for routeId: '${routeId}' — RETURNING`);
-      return;
-    }
+  if (stockDoc.empty) {
+  console.log(`No STOCK document found for route ${routeId}`);
+  console.log(`❌ No STOCK document found for routeId: '${routeId}' — RETURNING`);
+  return res.status(404).json({ message: "No stock document found for this route." });
+}
 
     const stockDocId = stockDoc.docs[0].id;
     console.log(`✅ STOCKS doc found — stockDocId: ${stockDocId}`);
@@ -583,16 +585,13 @@ async function incrementReceiverStockDriver({
 
     console.log(`🔍 [DEBUG] About to commit — transferCancelled: ${transferCancelled}`);
     if (transferCancelled) {
-      console.log("🚫 [DEBUG] BLOCKED — transferCancelled is true, skipping commit");
-      transferCancelled = false;
-      return;
+      return res.status(200).json({ message: "Transfer cancelled." });
     }
     console.log("✅ [DEBUG] COMMIT PROCEEDING — transferCancelled is false");
     await batch.commit();
 
     if (transferCancelled) {
-      console.log("🚫 [DEBUG] BLOCKED after commit — skipping decrement");
-      transferCancelled = false;
+     return res.status(200).json({ message: "Commit done, decrement skipped." });
       return;
     }
 
@@ -619,8 +618,10 @@ async function incrementReceiverStockDriver({
     for (const [productId, stock] of Object.entries(finalStock)) {
       console.log(`   ${productId} → ${stock}`);
     }
-    console.log("✅ [DEBUG] incrementReceiverStockDriver SUCCESS — transferCancelled reset to false");
-    console.log("Driver stock updated directly with LOADED - (UNLOADED + SENT).");
+  console.log("✅ [DEBUG] incrementReceiverStockDriver SUCCESS — transferCancelled reset to false");
+console.log("Driver stock updated directly with LOADED - (UNLOADED + SENT).");
+
+return res.status(200).json({ message: "Stock updated successfully." });
   } catch (e) {
     console.log(`Error in updateDriverDirectStock: ${e}`);
     console.log("╔══════════════════════════════════════════════════════════════╗");
@@ -628,7 +629,7 @@ async function incrementReceiverStockDriver({
     console.log("╚══════════════════════════════════════════════════════════════╝");
     console.log(`Error: ${e}`);
     console.log(`StackTrace: ${e && e.stack}`);
-    throw e;
+    return res.status(500).json({ message: e.message || "Internal server error." });
   }
 }
 
@@ -1529,10 +1530,4 @@ async function decrementSenderStockRegion(regionId) {
 }
 
 
-// ========== EXPORTS ==========
-module.exports = {
-  incrementReceiverStockDriver,
-  decrementSenderStockDriver,
-  decrementSenderStockExecutive,
-  decrementSenderStockRegion
-};
+module.exports = incrementReceiverStockDriver;
