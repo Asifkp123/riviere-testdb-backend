@@ -6,9 +6,9 @@ const todayDeliveryOverview = require("./today_delivery_overview");
 const updateFiveGallonStock = require("./stock-update");
 const decrementInStocks = require("./decrementInStock.js");
 const { fetchSalesClearance, deleteSaleBackend } = require("./sales-clearance");
-const decrementInStockTest = require("./decrementInStockTest"); 
+const decrementInStockTest = require("./decrementInStockTest");
 const updateFiveGallonStockTest = require("./updateFivegallonStockTest");
-const customerRoutes  = require("./customer-excel-downloade/customerRoutes");
+const customerRoutes = require("./customer-excel-downloade/customerRoutes");
 const agreementRoutes = require("./customer-excel-downloade/agreementRoutes");
 const customerReportRouter = require("./customer-report-downloade");
 const customerAgreementNewExcel = require("./service-agreement-new-report-excel");
@@ -19,6 +19,11 @@ const customerAgreementCancelExcel = require("./service-agreement-cancel-report-
 const existingCustomerExcel = require("./existing-customer-report-excel");
 const customerCunsumptionExcel = require("./customer-consumption-report-excel");
 const cancelledDsrExcel = require("./cancelled-dsr-excel");
+const depositReportExcel = require("./deposit-report-excel");
+const shiftedCustomerReportExcel = require("./shifted-customer-report-excel");
+const newEnquiriesReportExcel = require("./new-enquiries-report-excel");
+const couponCustomerReportExcel = require("./coupon-customer-report-excel");
+const fetchSeOrRouteSalesReportForCashier = require("./cashier_region_sale_report/fetchSeOrRouteSalesReportForCashier");
 const app = express();
 app.use(compression({
   level: 6,
@@ -51,15 +56,42 @@ app.get("/api/today-delivery-overview", async (req, res) => {
   }
 });
 
+app.get("/api/se-or-route-sales-report-cashier", async (req, res) => {
+  try {
+    const { regionId, startDate, endDate, routeNumber, staffId, cashierId } = req.query;
+
+    const data = await fetchSeOrRouteSalesReportForCashier({
+      regionId,
+      startDate,
+      endDate,
+      routeNumber,
+      staffId,
+      cashierId,
+    });
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error:", error.message);
+
+    res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
 app.post("/api/update-five-gallon-stock", (req, res) => updateFiveGallonStock(req, res));
 app.post("/api/update-five-gallon-stock-test", (req, res) => updateFiveGallonStockTest(req, res));
-app.post("/api/decrement-in-stocks", (req, res) =>  decrementInStocks(req, res));
+app.post("/api/decrement-in-stocks", (req, res) => decrementInStocks(req, res));
 app.post("/api/fetch-sales-clearance", (req, res) => fetchSalesClearance(req, res));
 app.post("/api/delete-sale", (req, res) => deleteSaleBackend(req, res));
 app.post("/api/decrement-in-stocks-test", (req, res) => decrementInStockTest(req, res));
 app.get("/api/health", (req, res) => res.status(200).json({ status: "ok" }));
-app.use("/api/customers",  customerRoutes);   // GET /api/customers/report
-                                              // GET /api/customers/report/excel
+app.use("/api/customers", customerRoutes);   // GET /api/customers/report
+// GET /api/customers/report/excel
 app.use("/api/agreements", agreementRoutes);  // GET /api/agreements/report
 app.use("/api/customers/report", customerReportRouter);
 app.use("/api/service-agreements/report/new", customerAgreementNewExcel);
@@ -70,6 +102,10 @@ app.use("/api/service-agreements/report/cancel", customerAgreementCancelExcel);
 app.use("/api/existing-customers/report", existingCustomerExcel);
 app.use("/api/consumption-report", customerCunsumptionExcel);
 app.use("/api/cancelled-dsr-report", cancelledDsrExcel);
+app.use("/api/deposit", depositReportExcel);
+app.use("/api/shifted-customers/report", shiftedCustomerReportExcel);
+app.use("/api/new-enquiries/report", newEnquiriesReportExcel);
+app.use("/api/coupon-customers/report", couponCustomerReportExcel);
 const PORT = process.env.PORT || 8080;
 
 app.listen(PORT, "0.0.0.0", () => {
