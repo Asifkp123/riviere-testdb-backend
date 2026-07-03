@@ -1,5 +1,6 @@
 const express = require("express");
-require('dotenv').config();
+const path = require("path");
+require('dotenv').config({ path: path.join(__dirname, '.env') });
 const cors = require("cors");
 const compression = require("compression");
 const todayDeliveryOverview = require("./today_delivery_overview");
@@ -33,7 +34,7 @@ app.use(compression({
 }));
 // app.use(cors());
 app.use(cors({
-  origin: true,                    // എല്ലാ ഓറിജിനും അനുവദിക്കാൻ
+  origin: true,
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"],
   allowedHeaders: [
@@ -72,39 +73,7 @@ app.get("/api/today-delivery-overview", async (req, res) => {
   }
 });
 
-app.get("/api/total-products-from-total-sales-cashier", async (req, res) => {
-  try {
-    const {
-      regionId,
-      routeNumber,
-      cashierId,
-      startDate,
-      endDate,
-      selectedSalesExecutiveId,
-    } = req.query;
 
-    const data = await fetchTotalProductsFromTotalSalesForCashier({
-      regionId,
-      routeNumber,
-      cashierId,
-      startDate,
-      endDate,
-      selectedSalesExecutiveId,
-    });
-
-    res.status(200).json({
-      success: true,
-      data,
-    });
-  } catch (error) {
-    console.error("Error:", error.message);
-
-    res.status(400).json({
-      success: false,
-      message: error.message,
-    });
-  }
-});
 
 
 app.post("/api/update-five-gallon-stock", (req, res) => updateFiveGallonStock(req, res));
@@ -153,6 +122,36 @@ app.get("/api/se-or-route-sales-report-cashier", async (req, res) => {
     console.error("Error:", error.message);
 
     res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+app.get("/api/total-products-from-total-sales-cashier", async (req, res) => {
+  try {
+    console.log("API HIT");
+
+    console.log("Before function");
+
+    const data = await fetchTotalProductsFromTotalSalesForCashier({
+      regionId: req.query.regionId,
+      routeNumber: req.query.routeNumber,
+      cashierId: req.query.cashierId,
+      startDate: req.query.startDate,
+      endDate: req.query.endDate,
+      selectedSalesExecutiveId: req.query.selectedSalesExecutiveId,
+    });
+
+    console.log("After function");
+    console.log("Sending response");
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({
       success: false,
       message: error.message,
     });
