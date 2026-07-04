@@ -54,11 +54,27 @@ async function fetchTotalProductsFromTotalSalesForCashier({
     // Fetch sales executives for the region
     // ---------------------------------------------------------------
     try {
+        console.log("========== fetchTotalProductsFromTotalSalesForCashier ==========");
+        console.log({
+            regionId,
+            routeNumber,
+            cashierId,
+            startDate,
+            endDate,
+            selectedSalesExecutiveId,
+        });
+
+        console.log("STEP 1 : Fetching STAFF_DETAILS...");
+
         const executivesSnapshot = await db
             .collection("STAFF_DETAILS")
             .where("STAFF_REGION_ID", "==", regionId)
             .where("STAFF_JOB_ROLE", "==", "Sales Executive")
             .get();
+
+        console.log(
+            `STEP 1 Completed : STAFF_DETAILS = ${executivesSnapshot.size}`
+        );
 
         executivesSnapshot.forEach((doc) => {
             const data = doc.data();
@@ -74,14 +90,16 @@ async function fetchTotalProductsFromTotalSalesForCashier({
                 });
             }
         });
-    } catch (e) {
-        console.error("Error fetching executives for region:", e);
+    } catch (error) {
+        console.error("fetchTotalProductsFromTotalSalesForCashier ERROR fetching STAFF_DETAILS");
+        console.error(error);
     }
 
     console.log(
         `fetchTotalProductsFromTotalSalesForCashier called with regionId: ${regionId}`
     );
     console.log("cashierId:", cashierId);
+    console.log("routeNumber:", routeNumber);
 
     const productMap = {};
 
@@ -109,21 +127,58 @@ async function fetchTotalProductsFromTotalSalesForCashier({
     )} 23:59:59`;
 
     try {
+        console.log("STEP 2 : Building BILLS query");
+        console.log(`[Firestore] Fetching BILLS for regionId: "${regionId}", cashierId: "${cashierId}" between "${startOfDay}" and "${endOfDay}"...`);
         let query = db
             .collection("BILLS")
+            .select(
+                "ROUTE_NUMBER",
+                "ADDED_BY_ID",
+                "ADDED_BY_DATE",
+                "FILLED_FIVE_GALLON_BOTTLE",
+                "COUPON_COUNT",
+                "FOC_BOTTLES",
+                "M_FOC_BOTTLES",
+                "CUSTOMER_PRICE",
+                "TAX_CATEGORY",
+                "FIVE_GALLON_BOTTLE_VAT_AMOUNT_TOTAL",
+                "PAYMENT_TYPE",
+                "COUPON_DETAILS",
+                "PRODUCTS",
+                "FIVE_GALLON_BOTTLE",
+                "COUPON_DATA",
+
+                // ADD THIS
+                "SALES_AMOUNT_TOTAL_ONLY",
+                "AGREEMENT_TYPE"
+            ).where("REGION_ID", "==", regionId)
             .where("SETTLED_BY", "==", cashierId)
             .where("ADDED_BY_DATE", ">=", startOfDay)
             .where("ADDED_BY_DATE", "<=", endOfDay);
 
-        if (routeNumber && routeNumber.toString().trim() !== "") {
-            query = query.where("ROUTE_NUMBER", "==", routeNumber);
+        const route = (routeNumber || "").trim();
+
+        if (route !== "" && route.toLowerCase() !== "all") {
+            console.log("Filtering Route :", route);
+            query = query.where("ROUTE_NUMBER", "==", route);
+        } else {
+            console.log("Fetching ALL Routes");
         }
 
+        console.log("STEP 3 : Fetching BILLS...");
         const billsSnapshot = await query.get();
+        console.log(`[Firestore] Successfully fetched ${billsSnapshot.size} BILLS documents. STEP 3 Completed.`);
 
+        console.log("STEP 4 : Processing Bills");
         billsSnapshot.forEach((doc) => {
             const data = doc.data();
+            const billId = doc.id;   // <-- This MUST exist here
+
+            let calculatedBillTotal = 0;
             const route = (data.ROUTE_NUMBER || "N/A").toString().trim();
+            if (billsSnapshot.size < 100) {
+                console.log(`Processing Bill ID: ${doc.id}, Route Number: ${route}`);
+            }
             const originalId = (data.ADDED_BY_ID || "Unknown").toString();
             const execId = executiveIds[route] || "";
             const sid = execId !== "" ? execId : originalId;
@@ -135,8 +190,6 @@ async function fetchTotalProductsFromTotalSalesForCashier({
             ) {
                 return; // equivalent of `continue`
             }
-
-            const billId = doc.id;
 
             const filled = Number(data.FILLED_FIVE_GALLON_BOTTLE || 0);
             const coupon = Number(data.COUPON_COUNT || 0);
@@ -152,8 +205,8 @@ async function fetchTotalProductsFromTotalSalesForCashier({
             let waterLineAmount = 0;
             if (netFilled > 0) {
                 waterLineAmount =
-                    taxCategory === "EXCLUDING" && fiveGallonVat > 0
-                        ? fiveGallonVat
+                    taxCategory === "EXCLUDING"
+                        ? netFilled * waterPrice * 1.05
                         : netFilled * waterPrice;
             }
 
@@ -175,6 +228,7 @@ async function fetchTotalProductsFromTotalSalesForCashier({
 
             productMap["Water"].count += netFilled;
             productMap["Water"].totalAmount += waterLineAmount;
+            calculatedBillTotal += waterLineAmount;
 
             if (netFilled > 0) {
                 productMap["Water"].details.push({
@@ -253,15 +307,17 @@ async function fetchTotalProductsFromTotalSalesForCashier({
 
                     if (couponName === "") couponName = "Coupon";
 
-                    console.log(
-                        `DEBUG_ROUTE11111: BillId: ${billId}, CouponName: '${couponName}', ` +
-                        `RedeemedCount: ${redeemedCount}, LeafPrice: ${unitPrice}, Total: ${totalAmount}`
-                    );
+                    // console.log(
+                    //     `DEBUG_ROUTE11111: BillId: ${billId}, CouponName: '${couponName}', ` +
+                    //     `RedeemedCount: ${redeemedCount}, LeafPrice: ${unitPrice}, Total: ${totalAmount}`
+                    // );
 
                     if (redeemedCount <= 0) return;
 
                     productMap["Water"].count += redeemedCount;
                     productMap["Water"].totalAmount += totalAmount;
+                    calculatedBillTotal += totalAmount;
+
                     productMap["Water"].details.push({
                         billId,
                         date: data.ADDED_BY_DATE,
@@ -292,9 +348,9 @@ async function fetchTotalProductsFromTotalSalesForCashier({
                     });
                 }
 
-                console.log(
-                    `DEBUG_ROUTE PRODUCTS keys: ${Object.keys(productsMapInDoc)}`
-                );
+                // console.log(
+                //     `DEBUG_ROUTE PRODUCTS keys: ${Object.keys(productsMapInDoc)}`
+                // );
 
                 Object.values(productsMapInDoc).forEach((productData) => {
                     const name = (productData.NAME || "").toString();
@@ -307,10 +363,10 @@ async function fetchTotalProductsFromTotalSalesForCashier({
                         productData.PRODUCT_VAT_AMOUNT_TOTAL || 0
                     );
 
-                    console.log(
-                        `DEBUG_ROUTE PRODUCT: name=${name}, qty=${quantity}, ` +
-                        `category=${category}, agreement=${agreement}, plan=${plan}, vat=${productVatAmount}`
-                    );
+                    // console.log(
+                    //     `DEBUG_ROUTE PRODUCT: name=${name}, qty=${quantity}, ` +
+                    //     `category=${category}, agreement=${agreement}, plan=${plan}, vat=${productVatAmount}`
+                    // );
 
                     if (name === "") return;
                     if (category === "Accessories" && plan === "Facility") return;
@@ -323,7 +379,11 @@ async function fetchTotalProductsFromTotalSalesForCashier({
                         category.toLowerCase() === "facility" ||
                         plan.toLowerCase() === "facility";
 
-                    const lineAmount = isFacilityProduct ? 0 : productVatAmount;
+                    const isCouponProduct =
+                        productData.PRODUCT_STATUS === "COUPON_PRODUCT" ||
+                        plan.toLowerCase() === "coupon";
+
+                    const lineAmount = (isFacilityProduct || isCouponProduct) ? 0 : productVatAmount;
 
                     if (!productMap[name]) {
                         productMap[name] = {
@@ -338,6 +398,7 @@ async function fetchTotalProductsFromTotalSalesForCashier({
 
                     productMap[name].count += quantity;
                     productMap[name].totalAmount += lineAmount;
+                    calculatedBillTotal += lineAmount;
                     productMap[name].isFacility = isFacilityProduct;
                     productMap[name].details.push({
                         billId,
@@ -410,7 +471,10 @@ async function fetchTotalProductsFromTotalSalesForCashier({
                     }
 
                     productMap[depositName].count += deposit;
-                    productMap[depositName].totalAmount += deposit * depositPrice;
+                    const depositAmount = deposit * depositPrice;
+
+                    productMap[depositName].totalAmount += depositAmount;
+                    calculatedBillTotal += depositAmount;
                     productMap[depositName].details.push({
                         billId,
                         date: data.ADDED_BY_DATE,
@@ -447,6 +511,7 @@ async function fetchTotalProductsFromTotalSalesForCashier({
 
                     productMap[name].count += quantity;
                     productMap[name].totalAmount += couponVatAmount;
+                    calculatedBillTotal += couponVatAmount;
                     productMap[name].details.push({
                         billId,
                         date: data.ADDED_BY_DATE,
@@ -455,28 +520,35 @@ async function fetchTotalProductsFromTotalSalesForCashier({
                         amount: couponVatAmount,
                     });
                 });
+
+
             }
+            // console.log("-----------------------------------");
+            // console.log("Bill ID :", billId);
+            // console.log("Stored SALES_AMOUNT_TOTAL_ONLY :", data.SALES_AMOUNT_TOTAL_ONLY);
+            // console.log("Calculated :", calculatedBillTotal);
+            // console.log(
+            //     "Difference :",
+            //     Number(data.SALES_AMOUNT_TOTAL_ONLY || 0) - calculatedBillTotal
+            // );
+            // console.log("-----------------------------------");
         });
+
 
         // Aggregate details by unit price for each product
         Object.keys(productMap).forEach((key) => {
             const item = productMap[key];
             const details = item.details || [];
+
             if (details.length === 0) return;
 
-            const filteredDetails = aggregateDetailsByUnitPrice(details).filter(
+            item.details = aggregateDetailsByUnitPrice(details).filter(
                 (d) => (d.quantity || d.deposit || 0) > 0
             );
 
-            item.details = filteredDetails;
-
-            // Recalculate totalAmount from filtered details
-            item.totalAmount = filteredDetails.reduce(
-                (sum, d) => sum + Number(d.amount || 0),
-                0
-            );
+            // DO NOT RECALCULATE totalAmount HERE
+            // Keep the totalAmount accumulated while p;rocessing bills.
         });
-
         // Convert map to list (hide zeros)
         totalSalesProductsHistory = Object.values(productMap).filter(
             (item) => (item.count || 0) > 0 || (item.totalAmount || 0) > 0

@@ -1,0 +1,202 @@
+const { db } = require("../firebase");
+const admin = require("firebase-admin");
+
+function toDouble(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+}
+
+function toInt(v) {
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) ? n : 0;
+}
+
+function toDateObj(input) {
+    if (!input) return null;
+    if (input instanceof Date) return input;
+    if (typeof input.toDate === "function") return input.toDate();
+    const d = new Date(input);
+    return isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * @param {Object} params
+ * @param {string} params.regionId
+ * @param {string} [params.routeNumber]
+ * @param {string} params.type
+ * @param {string|Date} params.startDate
+ * @param {string|Date} params.endDate
+ * @param {string} [params.staffId]
+ * @param {string} params.cashierId
+ */
+async function fetchShortageOrExcessForCashier(params) {
+    const {
+        regionId,
+        routeNumber,
+        type,
+        staffId = "",
+        cashierId,
+    } = params;
+
+    const customersByPaymentTypeList = [];
+
+    const executiveNames = {};
+    const executiveIds = {};
+
+    try {
+        const executivesSnapshot = await db
+            .collection("STAFF_DETAILS")
+            .where("STAFF_REGION_ID", "==", regionId)
+            .where("STAFF_JOB_ROLE", "==", "Sales Executive")
+            .where("STATUS", "==", "ACTIVE")
+            .get();
+
+        executivesSnapshot.docs.forEach((doc) => {
+            const data = doc.data();
+            const name = (data.STAFF_NAME ?? "").toString();
+            const sid = (data.STAFF_ID ?? "").toString();
+            const routes = data.STAFF_ROUTE ?? [];
+
+            if (Array.isArray(routes)) {
+                routes.forEach((r) => {
+                    const key = r.toString().trim();
+                    executiveNames[key] = name;
+                    executiveIds[key] = sid;
+                });
+            }
+        });
+    } catch (e) {
+        console.error("Error fetching executives for region:", e);
+    }
+
+    const start = toDateObj(params.startDate);
+    const end = toDateObj(params.endDate);
+
+    if (!start || !end) {
+        console.log("Date range not selected");
+        return customersByPaymentTypeList;
+    }
+
+    const startTimestamp = admin.firestore.Timestamp.fromDate(
+        new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0)
+    );
+    const endTimestamp = admin.firestore.Timestamp.fromDate(
+        new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999)
+    );
+
+    try {
+        let snapshotQuery = db
+            .collection('SHORTAGE_OR_EXCESS')
+            .where("SETTLED_BY", "==", cashierId)
+            .where("TYPE", "==", type)
+            .where("ADDED_DATE", ">=", startTimestamp)
+            .where("ADDED_DATE", "<=", endTimestamp);
+
+        const routeStr = (routeNumber || "").trim().toLowerCase();
+        if (routeStr && routeStr !== "all") {
+            snapshotQuery = snapshotQuery.where("ROUTE_NUMBER", "array-contains", routeNumber.trim());
+        }
+
+        const snapshot = await snapshotQuery.get();
+
+        console.log(`Total shortage/excess docs fetched: ${snapshot.docs.length}`);
+
+        for (const doc of snapshot.docs) {
+            const data = doc.data();
+
+            if (staffId && staffId.trim().length > 0) {
+                const docRoutes = data.ROUTE_NUMBER ?? [];
+                const originalId = (data.ADDED_BY ?? "").toString();
+                let matchFound = false;
+
+                const routesArray = Array.isArray(docRoutes) ? docRoutes : [docRoutes];
+                for (const r of routesArray) {
+                    const trimmedRoute = r.toString().trim();
+                    const execId = executiveIds[trimmedRoute] ?? '';
+                    const sid = execId.length > 0 ? execId : originalId;
+
+                    if (sid === staffId) {
+                        matchFound = true;
+                        break;
+                    }
+                }
+
+                if (!matchFound) {
+                    if (originalId !== staffId) {
+                        continue;
+                    }
+                }
+            }
+
+            // Route numbers
+            let routeNumbers = "";
+            if (Array.isArray(data.ROUTE_NUMBER)) {
+                routeNumbers = data.ROUTE_NUMBER.join(', ');
+            } else if (data.ROUTE_NUMBER) {
+                routeNumbers = data.ROUTE_NUMBER.toString();
+            }
+
+            // Build product list
+            const productsList = [];
+            if (data.FILLED_FIVE_GALLON_BOTTLE !== undefined && data.FILLED_FIVE_GALLON_BOTTLE !== null) {
+                const fiveGallon = toInt(data.FILLED_FIVE_GALLON_BOTTLE);
+                if (fiveGallon > 0) {
+                    productsList.push({
+                        productName: 'Water',
+                        category: 'Water',
+                        price: toDouble(data.CUSTOMER_PRICE ?? 6.5),
+                        qty: toDouble(fiveGallon),
+                        agreementType: '',
+                        plan: '',
+                        productId: '',
+                        returnProductId: '',
+                        imageUrl: '',
+                    });
+                }
+            }
+
+            if (data.OTHER_PRODUCTS && Array.isArray(data.OTHER_PRODUCTS)) {
+                for (const product of data.OTHER_PRODUCTS) {
+                    if (product && typeof product === "object") {
+                        productsList.push({
+                            productName: product.productName ?? "",
+                            category: product.productCategory ?? "",
+                            price: toDouble(product.PRICE ?? 0),
+                            qty: toDouble(product.quantity ?? 0),
+                            offPrice: toDouble(product.OFF_PRICE ?? 0),
+                            offerPrice: toDouble(product.OFFER_PRICE ?? 0),
+                            productId: product.productId ?? "",
+                            transferId: product.transferId ?? "",
+                        });
+                    }
+                }
+            }
+
+            let addedDateVal = null;
+            if (data.ADDED_DATE) {
+                if (typeof data.ADDED_DATE.toDate === "function") {
+                    addedDateVal = data.ADDED_DATE.toDate();
+                } else {
+                    addedDateVal = new Date(data.ADDED_DATE);
+                }
+            }
+
+            // Add entry to main list
+            customersByPaymentTypeList.push({
+                'route': routeNumbers,
+                'products': productsList,
+                'type': type,
+                'regionId': regionId,
+                'addedDate': addedDateVal,
+            });
+        }
+    } catch (e) {
+        console.error(`Error fetching ${type} data:`, e);
+        throw e;
+    }
+
+    console.log(`Final customersByPaymentTypeList length for shortage/excess: ${customersByPaymentTypeList.length}`);
+    return customersByPaymentTypeList;
+}
+
+module.exports = fetchShortageOrExcessForCashier;

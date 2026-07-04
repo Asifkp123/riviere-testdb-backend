@@ -1,0 +1,1214 @@
+
+const { db } = require("../firebase");
+const admin = require("firebase-admin");
+
+function toDouble(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+}
+
+function toInt(v) {
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) ? n : 0;
+}
+
+function pad2(n) {
+    return n.toString().padStart(2, "0");
+}
+
+// Accepts either a JS Date, a Firestore Timestamp, or a 'YYYY-MM-DD' string
+function toDateObj(input) {
+    if (!input) return null;
+    if (input instanceof Date) return input;
+    if (typeof input.toDate === "function") return input.toDate();
+    const d = new Date(input);
+    return isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * @param {Object} params
+ * @param {string} params.regionId
+ * @param {string} [params.routeNumber]
+ * @param {string} params.cashierId               (was SharedPreferences "userId")
+ * @param {string|Date} params.startDate           (was dateProvider.startDateForRegionSalesReport)
+ * @param {string|Date} params.endDate             (was dateProvider.endDateForRegionSalesReport)
+ * @param {string} [params.selectedSalesExecutiveId] (was `this.selectedSalesExecutiveId` on the provider)
+ * @returns {Promise<Array<Object>>} customersByCashReceivedList
+ */
+async function fetchCustomersByCashReceivedForCashier(params) {
+    const {
+        regionId,
+        routeNumber,
+        cashierId,
+        selectedSalesExecutiveId = "",
+    } = params;
+
+    let customersByCashReceivedList = [];
+
+    const executiveNames = {};
+    const executiveIds = {};
+
+    try {
+
+        const executivesSnapshot = await db
+            .collection("STAFF_DETAILS")
+            .where("STAFF_REGION_ID", "==", regionId)
+            .where("STAFF_JOB_ROLE", "==", "Sales Executive")
+            .get();
+
+        executivesSnapshot.docs.forEach((doc) => {
+            const data = doc.data();
+            const name = (data.STAFF_NAME ?? "").toString();
+            const sid = (data.STAFF_ID ?? "").toString();
+            const routes = data.STAFF_ROUTE ?? [];
+
+            if (Array.isArray(routes)) {
+                routes.forEach((r) => {
+                    const key = r.toString().trim();
+                    executiveNames[key] = name;
+                    executiveIds[key] = sid;
+                });
+            }
+        });
+    } catch (e) {
+        console.error("Error fetching executives for region:", e);
+    }
+
+    const start = toDateObj(params.startDate);
+    const end = toDateObj(params.endDate);
+
+    if (!start || !end) {
+        console.log("Date range not selected");
+        return customersByCashReceivedList;
+    }
+
+    const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(
+        start.getDate()
+    )} 00:00:00`;
+
+    const endOfDay = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(
+        end.getDate()
+    )} 23:59:59`;
+
+    // ADDED_BY_DATE is stored as a Firestore Timestamp in BILLS / SERVICE_AGREEMENTS,
+    // so the range query must use Timestamp objects, not strings.
+    const startTimestamp = admin.firestore.Timestamp.fromDate(
+        new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0)
+    );
+    const endTimestamp = admin.firestore.Timestamp.fromDate(
+        new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999)
+    );
+
+    try {
+        let billQueryString = db
+            .collection("BILLS")
+            .select(
+                "ROUTE_NUMBER",
+                "ADDED_BY_ID",
+                "CREDIT_CUSTOMER",
+                "GRAND_TOTAL",
+                "AGREEMENTS",
+                "AGREEMENT_TYPE",
+                "BILL_TYPE",
+                "PRODUCTS",
+                "FOC_BOTTLES",
+                "M_FOC_BOTTLES",
+                "FIVE_GALLON_BOTTLE",
+                "FILLED_FIVE_GALLON_BOTTLE",
+                "CUSTOMER_PRICE",
+                "COUPON_DATA",
+                "COUPON_DETAILS",
+                "TOTAL_BILL_AMOUNT",
+                "CASH",
+                "CARD",
+                "CUSTOMER_NAME",
+                "CUSTOMER_PHONE",
+                "CUSTOMER_ID",
+                "ADDED_BY_DATE",
+                "SETTLED_BY",
+                "REGION_ID"
+            )
+            .where("REGION_ID", "==", regionId)
+            .where("SETTLED_BY", "==", cashierId)
+            .where("ADDED_BY_DATE", ">=", startOfDay)
+            .where("ADDED_BY_DATE", "<=", endOfDay);
+
+        let billQueryTimestamp = db
+            .collection("BILLS")
+            .select(
+                "ROUTE_NUMBER",
+                "ADDED_BY_ID",
+                "CREDIT_CUSTOMER",
+                "GRAND_TOTAL",
+                "AGREEMENTS",
+                "AGREEMENT_TYPE",
+                "BILL_TYPE",
+                "PRODUCTS",
+                "FOC_BOTTLES",
+                "M_FOC_BOTTLES",
+                "FIVE_GALLON_BOTTLE",
+                "FILLED_FIVE_GALLON_BOTTLE",
+                "CUSTOMER_PRICE",
+                "COUPON_DATA",
+                "COUPON_DETAILS",
+                "TOTAL_BILL_AMOUNT",
+                "CASH",
+                "CARD",
+                "CUSTOMER_NAME",
+                "CUSTOMER_PHONE",
+                "CUSTOMER_ID",
+                "ADDED_BY_DATE",
+                "SETTLED_BY",
+                "REGION_ID"
+            )
+            .where("REGION_ID", "==", regionId)
+            .where("SETTLED_BY", "==", cashierId)
+            .where("ADDED_BY_DATE", ">=", startTimestamp)
+            .where("ADDED_BY_DATE", "<=", endTimestamp);
+
+        console.log("routeNumberssssss:", routeNumber);
+        const routeStr = (routeNumber || "").trim().toLowerCase();
+
+        if (routeStr && routeStr !== "all") {
+            billQueryString = billQueryString.where("ROUTE_NUMBER", "==", routeNumber.trim());
+            billQueryTimestamp = billQueryTimestamp.where("ROUTE_NUMBER", "==", routeNumber.trim());
+        }
+
+        let serviceQueryString = db
+            .collection("SERVICE_AGREEMENTS")
+            .select(
+                "ROUTE_NUMBER",
+                "ADDED_BY_ID",
+                "AGREEMENTS",
+                "AGREEMENT_TYPE",
+                "CUSTOMER_ID",
+                "FIVE_GALLON_BOTTLE",
+                "PRODUCTS",
+                "APPROVED_CREDIT_CUSTOMER",
+                "TOTAL_PRICE",
+                "FOC_BOTTLES",
+                "M_FOC_BOTTLES",
+                "CUSTOMER_PRICE",
+                "ADDED_BY_DATE",
+                "CUSTOMER_NAME",
+                "CUSTOMER_PHONE",
+                "COUPON_DETAILS",
+                "CASH",
+                "CARD",
+                "TOTAL_BILL_AMOUNT",
+                "SETTLED_BY",
+                "REGION_ID"
+            )
+            .where("REGION_ID", "==", regionId)
+            .where("SETTLED_BY", "==", cashierId)
+            .where("ADDED_BY_DATE", ">=", startOfDay)
+            .where("ADDED_BY_DATE", "<=", endOfDay);
+
+        let serviceQueryTimestamp = db
+            .collection("SERVICE_AGREEMENTS")
+            .select(
+                "ROUTE_NUMBER",
+                "ADDED_BY_ID",
+                "AGREEMENTS",
+                "AGREEMENT_TYPE",
+                "CUSTOMER_ID",
+                "FIVE_GALLON_BOTTLE",
+                "PRODUCTS",
+                "APPROVED_CREDIT_CUSTOMER",
+                "TOTAL_PRICE",
+                "FOC_BOTTLES",
+                "M_FOC_BOTTLES",
+                "CUSTOMER_PRICE",
+                "ADDED_BY_DATE",
+                "CUSTOMER_NAME",
+                "CUSTOMER_PHONE",
+                "COUPON_DETAILS",
+                "CASH",
+                "CARD",
+                "TOTAL_BILL_AMOUNT",
+                "SETTLED_BY",
+                "REGION_ID"
+            )
+            .where("REGION_ID", "==", regionId)
+            .where("SETTLED_BY", "==", cashierId)
+            .where("ADDED_BY_DATE", ">=", startTimestamp)
+            .where("ADDED_BY_DATE", "<=", endTimestamp);
+
+        if (routeStr && routeStr !== "all") {
+            serviceQueryString = serviceQueryString.where("ROUTE_NUMBER", "==", routeNumber.trim());
+            serviceQueryTimestamp = serviceQueryTimestamp.where("ROUTE_NUMBER", "==", routeNumber.trim());
+        }
+
+        // Run all queries in parallel
+        const [
+            billsStringSnap,
+            billsTimestampSnap,
+            serviceStringSnap,
+            serviceTimestampSnap
+        ] = await Promise.all([
+            billQueryString.get(),
+            billQueryTimestamp.get(),
+            serviceQueryString.get(),
+            serviceQueryTimestamp.get()
+        ]);
+
+        // Merge and deduplicate BILLS docs
+        const billsDocsMap = new Map();
+        billsStringSnap.docs.forEach(doc => billsDocsMap.set(doc.id, doc));
+        billsTimestampSnap.docs.forEach(doc => billsDocsMap.set(doc.id, doc));
+        const billsDocs = Array.from(billsDocsMap.values());
+
+        // Merge and deduplicate SERVICE_AGREEMENTS docs
+        const serviceDocsMap = new Map();
+        serviceStringSnap.docs.forEach(doc => serviceDocsMap.set(doc.id, doc));
+        serviceTimestampSnap.docs.forEach(doc => serviceDocsMap.set(doc.id, doc));
+        const serviceDocs = Array.from(serviceDocsMap.values());
+
+        // ---- DEBUG: remove once the empty-results issue is resolved ----
+        console.log("DEBUG query params:", {
+            cashierId,
+            routeStr,
+            startOfDay,
+            endOfDay,
+            startTimestamp: startTimestamp.toDate(),
+            endTimestamp: endTimestamp.toDate(),
+        });
+        console.log(
+            `DEBUG BILLS matched (String): ${billsStringSnap.size}, BILLS matched (Timestamp): ${billsTimestampSnap.size}, Total BILLS: ${billsDocs.length}`
+        );
+        console.log(
+            `DEBUG SERVICE_AGREEMENTS matched (String): ${serviceStringSnap.size}, SERVICE_AGREEMENTS matched (Timestamp): ${serviceTimestampSnap.size}, Total SERVICE: ${serviceDocs.length}`
+        );
+        if (billsDocs.length > 0) {
+            const sample = billsDocs[0].data();
+            console.log("DEBUG sample BILLS doc SETTLED_BY:", sample.SETTLED_BY, typeof sample.SETTLED_BY);
+            console.log("DEBUG sample BILLS doc ADDED_BY_DATE:", sample.ADDED_BY_DATE, typeof sample.ADDED_BY_DATE);
+        } else {
+            console.log("DEBUG no BILLS docs matched SETTLED_BY/date range/route filter");
+        }
+        // ---- END DEBUG ----
+
+        customersByCashReceivedList = [];
+        const customerMap = new Map();
+
+        // ================================================================
+        // BILLS
+        // ================================================================
+        for (const doc of billsDocs) {
+            const data = doc.data();
+            const route = (data.ROUTE_NUMBER ?? "N/A").toString().trim();
+            const originalId = (data.ADDED_BY_ID ?? "Unknown").toString();
+            const execId = executiveIds[route] ?? "";
+            const sid = execId.length > 0 ? execId : originalId;
+
+            if (selectedSalesExecutiveId && sid !== selectedSalesExecutiveId) {
+                continue;
+            }
+            if (data.CREDIT_CUSTOMER === "YES") {
+                continue;
+            }
+            const grandTotal = toDouble(data.GRAND_TOTAL);
+            // const paymentTypeList = data.PAYMENT_TYPE ?? []; // (unused, kept for parity)
+            const isCouponOnlySale = grandTotal === 0;
+
+            const agreements = Array.isArray(data.AGREEMENTS)
+                ? [...data.AGREEMENTS]
+                : [];
+            const isCancelled = agreements.includes("CANCELLED");
+            const isLost = agreements.includes("LOST");
+
+            const agreementType = data.AGREEMENT_TYPE ?? "";
+            const billType = data.BILL_TYPE ?? "";
+
+            if (agreementType === "CANCEL") continue;
+            if (
+                agreementType !== "NEW" &&
+                agreementType !== "EXTRA" &&
+                billType !== "SALE"
+            ) {
+                if (
+                    (isCouponOnlySale && agreementType !== "RETURN") ||
+                    agreementType === "CANCEL" ||
+                    (isCancelled && isLost)
+                ) {
+                    continue;
+                }
+            }
+
+            const productsMap =
+                data.PRODUCTS && typeof data.PRODUCTS === "object"
+                    ? { ...data.PRODUCTS }
+                    : {};
+
+            let productsList = [];
+
+            // ---------------- FOC ----------------
+            if (Object.prototype.hasOwnProperty.call(data, "FOC_BOTTLES")) {
+                const foc = toDouble(data.FOC_BOTTLES);
+                if (foc > 0) {
+                    productsList.push({
+                        productName: "FOC Bottle",
+                        category: "FOC Bottle",
+                        price: 0.0,
+                        qty: foc,
+                        agreementType: agreementType,
+                        plan: "",
+                        productId: "",
+                        returnProductId: "",
+                        imageUrl: "",
+                    });
+                }
+            }
+
+            // ---------------- M-FOC ----------------
+            if (Object.prototype.hasOwnProperty.call(data, "M_FOC_BOTTLES")) {
+                const mfoc = toDouble(data.M_FOC_BOTTLES);
+                if (mfoc > 0) {
+                    productsList.push({
+                        productName: "M-FOC Bottle",
+                        category: "M-FOC Bottle",
+                        price: 0.0,
+                        qty: mfoc,
+                        agreementType: agreementType,
+                        plan: "",
+                        productId: "",
+                        returnProductId: "",
+                        imageUrl: "",
+                    });
+                }
+            }
+
+            // ---------------- FIVE GALLON BOTTLE ----------------
+            if (Object.prototype.hasOwnProperty.call(data, "FIVE_GALLON_BOTTLE")) {
+                const fg = { ...data.FIVE_GALLON_BOTTLE };
+
+                const totalQty = toInt(fg.TOTAL_COUNT);
+                const depositCount = toInt(fg.DEPOSIT);
+                const facilityCount = toInt(fg.FACILITY);
+                // const mainQty = totalQty - depositCount; // kept for parity (unused below, same as Dart)
+
+                // ---------------- AGREEMENT TYPES ----------------
+                if (agreementType === "LOST") {
+                    if (depositCount > 0) {
+                        productsList.push({
+                            productName: "Five Gallon Deposit(Lost)",
+                            category: "Five Gallon Deposit(Lost)",
+                            price: 0.0,
+                            qty: depositCount,
+                            agreementType: agreementType,
+                            plan: "",
+                            productId: "",
+                            returnProductId: "",
+                            imageUrl: "",
+                        });
+                    }
+                    if (facilityCount > 0) {
+                        productsList.push({
+                            productName: "Five Gallon Bottle(Lost)",
+                            category: "Five Gallon Bottle(Lost)",
+                            price: 20.0,
+                            qty: facilityCount,
+                            agreementType: agreementType,
+                            plan: "",
+                            productId: "",
+                            returnProductId: "",
+                            imageUrl: "",
+                        });
+                    }
+                } else if (agreementType === "NEW" || agreementType === "EXTRA") {
+                    if (depositCount > 0) {
+                        productsList.push({
+                            productName: "Five Gallon Deposit",
+                            category: "Five Gallon Deposit",
+                            price: 20.0,
+                            qty: depositCount,
+                            agreementType: agreementType,
+                            plan: "",
+                            productId: "",
+                            returnProductId: "",
+                            imageUrl: "",
+                        });
+                    }
+                } else if (agreementType === "RETURN") {
+                    // console.log("rfgf");
+                    if (depositCount > 0) {
+                        productsList.push({
+                            productName: "Five Gallon Deposit",
+                            category: "Five Gallon Deposit",
+                            price: -20.0,
+                            qty: depositCount,
+                            agreementType: agreementType,
+                            plan: "",
+                            productId: "",
+                            returnProductId: "",
+                            imageUrl: "",
+                        });
+                    }
+                } else {
+                    if (depositCount > 0) {
+                        productsList.push({
+                            productName: "Five Gallon Deposit",
+                            category: "Five Gallon Deposit",
+                            price: 20.0,
+                            qty: depositCount,
+                            agreementType: agreementType,
+                            plan: "",
+                            productId: "",
+                            returnProductId: "",
+                            imageUrl: "",
+                        });
+                    }
+                }
+
+                // ---------------- FILLED WATER ----------------
+                const filled = toDouble(data.FILLED_FIVE_GALLON_BOTTLE);
+                if (filled > 0) {
+                    const price = toDouble(data.CUSTOMER_PRICE);
+                    productsList.push({
+                        productName: "Water",
+                        category: "Water",
+                        price: price,
+                        qty: filled,
+                        agreementType: agreementType,
+                        plan: "",
+                        productId: "",
+                        returnProductId: "",
+                        imageUrl: "",
+                    });
+                }
+            } else {
+                const filled = toDouble(data.FILLED_FIVE_GALLON_BOTTLE);
+                if (filled > 0) {
+                    const price = toDouble(data.CUSTOMER_PRICE);
+                    productsList.push({
+                        productName: "Water",
+                        category: "Water",
+                        price: price,
+                        qty: filled,
+                        agreementType: agreementType,
+                        plan: "",
+                        productId: "",
+                        returnProductId: "",
+                        imageUrl: "",
+                    });
+                }
+            }
+
+            // ---------------- PRODUCTS MAP ----------------
+            Object.keys(productsMap).forEach((key) => {
+                const value = productsMap[key];
+                if (value && typeof value === "object") {
+                    const product = { ...value };
+                    // console.log(
+                    //     `PRODUCT: ${product.NAME} QTY: ${product.QUANTITY} FOC: ${product.FOC}`
+                    // );
+                    const plan = product.PLAN ?? "";
+                    const category = product.CATEGORY ?? "";
+
+                    if (category === "Accessories" && plan === "Facility") {
+                        return;
+                    }
+                    const productStatus = (product.PRODUCT_STATUS ?? "").toString();
+                    if (productStatus === "COUPON_PRODUCT") return;
+
+                    productsList.push({
+                        productName: product.NAME ?? "",
+                        category: product.CATEGORY ?? "",
+                        price:
+                            data.AGREEMENT_TYPE === "LOST"
+                                ? product.PLAN === "Deposit"
+                                    ? 0.0
+                                    : toDouble(product.PRICE)
+                                : product.PLAN === "Facility"
+                                    ? 0.0
+                                    : toDouble(product.PRICE),
+                        qty: toDouble(product.QUANTITY),
+                        agreementType: product.AGREEMENT_TYPE ?? "",
+                        plan: plan,
+                        productId: product.PRODUCT_ID ?? "",
+                        returnProductId: product.RETURN_PRODUCT_ID ?? "",
+                        imageUrl: product.IMAGE_URL ?? "",
+                    });
+
+                    const focCount = toInt(product.FOC);
+                    if (focCount > 0) {
+                        productsList.push({
+                            productName: `${product.NAME ?? ""}(FOC)`,
+                            category: product.CATEGORY ?? "",
+                            price: 0.0,
+                            qty: focCount,
+                            agreementType: product.AGREEMENT_TYPE ?? "",
+                            plan: plan,
+                            productId: product.PRODUCT_ID ?? "",
+                            returnProductId: product.RETURN_PRODUCT_ID ?? "",
+                            imageUrl: product.IMAGE_URL ?? "",
+                        });
+                    }
+                }
+            });
+
+            // ---------------- COUPON_DATA (adds product rows) ----------------
+            if (data.COUPON_DATA && typeof data.COUPON_DATA === "object") {
+                const couponMap = { ...data.COUPON_DATA };
+                Object.keys(couponMap).forEach((key) => {
+                    const value = couponMap[key];
+                    if (value && typeof value === "object") {
+                        const coupon = { ...value };
+                        productsList.push({
+                            productName: coupon.NAME ?? key,
+                            category: "CouponBook", // UI will show 0.00 everywhere
+                            price: toDouble(coupon.PRICE),
+                            qty: toDouble(coupon.QUANTITY),
+                            agreementType: "",
+                            plan: "",
+                            productId: coupon.COUPON_ID ?? "",
+                            returnProductId: "",
+                            imageUrl: coupon.IMAGE_URL ?? "",
+                        });
+                    }
+                });
+            }
+
+            // ---------------- COUPON_DETAILS (NO product rows) ----------------
+            // COUPON_DETAILS is an array of redeemed coupon leafs.
+            // We do NOT add product rows for these - the amount is captured
+            // in 'by coupon' below via computation and shown in the
+            // Coupon column on the Water row in the UI.
+
+            if (agreementType === "RETURN" && toDouble(data.TOTAL_BILL_AMOUNT) === 0) {
+                continue;
+            }
+            if (
+                productsList.length === 0 &&
+                toDouble(data.TOTAL_BILL_AMOUNT) === 0 &&
+                toDouble(data.CASH) === 0 &&
+                toDouble(data.CARD) === 0
+            ) {
+                continue;
+            }
+
+            let couponTotal = 0.0;
+            if (Array.isArray(data.COUPON_DETAILS)) {
+                for (const entry of data.COUPON_DETAILS) {
+                    if (entry && typeof entry === "object") {
+                        couponTotal += toDouble(entry.total_amount);
+                    }
+                }
+            }
+
+            const customerObj = {
+                "customer name": data.CUSTOMER_NAME ?? "",
+                "customer phone": data.CUSTOMER_PHONE ?? "",
+                "customer id": data.CUSTOMER_ID ?? "",
+                route: data.ROUTE_NUMBER ?? "",
+                "by cash": toDouble(data.CASH),
+                "by card": toDouble(data.CARD),
+                "by coupon": couponTotal,
+                "by foc": toDouble(data.FOC_BOTTLES) * toDouble(data.CUSTOMER_PRICE),
+                "by m-foc":
+                    toDouble(data.M_FOC_BOTTLES) * toDouble(data.CUSTOMER_PRICE),
+                totalAmount: toDouble(data.TOTAL_BILL_AMOUNT),
+                time: data.ADDED_BY_DATE
+                    ? typeof data.ADDED_BY_DATE.toDate === "function"
+                        ? data.ADDED_BY_DATE.toDate()
+                        : new Date(data.ADDED_BY_DATE)
+                    : new Date(),
+                products: productsList,
+            };
+            customersByCashReceivedList.push(customerObj);
+
+            const customerId = customerObj["customer id"];
+            if (customerId && !customerMap.has(customerId)) {
+                customerMap.set(customerId, customerObj);
+            }
+        }
+
+        // ================================================================
+        // SERVICE AGREEMENTS
+        // ================================================================
+        for (const doc of serviceDocs) {
+            const data = doc.data();
+            const route = (data.ROUTE_NUMBER ?? "N/A").toString().trim();
+            const originalId = (data.ADDED_BY_ID ?? "Unknown").toString();
+            const execId = executiveIds[route] ?? "";
+            const sid = execId.length > 0 ? execId : originalId;
+            const customerId = data.CUSTOMER_ID ?? "";
+
+            if (selectedSalesExecutiveId && sid !== selectedSalesExecutiveId) {
+                continue;
+            }
+
+            const agreements = Array.isArray(data.AGREEMENTS)
+                ? [...data.AGREEMENTS]
+                : [];
+
+            const isCancelled = agreements.includes("CANCELLED");
+            const isLost = agreements.includes("LOST");
+
+            const agreementType = data.AGREEMENT_TYPE ?? "";
+
+            // ---- LOST + already has a bill entry -> merge products into existing ----
+            if (agreementType === "LOST" && isCancelled && isLost) {
+                const existingCustomer = customerMap.get(customerId);
+
+                if (existingCustomer) {
+                    const existingProducts = existingCustomer["products"];
+
+                    if (Object.prototype.hasOwnProperty.call(data, "FIVE_GALLON_BOTTLE")) {
+                        const fg = { ...data.FIVE_GALLON_BOTTLE };
+                        const totalQty = toInt(fg.TOTAL_COUNT);
+                        const depositCount = toInt(fg.DEPOSIT);
+
+                        if (depositCount > 0) {
+                            existingProducts.push({
+                                productName: "Five Gallon Deposit(Lost)",
+                                category: "Five Gallon Deposit(Lost)",
+                                price: 0.0,
+                                qty: depositCount,
+                                agreementType: "LOST",
+                                plan: "",
+                                productId: "",
+                                returnProductId: "",
+                                imageUrl: "",
+                            });
+                        }
+
+                        const mainQty = totalQty - depositCount;
+                        if (mainQty > 0) {
+                            existingProducts.push({
+                                productName: "Five Gallon Bottle(Lost)",
+                                category: "Five Gallon Bottle(Lost)",
+                                price: 0.0,
+                                qty: mainQty,
+                                agreementType: "LOST",
+                                plan: "",
+                                productId: "",
+                                returnProductId: "",
+                                imageUrl: "",
+                            });
+                        }
+                    }
+
+                    const productsMap =
+                        data.PRODUCTS && typeof data.PRODUCTS === "object"
+                            ? { ...data.PRODUCTS }
+                            : {};
+
+                    Object.keys(productsMap).forEach((key) => {
+                        const value = productsMap[key];
+                        if (value && typeof value === "object") {
+                            const product = { ...value };
+                            const plan = product.PLAN ?? "";
+                            const productName = product.NAME ?? "";
+                            const category = product.CATEGORY ?? "";
+
+                            if (
+                                category === "Accessories" &&
+                                plan === "Facility" &&
+                                agreementType !== "LOST"
+                            ) {
+                                return;
+                            }
+                            existingProducts.push({
+                                productName: `${productName}(Lost)`,
+                                category: product.CATEGORY ?? "",
+                                price: plan === "Deposit" ? 0.0 : toDouble(product.PRICE),
+                                qty: toDouble(product.QUANTITY),
+                                agreementType: "LOST",
+                                plan: plan,
+                                productId: product.PRODUCT_ID ?? "",
+                                returnProductId: product.RETURN_PRODUCT_ID ?? "",
+                                imageUrl: product.IMAGE_URL ?? "",
+                            });
+                        }
+                    });
+                }
+
+                continue;
+            }
+
+            // ---- LOST + APPROVED credit customer ----
+            if (agreementType === "LOST" && data.APPROVED_CREDIT_CUSTOMER === "APPROVED") {
+                let productsList = [];
+
+                if (Object.prototype.hasOwnProperty.call(data, "FIVE_GALLON_BOTTLE")) {
+                    const fg = { ...data.FIVE_GALLON_BOTTLE };
+                    const totalQty = toInt(fg.TOTAL_COUNT);
+                    if (totalQty > 0) {
+                        productsList.push({
+                            productName: "Five Gallon Bottle(Lost)",
+                            category: "Five Gallon Bottle(Lost)",
+                            price: 0.0,
+                            qty: totalQty,
+                            agreementType: "LOST",
+                            plan: "",
+                            productId: "",
+                            returnProductId: "",
+                            imageUrl: "",
+                        });
+                    }
+                }
+
+                const productsMap =
+                    data.PRODUCTS && typeof data.PRODUCTS === "object"
+                        ? { ...data.PRODUCTS }
+                        : {};
+
+                Object.keys(productsMap).forEach((key) => {
+                    const value = productsMap[key];
+                    if (value && typeof value === "object") {
+                        const product = { ...value };
+                        const productName = product.NAME ?? "";
+                        const plan = product.PLAN ?? "";
+                        const category = product.CATEGORY ?? "";
+
+                        if (category === "Accessories" && plan === "Facility") {
+                            return;
+                        }
+                        productsList.push({
+                            productName: `${productName}(Lost)`,
+                            category: product.CATEGORY ?? "",
+                            price: toDouble(product.PRICE),
+                            qty: toDouble(product.QUANTITY),
+                            agreementType: "LOST",
+                            plan: product.PLAN ?? "",
+                            productId: product.PRODUCT_ID ?? "",
+                            returnProductId: product.RETURN_PRODUCT_ID ?? "",
+                            imageUrl: product.IMAGE_URL ?? "",
+                        });
+                    }
+                });
+
+                const customerObj = {
+                    "customer name": data.CUSTOMER_NAME ?? "",
+                    "customer phone": data.CUSTOMER_PHONE ?? "",
+                    "customer id": data.CUSTOMER_ID ?? "",
+                    route: data.ROUTE_NUMBER ?? "",
+                    "by cash": toDouble(data.TOTAL_PRICE),
+                    "by card": 0.0,
+                    "by coupon": 0.0,
+                    "by foc": toDouble(data.FOC_BOTTLES) * toDouble(data.CUSTOMER_PRICE),
+                    "by m-foc":
+                        toDouble(data.M_FOC_BOTTLES) * toDouble(data.CUSTOMER_PRICE),
+                    totalAmount: toDouble(data.TOTAL_PRICE),
+                    time: data.ADDED_BY_DATE
+                        ? typeof data.ADDED_BY_DATE.toDate === "function"
+                            ? data.ADDED_BY_DATE.toDate()
+                            : new Date(data.ADDED_BY_DATE)
+                        : new Date(),
+                    products: productsList,
+                };
+                customersByCashReceivedList.push(customerObj);
+                if (customerId && !customerMap.has(customerId)) {
+                    customerMap.set(customerId, customerObj);
+                }
+
+                continue;
+            }
+
+            // ---- LOST + NOT approved credit customer ----
+            if (agreementType === "LOST" && data.APPROVED_CREDIT_CUSTOMER !== "APPROVED") {
+                const alreadyExists = customerId && customerMap.has(customerId);
+
+                if (alreadyExists) {
+                    // console.log(`Duplicate removed: ${customerId}`);
+                    continue;
+                }
+
+                let productsList = [];
+
+                if (Object.prototype.hasOwnProperty.call(data, "FIVE_GALLON_BOTTLE")) {
+                    const fg = { ...data.FIVE_GALLON_BOTTLE };
+                    const totalQty = toInt(fg.TOTAL_COUNT);
+                    if (totalQty > 0) {
+                        productsList.push({
+                            productName: "Five Gallon Bottle(Lost)",
+                            category: "Five Gallon Bottle(Lost)",
+                            price: 0.0,
+                            qty: totalQty,
+                            agreementType: "LOST",
+                            plan: "",
+                            productId: "",
+                            returnProductId: "",
+                            imageUrl: "",
+                        });
+                    }
+                }
+
+                const productsMap =
+                    data.PRODUCTS && typeof data.PRODUCTS === "object"
+                        ? { ...data.PRODUCTS }
+                        : {};
+
+                Object.keys(productsMap).forEach((key) => {
+                    const value = productsMap[key];
+                    if (value && typeof value === "object") {
+                        const product = { ...value };
+                        const plan = product.PLAN ?? "";
+                        const category = product.CATEGORY ?? "";
+
+                        if (category === "Accessories" && plan === "Facility") {
+                            return;
+                        }
+                        productsList.push({
+                            productName: product.NAME ?? "",
+                            category: product.CATEGORY ?? "",
+                            price: 0.0,
+                            qty: toDouble(product.QUANTITY),
+                            agreementType: "LOST",
+                            plan: product.PLAN ?? "",
+                            productId: product.PRODUCT_ID ?? "",
+                            returnProductId: product.RETURN_PRODUCT_ID ?? "",
+                            imageUrl: product.IMAGE_URL ?? "",
+                        });
+                    }
+                });
+
+                const customerObj = {
+                    "customer name": data.CUSTOMER_NAME ?? "",
+                    "customer phone": data.CUSTOMER_PHONE ?? "",
+                    "customer id": data.CUSTOMER_ID ?? "",
+                    route: data.ROUTE_NUMBER ?? "",
+                    "by cash": toDouble(data.TOTAL_PRICE),
+                    "by card": 0.0,
+                    "by coupon": 0.0,
+                    "by foc": toDouble(data.FOC_BOTTLES) * toDouble(data.CUSTOMER_PRICE),
+                    "by m-foc":
+                        toDouble(data.M_FOC_BOTTLES) * toDouble(data.CUSTOMER_PRICE),
+                    totalAmount: toDouble(data.TOTAL_PRICE),
+                    time: data.ADDED_BY_DATE
+                        ? typeof data.ADDED_BY_DATE.toDate === "function"
+                            ? data.ADDED_BY_DATE.toDate()
+                            : new Date(data.ADDED_BY_DATE)
+                        : new Date(),
+                    products: productsList,
+                };
+                customersByCashReceivedList.push(customerObj);
+                if (customerId && !customerMap.has(customerId)) {
+                    customerMap.set(customerId, customerObj);
+                }
+
+                continue;
+            }
+
+            // ---- RETURN ----
+            if (agreementType === "RETURN") {
+                const alreadyExists = customerId && customerMap.has(customerId);
+                if (alreadyExists) {
+                    // console.log(`RETURN skipped for duplicate customer: ${customerId}`);
+                    continue;
+                }
+                if (toDouble(data.TOTAL_PRICE) === 0) {
+                    continue;
+                }
+                let productsList = [];
+
+                if (Object.prototype.hasOwnProperty.call(data, "FIVE_GALLON_BOTTLE")) {
+                    const fg = { ...data.FIVE_GALLON_BOTTLE };
+                    const depositCount = toInt(fg.DEPOSIT);
+                    if (depositCount > 0) {
+                        productsList.push({
+                            productName: "Five Gallon Deposit",
+                            category: "Five Gallon Deposit",
+                            price: -20.0,
+                            qty: depositCount,
+                            agreementType: "RETURN",
+                            plan: "",
+                            productId: "",
+                            returnProductId: "",
+                            imageUrl: "",
+                        });
+                    }
+                }
+
+                const productsMap =
+                    data.PRODUCTS && typeof data.PRODUCTS === "object"
+                        ? { ...data.PRODUCTS }
+                        : {};
+
+                Object.keys(productsMap).forEach((key) => {
+                    const value = productsMap[key];
+                    if (value && typeof value === "object") {
+                        const product = { ...value };
+                        const plan = product.PLAN ?? "";
+                        const category = product.CATEGORY ?? "";
+
+                        if (category === "Accessories" && plan === "Facility") {
+                            return;
+                        }
+                        productsList.push({
+                            productName: product.NAME ?? "",
+                            category: product.CATEGORY ?? "",
+                            price: plan === "Deposit" ? -20.0 : -toDouble(product.PRICE),
+                            qty: toDouble(product.QUANTITY),
+                            agreementType: "RETURN",
+                            plan: plan,
+                            productId: product.PRODUCT_ID ?? "",
+                            returnProductId: product.RETURN_PRODUCT_ID ?? "",
+                            imageUrl: product.IMAGE_URL ?? "",
+                        });
+                    }
+                });
+
+                const totalPrice = -toDouble(data.TOTAL_PRICE);
+
+                const customerObj = {
+                    "customer name": data.CUSTOMER_NAME ?? "",
+                    "customer phone": data.CUSTOMER_PHONE ?? "",
+                    "customer id": data.CUSTOMER_ID ?? "",
+                    route: data.ROUTE_NUMBER ?? "",
+                    "by cash": totalPrice,
+                    "by card": 0.0,
+                    "by coupon": 0.0,
+                    "by foc": toDouble(data.FOC_BOTTLES) * toDouble(data.CUSTOMER_PRICE),
+                    "by m-foc":
+                        toDouble(data.M_FOC_BOTTLES) * toDouble(data.CUSTOMER_PRICE),
+                    totalAmount: totalPrice,
+                    time: data.ADDED_BY_DATE
+                        ? typeof data.ADDED_BY_DATE.toDate === "function"
+                            ? data.ADDED_BY_DATE.toDate()
+                            : new Date(data.ADDED_BY_DATE)
+                        : new Date(),
+                    products: productsList,
+                };
+                customersByCashReceivedList.push(customerObj);
+                if (customerId && !customerMap.has(customerId)) {
+                    customerMap.set(customerId, customerObj);
+                }
+
+                continue;
+            }
+
+            // ---- VALID SERVICE FILTER (CANCEL only at this point) ----
+            const isValidService =
+                agreementType === "CANCEL" ||
+                (agreementType === "LOST" && isCancelled && isLost);
+            if (!isValidService) continue;
+
+            let productsList = [];
+
+            // ---------------- FOC ----------------
+            if (Object.prototype.hasOwnProperty.call(data, "FOC_BOTTLES")) {
+                const foc = toDouble(data.FOC_BOTTLES);
+                if (foc > 0) {
+                    productsList.push({
+                        productName: "FOC Bottle",
+                        category: "FOC Bottle",
+                        price: 0.0,
+                        qty: foc,
+                        agreementType: agreementType,
+                        plan: "",
+                        productId: "",
+                        returnProductId: "",
+                        imageUrl: "",
+                    });
+                }
+            }
+
+            // ---------------- FIVE GALLON ----------------
+            if (Object.prototype.hasOwnProperty.call(data, "FIVE_GALLON_BOTTLE")) {
+                const fg = { ...data.FIVE_GALLON_BOTTLE };
+
+                const totalQty = toInt(fg.TOTAL_COUNT);
+                const depositCount = toInt(fg.DEPOSIT);
+                const facilityCount = toInt(fg.FACILITY);
+                const mainQty = totalQty - depositCount;
+
+                if (agreementType === "LOST") {
+                    if (depositCount > 0) {
+                        productsList.push({
+                            productName: "Five Gallon Deposit(Lost)",
+                            category: "Five Gallon Deposit(Lost)",
+                            price: 0.0,
+                            qty: depositCount,
+                            agreementType: agreementType,
+                            plan: "",
+                            productId: "",
+                            returnProductId: "",
+                            imageUrl: "",
+                        });
+                    }
+                    if (mainQty > 0) {
+                        productsList.push({
+                            productName: "Five Gallon Bottle(Lost)",
+                            category: "Five Gallon Bottle(Lost)",
+                            price: 0.0,
+                            qty: totalQty,
+                            agreementType: agreementType,
+                            plan: "",
+                            productId: "",
+                            returnProductId: "",
+                            imageUrl: "",
+                        });
+                    }
+                }
+
+                if (agreementType === "CANCEL") {
+                    if (depositCount > 0) {
+                        productsList.push({
+                            productName: "Five Gallon Deposit(cancel)",
+                            category: "Five Gallon Deposit(cancel)",
+                            price: -20.0,
+                            qty: depositCount,
+                            agreementType: agreementType,
+                            plan: "",
+                            productId: "",
+                            returnProductId: "",
+                            imageUrl: "",
+                        });
+                    }
+                    if (facilityCount > 0) {
+                        productsList.push({
+                            productName: "Five Gallon(cancel)",
+                            category: "Five Gallon(cancel)",
+                            price: 0.0,
+                            qty: facilityCount,
+                            agreementType: agreementType,
+                            plan: "",
+                            productId: "",
+                            returnProductId: "",
+                            imageUrl: "",
+                        });
+                    }
+                    const filled = toDouble(data.FILLED_FIVE_GALLON_BOTTLE);
+                    const price = toDouble(data.CUSTOMER_PRICE);
+                    if (filled > 0) {
+                        productsList.push({
+                            productName: "Water",
+                            category: "Water",
+                            price: price,
+                            qty: filled,
+                            agreementType: agreementType,
+                            plan: "",
+                            productId: "",
+                            returnProductId: "",
+                            imageUrl: "",
+                        });
+                    }
+                }
+            }
+
+            const productsMap =
+                data.PRODUCTS && typeof data.PRODUCTS === "object"
+                    ? { ...data.PRODUCTS }
+                    : {};
+
+            Object.keys(productsMap).forEach((key) => {
+                const value = productsMap[key];
+                if (value && typeof value === "object") {
+                    const product = { ...value };
+                    const plan = product.PLAN ?? "";
+                    const productName = product.NAME ?? "";
+                    const category = product.CATEGORY ?? "";
+
+                    if (
+                        category === "Accessories" &&
+                        plan === "Facility" &&
+                        agreementType !== "CANCEL"
+                    ) {
+                        return;
+                    }
+                    const displayName =
+                        agreementType === "CANCEL"
+                            ? `${productName}(cancel)`
+                            : agreementType === "LOST"
+                                ? `${productName}(Lost)`
+                                : productName;
+
+                    const qty = toDouble(product.QUANTITY);
+                    if (agreementType === "CANCEL" && qty <= 0) return;
+
+                    productsList.push({
+                        productName: displayName,
+                        category: product.CATEGORY ?? "",
+                        price:
+                            agreementType === "LOST"
+                                ? plan === "Deposit"
+                                    ? 0.0
+                                    : toDouble(product.PRICE)
+                                : plan === "Facility"
+                                    ? 0.0
+                                    : toDouble(product.PRICE),
+                        qty: qty,
+                        agreementType: product.AGREEMENT_TYPE ?? "",
+                        plan: plan,
+                        productId: product.PRODUCT_ID ?? "",
+                        returnProductId: product.RETURN_PRODUCT_ID ?? "",
+                        imageUrl: product.IMAGE_URL ?? "",
+                    });
+                }
+            });
+
+            // ================= COUPON HANDLING =================
+            let totalCouponAmount = 0;
+            let couponDetails = [];
+
+            if (Array.isArray(data.COUPON_DETAILS)) {
+                const couponList = [...data.COUPON_DETAILS];
+
+                for (const entry of couponList) {
+                    if (!entry || typeof entry !== "object") continue;
+
+                    const coupon = { ...entry };
+
+                    const couponName = (coupon.coupon_name ?? "").toString().trim();
+                    const redeemedCount = toInt(coupon.redeemed_count);
+                    const leafPrice = toDouble(coupon.leaf_price);
+                    const totalAmount = toDouble(coupon.total_amount);
+
+                    if (redeemedCount <= 0) continue;
+
+                    totalCouponAmount += totalAmount;
+
+                    couponDetails.push({
+                        couponName: couponName,
+                        quantity: redeemedCount,
+                        unitPrice: leafPrice,
+                        amount: totalAmount,
+                    });
+                }
+            }
+
+            // ================= ATTACH COUPON TO WATER =================
+            for (const product of productsList) {
+                if (product.productName === "Water") {
+                    product.couponAmount = totalCouponAmount;
+                    product.couponDetails = couponDetails;
+                    product.cashAmount = toDouble(data.CASH);
+                    product.cardAmount = toDouble(data.CARD);
+                }
+            }
+
+            // ================= ADD CUSTOMER =================
+            const customerObj = {
+                "customer name": data.CUSTOMER_NAME ?? "",
+                "customer phone": data.CUSTOMER_PHONE ?? "",
+                "customer id": data.CUSTOMER_ID ?? "",
+                route: data.ROUTE_NUMBER ?? "",
+                "by cash": toDouble(data.CASH),
+                "by card": toDouble(data.CARD),
+                "by coupon": 0.0,
+                totalAmount:
+                    agreementType === "CANCEL" ? 0.0 : toDouble(data.TOTAL_BILL_AMOUNT),
+                time: data.ADDED_BY_DATE
+                    ? typeof data.ADDED_BY_DATE.toDate === "function"
+                        ? data.ADDED_BY_DATE.toDate()
+                        : new Date(data.ADDED_BY_DATE)
+                    : new Date(),
+                products: productsList,
+            };
+            customersByCashReceivedList.push(customerObj);
+            if (customerId && !customerMap.has(customerId)) {
+                customerMap.set(customerId, customerObj);
+            }
+        }
+
+        return customersByCashReceivedList;
+    } catch (e) {
+        console.error("Error fetchCustomersByCashReceivedForHC:", e);
+        console.error(e && e.stack ? e.stack : "");
+        throw e; // let the route handler turn this into an HTTP error response
+    }
+}
+
+module.exports = fetchCustomersByCashReceivedForCashier;
