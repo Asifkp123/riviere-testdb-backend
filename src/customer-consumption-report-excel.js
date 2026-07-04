@@ -205,7 +205,7 @@ router.get('/customer-consumption-report/excel-direct', async (req, res) => {
 
     for (const c of excelDataList) {
       const fiveGallonCount = pickNum(c, ['FIVE_GALLON_TOTAL_COUNT', 'fiveGallonTotalCount']);
-      const totalConsumption = pickNum(c, ['TOTAL_CONSUMPTION', 'totalConsumption']);
+      const totalConsumption = pickNum(c, ['FILLED_FIVE_GALLON_BOTTLE', 'totalConsumption']);
       const displayValue = fiveGallonCount > 0 ? fiveGallonCount : totalConsumption;
       const agreementType = pickStr(c, ['AGREEMENT_TYPE', 'agreementType']);
       const focBottles = pickNum(c, ['FOC_BOTTLES', 'focBottles']);
@@ -271,14 +271,14 @@ router.get('/customer-consumption-report/excel-direct', async (req, res) => {
     // ---------------- DATA ROWS ----------------
     const rows = excelDataList.map((c, idx) => {
       const fiveGallonCount = pickNum(c, ['FIVE_GALLON_TOTAL_COUNT', 'fiveGallonTotalCount']);
-      const totalConsumption = pickNum(c, ['TOTAL_CONSUMPTION', 'totalConsumption']);
+      const totalConsumption = pickNum(c, ['FILLED_FIVE_GALLON_BOTTLE', 'totalConsumption']);
       const displayValue = fiveGallonCount > 0 ? fiveGallonCount : totalConsumption;
       const agreementType = pickStr(c, ['AGREEMENT_TYPE', 'agreementType']);
       const focBottles = pickNum(c, ['FOC_BOTTLES', 'focBottles']);
       const mFocBottles = pickNum(c, ['M_FOC_BOTTLES', 'mFocBottles']);
       const products = pickArray(c, ['PRODUCTS', 'products']);
       const coupons = pickArray(c, ['COUPONS', 'coupons']);
-      const activeDateRaw = pick(c, ['ACTIVE_DATE_MILLIS', 'activeDate']);
+      const activeDateRaw = pick(c, ['ADDED_BY_DATE', 'activeDate']);
 
       const rowData = [
         String(idx + 1),
@@ -288,7 +288,7 @@ router.get('/customer-consumption-report/excel-direct', async (req, res) => {
         pickStr(c, ['CUSTOMER_CATEGORY', 'customerType']),
         pickStr(c, ['CUSTOMER_NAME', 'customerName']),
         pickStr(c, ['CUSTOMER_ID', 'customerID', 'objectID']),
-        pickStr(c, ['MOBILE_NUMBER', 'customerPhone']),
+        pickStr(c, ['CUSTOMER_PHONE', 'customerPhone']),
         pickStr(c, ['DELIVERY_DAY', 'serviceDay']),
         pickStr(c, ['DSR_BOTTLES', 'dsrBottles']),
         pickStr(c, ['BUILDING_NAME', 'buildingName']),

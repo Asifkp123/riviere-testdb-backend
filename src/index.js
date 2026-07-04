@@ -23,6 +23,9 @@ const depositReportExcel = require("./deposit-report-excel");
 const shiftedCustomerReportExcel = require("./shifted-customer-report-excel");
 const newEnquiriesReportExcel = require("./new-enquiries-report-excel");
 const couponCustomerReportExcel = require("./coupon-customer-report-excel");
+const couponRedemptionReportExcel = require("./customer-redemption-report-excel");
+const couponIssueReportExcel = require("./coupon-issue-report-excel");
+const dsrClearanceExcel = require("./dsr-clearance-excel-report");
 const app = express();
 app.use(compression({
   level: 6,
@@ -78,6 +81,9 @@ app.use("/api/deposit", depositReportExcel);
 app.use("/api/shifted-customers/report", shiftedCustomerReportExcel);
 app.use("/api/new-enquiries/report", newEnquiriesReportExcel);
 app.use("/api/coupon-customers/report", couponCustomerReportExcel);
+app.use("/api/coupon-redemptions/report", couponRedemptionReportExcel);
+app.use("/api/coupon-issues/report", couponIssueReportExcel);
+app.use("/api/dsr-clearance/report", dsrClearanceExcel);
 const PORT = process.env.PORT || 8080;
 
 app.listen(PORT, "0.0.0.0", () => {

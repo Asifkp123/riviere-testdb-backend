@@ -225,7 +225,7 @@ router.get('/deposit-report/excel-direct', async (req, res) => {
         pickStr(c, ['customerType', 'CUSTOMER_CATEGORY', 'customerCategory']),
         pickStr(c, ['customerName', 'CUSTOMER_NAME']),
         pickStr(c, ['customerID', 'customerId', 'CUSTOMER_ID', 'objectID']),
-        pickStr(c, ['customerPhone', 'MOBILE_NUMBER', 'mobileNumber']),
+        pickStr(c, ['customerPhone', 'CUSTOMER_PHONE', 'mobileNumber']),
         pickStr(c, ['serviceDay', 'DELIVERY_DAY']),
         pickStr(c, ['dsrBottles', 'DSR_BOTTLES']),
         pickStr(c, ['buildingName', 'BUILDING_NAME']),

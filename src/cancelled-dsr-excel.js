@@ -284,8 +284,8 @@ function mapDocToCancelledDsrReportModel(data, cancelledDate) {
       : [],
     cancelledReason: data.CANCELLED_REASON ?? '',
     cancelledStaff: data.CANCELLED_STAFF ?? '',
-    followUpStaff: data.FOLLOW_UP_STAFF ?? '',
-    followUpRemark: data.FOLLOW_UP_REMARK ?? '',
+    followUpStaff: data.FOLLOWUP_STAFF ?? '',
+    followUpRemark: data.FOLLOWUP_REMARK ?? '',
     cancelledDate,
     serialNo: null,
   };
