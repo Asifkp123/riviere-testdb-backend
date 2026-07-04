@@ -1,0 +1,306 @@
+const { db } = require("../firebase");
+const admin = require("firebase-admin");
+
+function toDouble(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0.0;
+}
+
+function toInt(v) {
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) ? n : 0;
+}
+
+function pad2(n) {
+    return n.toString().padStart(2, "0");
+}
+
+function toDateObj(input) {
+    if (!input) return null;
+    if (input instanceof Date) return input;
+    if (typeof input.toDate === "function") return input.toDate();
+    const d = new Date(input);
+    return isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * @param {Object} params
+ * @param {string} params.regionId
+ * @param {string|Date} params.startDate
+ * @param {string|Date} params.endDate
+ * @param {string} [params.routeNumber]
+ */
+async function fetchCustomersCreditDash({
+    regionId,
+    startDate,
+    endDate,
+    routeNumber,
+}) {
+    if (!regionId) throw new Error("regionId is required");
+    if (!startDate || !endDate) throw new Error("Date range not selected");
+
+    console.log("========== fetchCustomersCreditDash ==========");
+    console.log({ regionId, startDate, endDate, routeNumber });
+
+    const start = toDateObj(startDate);
+    const end = toDateObj(endDate);
+
+    if (!start || !end) {
+        throw new Error("Invalid startDate or endDate");
+    }
+
+    const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(
+        start.getDate()
+    )} 00:00:00`;
+
+    const endOfDay = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(
+        end.getDate()
+    )} 23:59:59`;
+
+    const startTimestamp = admin.firestore.Timestamp.fromDate(start);
+    const endTimestamp = admin.firestore.Timestamp.fromDate(end);
+
+    // Build the query blocks
+    function buildQuery(useTimestamp) {
+        let q = db.collection("BILLS")
+            .where("REGION_ID", "==", regionId)
+            .where("CREDIT_CUSTOMER", "==", "YES")
+            .where("APPROVED_CREDIT_CUSTOMER", "==", "YES");
+
+        if (useTimestamp) {
+            q = q.where("ADDED_BY_DATE", ">=", startTimestamp)
+                .where("ADDED_BY_DATE", "<=", endTimestamp);
+        } else {
+            q = q.where("ADDED_BY_DATE", ">=", startOfDay)
+                .where("ADDED_BY_DATE", "<=", endOfDay);
+        }
+
+        const routeStr = (routeNumber || "").trim().toLowerCase();
+        if (routeStr && routeStr !== "all") {
+            q = q.where("ROUTE_NUMBER", "==", routeNumber.trim());
+        }
+
+        return q;
+    }
+
+    const [
+        snapString,
+        snapTimestamp
+    ] = await Promise.all([
+        buildQuery(false).get(),
+        buildQuery(true).get(),
+    ]);
+
+    // Merge and deduplicate
+    const docsMap = new Map();
+    snapString.docs.forEach((doc) => docsMap.set(doc.id, doc));
+    snapTimestamp.docs.forEach((doc) => docsMap.set(doc.id, doc));
+    const docs = Array.from(docsMap.values());
+
+    // Sort by ADDED_BY_DATE descending
+    docs.sort((a, b) => {
+        const dateA = a.data().ADDED_BY_DATE ? new Date(a.data().ADDED_BY_DATE) : new Date(0);
+        const dateB = b.data().ADDED_BY_DATE ? new Date(b.data().ADDED_BY_DATE) : new Date(0);
+        return dateB - dateA;
+    });
+
+    const totalCreditCount = docs.length;
+    let totalSalesByCreditAmount = 0.0;
+    const customersCreditList = [];
+
+    for (const doc of docs) {
+        const data = doc.data();
+
+        let grandTotalAmount = 0.0;
+        const grandTotal = data.CREDIT;
+        if (typeof grandTotal === "number") {
+            grandTotalAmount = grandTotal;
+        } else if (grandTotal !== undefined && grandTotal !== null) {
+            grandTotalAmount = parseFloat(grandTotal.toString()) || 0.0;
+        }
+
+        totalSalesByCreditAmount += grandTotalAmount;
+
+        const productsList = [];
+
+        // FIVE_GALLON_BOTTLE DEPOSIT
+        if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
+            const fg = data.FIVE_GALLON_BOTTLE;
+            const depositCount = toInt(fg.DEPOSIT);
+
+            if (depositCount > 0) {
+                productsList.push({
+                    productName: "Five Gallon Deposit",
+                    category: "Five Gallon Deposit",
+                    price: 20.0,
+                    qty: toDouble(depositCount),
+                    agreementType: "",
+                    plan: "",
+                    productId: "",
+                    returnProductId: "",
+                    imageUrl: "",
+                });
+            }
+        }
+
+        // FILLED_FIVE_GALLON_BOTTLE
+        if (data.FILLED_FIVE_GALLON_BOTTLE !== undefined && data.FILLED_FIVE_GALLON_BOTTLE !== null) {
+            const fiveGallon = toInt(data.FILLED_FIVE_GALLON_BOTTLE);
+            if (fiveGallon > 0) {
+                productsList.push({
+                    productName: "Water",
+                    category: "Water",
+                    price: toDouble(data.CUSTOMER_PRICE ?? 6.5),
+                    qty: toDouble(fiveGallon),
+                    agreementType: "",
+                    plan: "",
+                    productId: "",
+                    returnProductId: "",
+                    imageUrl: "",
+                });
+            }
+        }
+
+        // FOC_BOTTLES
+        if (data.FOC_BOTTLES !== undefined && data.FOC_BOTTLES !== null) {
+            const foc = toDouble(data.FOC_BOTTLES);
+            if (foc > 0) {
+                productsList.push({
+                    productName: "FOC Bottle",
+                    category: "FOC Bottle",
+                    price: 0.0,
+                    qty: foc,
+                    agreementType: "",
+                    plan: "",
+                    productId: "",
+                    returnProductId: "",
+                    imageUrl: "",
+                });
+            }
+        }
+
+        // M_FOC_BOTTLES
+        if (data.M_FOC_BOTTLES !== undefined && data.M_FOC_BOTTLES !== null) {
+            const mfocCount = toInt(data.M_FOC_BOTTLES);
+            if (mfocCount > 0) {
+                productsList.push({
+                    productName: "M-FOC Bottle",
+                    category: "MFOC",
+                    price: 0.0,
+                    qty: toDouble(mfocCount),
+                    agreementType: "",
+                    plan: "",
+                    productId: "",
+                    returnProductId: "",
+                    imageUrl: "",
+                });
+            }
+        }
+
+        // PRODUCTS Map
+        if (data.PRODUCTS && typeof data.PRODUCTS === "object") {
+            const productsMap = data.PRODUCTS;
+
+            for (const [key, value] of Object.entries(productsMap)) {
+                if (value && typeof value === "object") {
+                    const product = value;
+                    let productPrice = toDouble(product.PRICE);
+                    const plan = product.PLAN || "";
+                    const category = product.CATEGORY || "";
+                    const agreementType = product.AGREEMENT_TYPE || "";
+
+                    if ((category === "Accessories" && plan === "Facility") &&
+                        (agreementType === "NEW" || agreementType === "EXTRA")) {
+                        continue;
+                    }
+
+                    if (plan.toLowerCase() === "facility") {
+                        productPrice = 0.0;
+                    }
+
+                    productsList.push({
+                        productName: product.NAME || "",
+                        category: product.CATEGORY || "",
+                        price: productPrice,
+                        qty: toDouble(product.QUANTITY || 0),
+                        agreementType: agreementType,
+                        plan: product.PLAN || "",
+                        productId: product.PRODUCT_ID || "",
+                        returnProductId: product.RETURN_PRODUCT_ID || "",
+                        imageUrl: product.IMAGE_URL || "",
+                    });
+
+                    const focCount = toInt(product.FOC);
+                    if (focCount > 0) {
+                        productsList.push({
+                            productName: `${product.NAME || ""}(FOC)`,
+                            category: product.CATEGORY || "",
+                            price: 0.0,
+                            qty: toDouble(focCount),
+                            agreementType: agreementType,
+                            plan: plan,
+                            productId: product.PRODUCT_ID || "",
+                            returnProductId: product.RETURN_PRODUCT_ID || "",
+                            imageUrl: product.IMAGE_URL || "",
+                        });
+                    }
+                }
+            }
+        }
+
+        // COUPON_DATA Map
+        if (data.COUPON_DATA && typeof data.COUPON_DATA === "object") {
+            const couponMap = data.COUPON_DATA;
+
+            for (const [key, value] of Object.entries(couponMap)) {
+                if (value && typeof value === "object") {
+                    const coupon = value;
+
+                    productsList.push({
+                        productName: coupon.NAME || key,
+                        category: "Coupon",
+                        price: toDouble(coupon.PRICE),
+                        qty: toDouble(coupon.QUANTITY),
+                        agreementType: "",
+                        plan: "",
+                        productId: coupon.COUPON_ID || "",
+                        returnProductId: "",
+                        imageUrl: coupon.IMAGE_URL || "",
+                    });
+                }
+            }
+        }
+
+        let timeVal = "";
+        if (data.ADDED_BY_DATE) {
+            if (typeof data.ADDED_BY_DATE.toDate === "function") {
+                timeVal = data.ADDED_BY_DATE.toDate().toISOString();
+            } else {
+                timeVal = data.ADDED_BY_DATE.toString();
+            }
+        } else {
+            timeVal = new Date().toISOString();
+        }
+
+        customersCreditList.push({
+            "customer name": data.CUSTOMER_NAME || "",
+            route: data.ROUTE_NUMBER || "",
+            "customer phone": data.CUSTOMER_PHONE || "",
+            "customer id": data.CUSTOMER_ID || "",
+            "by cash": data.CASH ?? 0,
+            "by card": data.CARD ?? 0,
+            totalAmount: grandTotalAmount,
+            time: timeVal,
+            taxCategory: data.TAX_CATEGORY || "INCLUDING",
+            products: productsList,
+        });
+    }
+
+    return {
+        customersCreditList,
+        totalCreditCount,
+        totalSalesByCreditAmount,
+    };
+}
+
+module.exports = fetchCustomersCreditDash;

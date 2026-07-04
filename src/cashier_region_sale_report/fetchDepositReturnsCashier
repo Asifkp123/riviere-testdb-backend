@@ -1,0 +1,137 @@
+const { db } = require("../firebase");
+const admin = require("firebase-admin");
+
+function toDouble(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+}
+
+function toInt(v) {
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) ? n : 0;
+}
+
+function toDateObj(input) {
+    if (!input) return null;
+    if (input instanceof Date) return input;
+    if (typeof input.toDate === "function") return input.toDate();
+    const d = new Date(input);
+    return isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * @param {Object} params
+ * @param {string} params.regionId
+ * @param {string} params.routeNumber
+ * @param {string|Date} params.startDate
+ * @param {string|Date} params.endDate
+ * @param {string} params.cashierId
+ */
+async function fetchDepositReturnsCashier(params) {
+    const {
+        regionId,
+        routeNumber,
+        cashierId,
+    } = params;
+
+    const start = toDateObj(params.startDate);
+    const end = toDateObj(params.endDate);
+
+    if (!start || !end) {
+        console.log("Date range not selected");
+        return {
+            depositReturnList: [],
+            totalDepositReturnAmount: 0.0,
+            totalDepositReturnCount: 0,
+        };
+    }
+
+    const pad = (n) => n.toString().padStart(2, "0");
+
+    const startOfDayStr = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())} 00:00:00`;
+    const endOfDayStr = `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())} 23:59:59`;
+
+    try {
+        let snapshotQuery = db.collection("SERVICE_AGREEMENTS")
+            .where("SETTLED_BY", "==", cashierId)
+            .where("ADDED_BY_DATE", ">=", startOfDayStr)
+            .where("ADDED_BY_DATE", "<=", endOfDayStr)
+            .where("AGREEMENT_TYPE", "in", ["RETURN", "CANCEL"]);
+
+        const routeStr = (routeNumber || "").trim().toLowerCase();
+        if (routeStr && routeStr !== "all") {
+            snapshotQuery = snapshotQuery.where("ROUTE_NUMBER", "==", routeNumber.trim());
+        }
+
+        // Optimize query by only selecting the specific fields needed
+        snapshotQuery = snapshotQuery.select(
+            "CUSTOMER_NAME",
+            "ROUTE_NUMBER",
+            "CUSTOMER_PHONE",
+            "CUSTOMER_ID",
+            "TOTAL_PRICE",
+            "ADDED_BY_DATE",
+            "PAYMENT_TYPE",
+            "FIVE_GALLON_BOTTLE",
+            "DSR_BOTTLES"
+        );
+
+        const snapshot = await snapshotQuery.get();
+
+        let totalDepositReturnAmount = 0.0;
+        const depositReturnList = [];
+
+        snapshot.docs.forEach((doc) => {
+            const data = doc.data();
+            const amount = -toDouble(data.TOTAL_PRICE);
+            totalDepositReturnAmount += amount;
+
+            let bottleCount = 0;
+            if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
+                bottleCount = toInt(data.FIVE_GALLON_BOTTLE.DEPOSIT);
+            } else {
+                bottleCount = toInt(data.DSR_BOTTLES);
+            }
+
+            let timeVal = new Date();
+            if (data.ADDED_BY_DATE) {
+                if (typeof data.ADDED_BY_DATE.toDate === "function") {
+                    timeVal = data.ADDED_BY_DATE.toDate();
+                } else {
+                    const parsed = new Date(data.ADDED_BY_DATE);
+                    if (!isNaN(parsed.getTime())) {
+                        timeVal = parsed;
+                    }
+                }
+            }
+
+            depositReturnList.push({
+                'customer name': data.CUSTOMER_NAME ?? "",
+                'route': data.ROUTE_NUMBER ?? "",
+                'customer phone': data.CUSTOMER_PHONE ?? "",
+                'customer id': data.CUSTOMER_ID ?? "",
+                'totalAmount': amount,
+                'time': timeVal,
+                'payment_type': data.PAYMENT_TYPE ?? [],
+                'product_count': bottleCount,
+            });
+        });
+
+        const totalDepositReturnCount = depositReturnList.length;
+
+        console.log(`depositReturnList.length: ${totalDepositReturnCount}`);
+        console.log(`totalDepositReturnAmount: ${totalDepositReturnAmount}`);
+
+        return {
+            depositReturnList,
+            totalDepositReturnAmount,
+            totalDepositReturnCount,
+        };
+
+    } catch (e) {
+        console.error("Error fetching deposit returns inside backend:", e);
+        throw e;
+    }
+}
+
+module.exports = fetchDepositReturnsCashier;

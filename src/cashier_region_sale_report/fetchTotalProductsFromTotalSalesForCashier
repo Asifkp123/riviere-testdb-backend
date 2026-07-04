@@ -1,0 +1,586 @@
+/// region total sales report
+const { db } = require("../firebase"); // ⚠️ adjust to your actual Firestore admin export path
+
+function aggregateDetailsByUnitPrice(details) {
+    const grouped = {};
+
+    details.forEach((d) => {
+        const unitPrice = d.unitPrice ?? 0;
+        const couponName = d.couponName || "";
+        const key = `${unitPrice}_${couponName}`;
+
+        if (!grouped[key]) {
+            grouped[key] = {
+                ...d,
+                quantity: 0,
+                deposit: 0,
+                amount: 0,
+            };
+        }
+
+        grouped[key].quantity += d.quantity || 0;
+        grouped[key].deposit += d.deposit || 0;
+        grouped[key].amount += d.amount || 0;
+    });
+
+    return Object.values(grouped);
+}
+
+/**
+ * @param {Object} params
+ * @param {string} params.regionId
+ * @param {string} [params.routeNumber]
+ * @param {string} params.cashierId          - replaces SharedPreferences.userId from Flutter
+ * @param {string|Date} params.startDate
+ * @param {string|Date} params.endDate
+ * @param {string} [params.selectedSalesExecutiveId]
+ */
+async function fetchTotalProductsFromTotalSalesForCashier({
+    regionId,
+    routeNumber,
+    cashierId,
+    startDate,
+    endDate,
+    selectedSalesExecutiveId = "",
+}) {
+    if (!regionId) throw new Error("regionId is required");
+    if (!cashierId) throw new Error("cashierId is required");
+    if (!startDate || !endDate) throw new Error("Date range not selected");
+
+    const executiveNames = {};
+    const executiveIds = {};
+
+    // ---------------------------------------------------------------
+    // Fetch sales executives for the region
+    // ---------------------------------------------------------------
+    try {
+        console.log("========== fetchTotalProductsFromTotalSalesForCashier ==========");
+        console.log({
+            regionId,
+            routeNumber,
+            cashierId,
+            startDate,
+            endDate,
+            selectedSalesExecutiveId,
+        });
+
+        console.log("STEP 1 : Fetching STAFF_DETAILS...");
+
+        const executivesSnapshot = await db
+            .collection("STAFF_DETAILS")
+            .where("STAFF_REGION_ID", "==", regionId)
+            .where("STAFF_JOB_ROLE", "==", "Sales Executive")
+            .get();
+
+        console.log(
+            `STEP 1 Completed : STAFF_DETAILS = ${executivesSnapshot.size}`
+        );
+
+        executivesSnapshot.forEach((doc) => {
+            const data = doc.data();
+            const name = (data.STAFF_NAME || "").toString();
+            const sid = (data.STAFF_ID || "").toString();
+            const routes = data.STAFF_ROUTE || [];
+
+            if (Array.isArray(routes)) {
+                routes.forEach((r) => {
+                    const key = r.toString().trim();
+                    executiveNames[key] = name;
+                    executiveIds[key] = sid;
+                });
+            }
+        });
+    } catch (error) {
+        console.error("fetchTotalProductsFromTotalSalesForCashier ERROR fetching STAFF_DETAILS");
+        console.error(error);
+    }
+
+    console.log(
+        `fetchTotalProductsFromTotalSalesForCashier called with regionId: ${regionId}`
+    );
+    console.log("cashierId:", cashierId);
+    console.log("routeNumber:", routeNumber);
+
+    const productMap = {};
+
+    let totalDsrBottles = 0.0;
+    let totalDsrBottlesAmount = 0.0;
+    let totalFocBottles = 0.0;
+    let totalMfocBottles = 0.0;
+
+    let totalSalesProductsHistory = [];
+
+    // ---------------------------------------------------------------
+    // Build date range strings (same format as Dart: "YYYY-MM-DD HH:mm:ss")
+    // ---------------------------------------------------------------
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+
+    const pad2 = (n) => n.toString().padStart(2, "0");
+
+    const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(
+        start.getDate()
+    )} 00:00:00`;
+
+    const endOfDay = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(
+        end.getDate()
+    )} 23:59:59`;
+
+    try {
+        console.log("STEP 2 : Building BILLS query");
+        console.log(`[Firestore] Fetching BILLS for regionId: "${regionId}", cashierId: "${cashierId}" between "${startOfDay}" and "${endOfDay}"...`);
+        let query = db
+            .collection("BILLS")
+            .select(
+                "ROUTE_NUMBER",
+                "ADDED_BY_ID",
+                "ADDED_BY_DATE",
+                "FILLED_FIVE_GALLON_BOTTLE",
+                "COUPON_COUNT",
+                "FOC_BOTTLES",
+                "M_FOC_BOTTLES",
+                "CUSTOMER_PRICE",
+                "TAX_CATEGORY",
+                "FIVE_GALLON_BOTTLE_VAT_AMOUNT_TOTAL",
+                "PAYMENT_TYPE",
+                "COUPON_DETAILS",
+                "PRODUCTS",
+                "FIVE_GALLON_BOTTLE",
+                "COUPON_DATA",
+
+                // ADD THIS
+                "SALES_AMOUNT_TOTAL_ONLY",
+                "AGREEMENT_TYPE"
+            ).where("REGION_ID", "==", regionId)
+            .where("SETTLED_BY", "==", cashierId)
+            .where("ADDED_BY_DATE", ">=", startOfDay)
+            .where("ADDED_BY_DATE", "<=", endOfDay);
+
+        const route = (routeNumber || "").trim();
+
+        if (route !== "" && route.toLowerCase() !== "all") {
+            console.log("Filtering Route :", route);
+            query = query.where("ROUTE_NUMBER", "==", route);
+        } else {
+            console.log("Fetching ALL Routes");
+        }
+
+        console.log("STEP 3 : Fetching BILLS...");
+        const billsSnapshot = await query.get();
+        console.log(`[Firestore] Successfully fetched ${billsSnapshot.size} BILLS documents. STEP 3 Completed.`);
+
+        console.log("STEP 4 : Processing Bills");
+        billsSnapshot.forEach((doc) => {
+            const data = doc.data();
+            const billId = doc.id;   // <-- This MUST exist here
+
+            let calculatedBillTotal = 0;
+            const route = (data.ROUTE_NUMBER || "N/A").toString().trim();
+            if (billsSnapshot.size < 100) {
+                console.log(`Processing Bill ID: ${doc.id}, Route Number: ${route}`);
+            }
+            const originalId = (data.ADDED_BY_ID || "Unknown").toString();
+            const execId = executiveIds[route] || "";
+            const sid = execId !== "" ? execId : originalId;
+
+            if (
+                selectedSalesExecutiveId &&
+                selectedSalesExecutiveId !== "" &&
+                sid !== selectedSalesExecutiveId
+            ) {
+                return; // equivalent of `continue`
+            }
+
+            const filled = Number(data.FILLED_FIVE_GALLON_BOTTLE || 0);
+            const coupon = Number(data.COUPON_COUNT || 0);
+            const foc = Number(data.FOC_BOTTLES || 0);
+            const mfoc = Number(data.M_FOC_BOTTLES || 0);
+            const netFilled = filled - coupon;
+            const waterPrice = Number(data.CUSTOMER_PRICE || 0);
+            const taxCategory = (data.TAX_CATEGORY || "").toString();
+            const fiveGallonVat = Number(
+                data.FIVE_GALLON_BOTTLE_VAT_AMOUNT_TOTAL || 0
+            );
+
+            let waterLineAmount = 0;
+            if (netFilled > 0) {
+                waterLineAmount =
+                    taxCategory === "EXCLUDING"
+                        ? netFilled * waterPrice * 1.05
+                        : netFilled * waterPrice;
+            }
+
+            totalDsrBottles += netFilled;
+            totalDsrBottlesAmount += waterLineAmount;
+            totalFocBottles += foc;
+            totalMfocBottles += mfoc;
+
+            // ---- Ensure WATER exists ----
+            if (!productMap["Water"]) {
+                productMap["Water"] = {
+                    name: "Water",
+                    count: 0.0,
+                    totalAmount: 0.0,
+                    category: "Water",
+                    details: [],
+                };
+            }
+
+            productMap["Water"].count += netFilled;
+            productMap["Water"].totalAmount += waterLineAmount;
+            calculatedBillTotal += waterLineAmount;
+
+            if (netFilled > 0) {
+                productMap["Water"].details.push({
+                    billId,
+                    date: data.ADDED_BY_DATE,
+                    quantity: netFilled,
+                    unitPrice: waterPrice,
+                    amount: waterLineAmount,
+                });
+            }
+
+            // ---- FOC BOTTLES TRACKING ----
+            if (foc > 0) {
+                if (!productMap["FOC Bottles"]) {
+                    productMap["FOC Bottles"] = {
+                        name: "FOC Bottles",
+                        count: 0.0,
+                        totalAmount: 0.0,
+                        category: "FOC",
+                        details: [],
+                    };
+                }
+                productMap["FOC Bottles"].count += foc;
+                productMap["FOC Bottles"].totalAmount += 0;
+                productMap["FOC Bottles"].details.push({
+                    billId,
+                    date: data.ADDED_BY_DATE,
+                    quantity: foc,
+                    unitPrice: 0,
+                    amount: 0,
+                });
+            }
+
+            // ---- M-FOC BOTTLES TRACKING ----
+            if (mfoc > 0) {
+                if (!productMap["M-FOC Bottles"]) {
+                    productMap["M-FOC Bottles"] = {
+                        name: "M-FOC Bottles",
+                        count: 0.0,
+                        totalAmount: 0.0,
+                        category: "M-FOC",
+                        details: [],
+                    };
+                }
+                productMap["M-FOC Bottles"].count += mfoc;
+                productMap["M-FOC Bottles"].totalAmount += 0;
+                productMap["M-FOC Bottles"].details.push({
+                    billId,
+                    date: data.ADDED_BY_DATE,
+                    quantity: mfoc,
+                    unitPrice: 0,
+                    amount: 0,
+                });
+            }
+
+            // ---- COUPON DETAILS (per-coupon breakdown) ----
+            if (
+                Array.isArray(data.PAYMENT_TYPE) &&
+                data.PAYMENT_TYPE.includes("COUPON")
+            ) {
+                const couponDetailsList = Array.isArray(data.COUPON_DETAILS)
+                    ? data.COUPON_DETAILS
+                    : [];
+
+                if (couponDetailsList.length === 0) {
+                    console.log(
+                        `DEBUG_ROUTE: BillId: ${billId}, COUPON in PAYMENT_TYPE but COUPON_DETAILS is empty`
+                    );
+                }
+
+                couponDetailsList.forEach((couponMap) => {
+                    const redeemedCount = Number(couponMap.redeemed_count || 0);
+                    const unitPrice = Number(couponMap.leaf_price || 0);
+                    const totalAmount = Number(couponMap.total_amount || 0);
+                    let couponName = (couponMap.coupon_name || "").toString().trim();
+
+                    if (couponName === "") couponName = "Coupon";
+
+                    // console.log(
+                    //     `DEBUG_ROUTE11111: BillId: ${billId}, CouponName: '${couponName}', ` +
+                    //     `RedeemedCount: ${redeemedCount}, LeafPrice: ${unitPrice}, Total: ${totalAmount}`
+                    // );
+
+                    if (redeemedCount <= 0) return;
+
+                    productMap["Water"].count += redeemedCount;
+                    productMap["Water"].totalAmount += totalAmount;
+                    calculatedBillTotal += totalAmount;
+
+                    productMap["Water"].details.push({
+                        billId,
+                        date: data.ADDED_BY_DATE,
+                        quantity: redeemedCount,
+                        unitPrice,
+                        amount: totalAmount,
+                        couponName,
+                    });
+                });
+            }
+
+            // ----------------------------------------------------------
+            // PRODUCTS
+            // ----------------------------------------------------------
+            if (data.PRODUCTS) {
+                const rawProducts = data.PRODUCTS;
+                const productsMapInDoc = {};
+
+                if (
+                    rawProducts &&
+                    typeof rawProducts === "object" &&
+                    !Array.isArray(rawProducts)
+                ) {
+                    Object.entries(rawProducts).forEach(([k, v]) => {
+                        if (v && typeof v === "object") {
+                            productsMapInDoc[k.toString()] = v;
+                        }
+                    });
+                }
+
+                // console.log(
+                //     `DEBUG_ROUTE PRODUCTS keys: ${Object.keys(productsMapInDoc)}`
+                // );
+
+                Object.values(productsMapInDoc).forEach((productData) => {
+                    const name = (productData.NAME || "").toString();
+                    const quantity = Number(productData.QUANTITY || 0);
+                    const price = Number(productData.PRICE || 0);
+                    const category = (productData.CATEGORY || "").toString();
+                    const agreement = (productData.AGREEMENT_TYPE || "").toString();
+                    const plan = (productData.PLAN || "").toString();
+                    const productVatAmount = Number(
+                        productData.PRODUCT_VAT_AMOUNT_TOTAL || 0
+                    );
+
+                    // console.log(
+                    //     `DEBUG_ROUTE PRODUCT: name=${name}, qty=${quantity}, ` +
+                    //     `category=${category}, agreement=${agreement}, plan=${plan}, vat=${productVatAmount}`
+                    // );
+
+                    if (name === "") return;
+                    if (category === "Accessories" && plan === "Facility") return;
+                    if (
+                        !(agreement === "NEW" || agreement === "EXTRA" || agreement === "NIL")
+                    )
+                        return;
+
+                    const isFacilityProduct =
+                        category.toLowerCase() === "facility" ||
+                        plan.toLowerCase() === "facility";
+
+                    const isCouponProduct =
+                        productData.PRODUCT_STATUS === "COUPON_PRODUCT" ||
+                        plan.toLowerCase() === "coupon";
+
+                    const lineAmount = (isFacilityProduct || isCouponProduct) ? 0 : productVatAmount;
+
+                    if (!productMap[name]) {
+                        productMap[name] = {
+                            name,
+                            count: 0.0,
+                            totalAmount: 0.0,
+                            category,
+                            isFacility: isFacilityProduct,
+                            details: [],
+                        };
+                    }
+
+                    productMap[name].count += quantity;
+                    productMap[name].totalAmount += lineAmount;
+                    calculatedBillTotal += lineAmount;
+                    productMap[name].isFacility = isFacilityProduct;
+                    productMap[name].details.push({
+                        billId,
+                        date: data.ADDED_BY_DATE,
+                        quantity,
+                        unitPrice: price,
+                        amount: lineAmount,
+                        isFacility: isFacilityProduct,
+                    });
+                });
+            }
+
+            // ----------------------------------------------------------
+            // PET BOTTLES FOC (NEW LOGIC)
+            // ----------------------------------------------------------
+            if (
+                data.PRODUCTS &&
+                typeof data.PRODUCTS === "object" &&
+                !Array.isArray(data.PRODUCTS)
+            ) {
+                Object.values(data.PRODUCTS).forEach((productData) => {
+                    if (!productData || typeof productData !== "object") return;
+
+                    const name = (productData.NAME || "").toString();
+                    const category = (productData.CATEGORY || "").toString();
+                    const focCount = Number(productData.FOC || 0);
+
+                    if (category !== "Pet Bottles" || name === "" || focCount <= 0) return;
+
+                    const focKey = `${name} FOC`;
+
+                    if (!productMap[focKey]) {
+                        productMap[focKey] = {
+                            name,
+                            count: 0.0,
+                            totalAmount: 0.0,
+                            category: "Pet Bottles FOC",
+                            details: [],
+                            isFocItem: true,
+                        };
+                    }
+
+                    productMap[focKey].count += focCount;
+                });
+            }
+
+            // ----------------------------------------------------------
+            // FIVE GALLON BOTTLE (Deposit)
+            // ----------------------------------------------------------
+            if (
+                data.FIVE_GALLON_BOTTLE &&
+                typeof data.FIVE_GALLON_BOTTLE === "object"
+            ) {
+                const bottleData = data.FIVE_GALLON_BOTTLE;
+                const agreementType = (data.AGREEMENT_TYPE || "").toString();
+
+                if (agreementType === "NEW" || agreementType === "EXTRA") {
+                    const deposit = Number(bottleData.DEPOSIT || 0);
+                    const depositPrice = Number(bottleData.DEPOSIT_PRICE || 0);
+                    const depositName = "Five Gallon Bottle Deposit";
+
+                    if (!productMap[depositName]) {
+                        productMap[depositName] = {
+                            name: depositName,
+                            count: 0.0,
+                            totalAmount: 0.0,
+                            category: "Five Gallon Deposit",
+                            details: [],
+                        };
+                    }
+
+                    productMap[depositName].count += deposit;
+                    const depositAmount = deposit * depositPrice;
+
+                    productMap[depositName].totalAmount += depositAmount;
+                    calculatedBillTotal += depositAmount;
+                    productMap[depositName].details.push({
+                        billId,
+                        date: data.ADDED_BY_DATE,
+                        deposit,
+                        unitPrice: depositPrice,
+                        amount: deposit * depositPrice,
+                    });
+                }
+            }
+
+            // ----------------------------------------------------------
+            // COUPON DATA (coupon card sales)
+            // ----------------------------------------------------------
+            if (data.COUPON_DATA && typeof data.COUPON_DATA === "object") {
+                Object.values(data.COUPON_DATA).forEach((couponData) => {
+                    const name = (couponData.NAME || "").toString();
+                    const quantity = Number(couponData.QUANTITY || 0);
+                    const price = Number(couponData.PRICE || 0);
+                    const couponVatAmount = Number(
+                        couponData.COUPON_VAT_AMOUNT_TOTAL || 0
+                    );
+
+                    if (name === "") return;
+
+                    if (!productMap[name]) {
+                        productMap[name] = {
+                            name,
+                            count: 0.0,
+                            totalAmount: 0.0,
+                            category: "Coupon",
+                            details: [],
+                        };
+                    }
+
+                    productMap[name].count += quantity;
+                    productMap[name].totalAmount += couponVatAmount;
+                    calculatedBillTotal += couponVatAmount;
+                    productMap[name].details.push({
+                        billId,
+                        date: data.ADDED_BY_DATE,
+                        quantity,
+                        unitPrice: price,
+                        amount: couponVatAmount,
+                    });
+                });
+
+
+            }
+            // console.log("-----------------------------------");
+            // console.log("Bill ID :", billId);
+            // console.log("Stored SALES_AMOUNT_TOTAL_ONLY :", data.SALES_AMOUNT_TOTAL_ONLY);
+            // console.log("Calculated :", calculatedBillTotal);
+            // console.log(
+            //     "Difference :",
+            //     Number(data.SALES_AMOUNT_TOTAL_ONLY || 0) - calculatedBillTotal
+            // );
+            // console.log("-----------------------------------");
+        });
+
+
+        // Aggregate details by unit price for each product
+        Object.keys(productMap).forEach((key) => {
+            const item = productMap[key];
+            const details = item.details || [];
+
+            if (details.length === 0) return;
+
+            item.details = aggregateDetailsByUnitPrice(details).filter(
+                (d) => (d.quantity || d.deposit || 0) > 0
+            );
+
+            // DO NOT RECALCULATE totalAmount HERE
+            // Keep the totalAmount accumulated while p;rocessing bills.
+        });
+        // Convert map to list (hide zeros)
+        totalSalesProductsHistory = Object.values(productMap).filter(
+            (item) => (item.count || 0) > 0 || (item.totalAmount || 0) > 0
+        );
+
+        // Add summary row AFTER recalculation
+        totalSalesProductsHistory.push({
+            name: "Total",
+            count: totalSalesProductsHistory.reduce((a, b) => a + (b.count || 0.0), 0),
+            totalAmount: totalSalesProductsHistory.reduce(
+                (a, b) => a + (b.totalAmount || 0.0),
+                0
+            ),
+            category: "Total",
+            details: [],
+        });
+
+        return {
+            totalSalesProductsHistory,
+            totalDsrBottles,
+            totalDsrBottlesAmount,
+            totalFocBottles,
+            totalMfocBottles,
+        };
+    } catch (error) {
+        console.error(
+            "Error in fetchTotalProductsFromTotalSalesForCashier:",
+            error
+        );
+        throw error;
+    }
+}
+
+
+module.exports = fetchTotalProductsFromTotalSalesForCashier;

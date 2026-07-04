@@ -1,0 +1,168 @@
+const { db } = require("../firebase");
+const admin = require("firebase-admin");
+
+function toDouble(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0.0;
+}
+
+function toInt(v) {
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) ? n : 0;
+}
+
+function pad2(n) {
+    return n.toString().padStart(2, "0");
+}
+
+function toDateObj(input) {
+    if (!input) return null;
+    if (input instanceof Date) return input;
+    if (typeof input.toDate === "function") return input.toDate();
+    const d = new Date(input);
+    return isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * @param {Object} params
+ * @param {string} params.regionId
+ * @param {string|Date} params.startDate
+ * @param {string|Date} params.endDate
+ * @param {string} [params.routeNumber]
+ * @param {string} [params.staffId]
+ */
+async function fetchCouponSalesForHeadCashierNew({
+    regionId,
+    startDate,
+    endDate,
+    routeNumber,
+    staffId,
+}) {
+    if (!regionId) throw new Error("regionId is required");
+    if (!startDate || !endDate) throw new Error("Date range not selected");
+
+    console.log("========== fetchCouponSalesForHeadCashierNew ==========");
+    console.log({ regionId, startDate, endDate, routeNumber, staffId });
+
+    const start = toDateObj(startDate);
+    const end = toDateObj(endDate);
+
+    if (!start || !end) {
+        throw new Error("Invalid startDate or endDate");
+    }
+
+    const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(
+        start.getDate()
+    )} 00:00:00`;
+
+    const endOfDay = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(
+        end.getDate()
+    )} 23:59:59`;
+
+    const startTimestamp = admin.firestore.Timestamp.fromDate(start);
+    const endTimestamp = admin.firestore.Timestamp.fromDate(end);
+
+    // Build the query blocks
+    function buildQuery(useTimestamp) {
+        let q = db.collection("BILLS")
+            .where("STATUS", "==", "COMPLETED")
+            .where("REGION_ID", "==", regionId)
+            .where("COUPON_AMOUNT", ">", 0);
+
+        if (useTimestamp) {
+            q = q.where("ADDED_BY_DATE", ">=", startTimestamp)
+                .where("ADDED_BY_DATE", "<=", endTimestamp);
+        } else {
+            q = q.where("ADDED_BY_DATE", ">=", startOfDay)
+                .where("ADDED_BY_DATE", "<=", endOfDay);
+        }
+
+        return q;
+    }
+
+    console.log("Calculated query dates:");
+    console.log("startOfDay:", startOfDay);
+    console.log("endOfDay:", endOfDay);
+    console.log("startTimestamp:", startTimestamp);
+    console.log("endTimestamp:", endTimestamp);
+
+    const [
+        snapString,
+        snapTimestamp
+    ] = await Promise.all([
+        buildQuery(false).get(),
+        buildQuery(true).get(),
+    ]);
+
+    console.log("Query Results:");
+    console.log("snapString docs size:", snapString.docs.length);
+    console.log("snapTimestamp docs size:", snapTimestamp.docs.length);
+
+    // Merge and deduplicate
+    const docsMap = new Map();
+    snapString.docs.forEach((doc) => docsMap.set(doc.id, doc));
+    snapTimestamp.docs.forEach((doc) => docsMap.set(doc.id, doc));
+    const docs = Array.from(docsMap.values());
+
+    console.log("Merged unique docs count:", docs.length);
+
+    let totalAmountWithVat = 0.0;
+    let totalCouponAmountSum = 0.0;
+
+    const couponReportListForHC = docs.map((doc) => {
+        const data = doc.data();
+
+        let itemAmount = toDouble(data.COUPON_AMOUNT);
+        totalCouponAmountSum += itemAmount;
+
+        // If coupon amount is 0 and COUPON_DATA is present, manually compute subtotal
+        if (itemAmount === 0 && data.COUPON_DATA && typeof data.COUPON_DATA === "object") {
+            const couponMap = data.COUPON_DATA;
+            let couponSubtotal = 0.0;
+            Object.values(couponMap).forEach((couponVal) => {
+                if (couponVal && typeof couponVal === "object") {
+                    const quantity = toDouble(couponVal.QUANTITY);
+                    const price = toDouble(couponVal.PRICE);
+                    couponSubtotal += quantity * price;
+                }
+            });
+            itemAmount = couponSubtotal;
+        }
+
+        const taxCategory = (data.TAX_CATEGORY ?? 'INCLUDING').toString().trim().toUpperCase();
+        const isExcluding = taxCategory === 'EXCLUDING';
+        const vatAmount = toDouble(data.VAT_AMOUNT);
+
+        if (isExcluding && itemAmount > 0 && vatAmount > 0) {
+            totalAmountWithVat += (itemAmount + vatAmount);
+        } else {
+            totalAmountWithVat += itemAmount;
+        }
+
+        return data;
+    });
+
+    // Sort by ADDED_BY_DATE descending
+    couponReportListForHC.sort((a, b) => {
+        const dateA = a.ADDED_BY_DATE ? new Date(a.ADDED_BY_DATE) : new Date(0);
+        const dateB = b.ADDED_BY_DATE ? new Date(b.ADDED_BY_DATE) : new Date(0);
+        return dateB - dateA;
+    });
+
+    const totalCouponBookSaleCount = couponReportListForHC.length;
+    let totalCouponBookSaleAmount = 0.0;
+
+    if (totalCouponBookSaleCount > 0 && totalAmountWithVat > 0) {
+        totalCouponBookSaleAmount = totalAmountWithVat;
+    } else {
+        totalCouponBookSaleAmount = totalCouponAmountSum;
+    }
+
+    return {
+        couponReportListForHC,
+        totalCouponBookSaleCount,
+        totalCouponBookSaleAmount,
+    };
+}
+
+module.exports = fetchCouponSalesForHeadCashierNew;
