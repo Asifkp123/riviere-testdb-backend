@@ -25,6 +25,11 @@ const shiftedCustomerReportExcel = require("./shifted-customer-report-excel");
 const newEnquiriesReportExcel = require("./new-enquiries-report-excel");
 const couponCustomerReportExcel = require("./coupon-customer-report-excel");
 const fetchSeOrRouteSalesReportForCashier = require("./cashier_region_sale_report/fetchSeOrRouteSalesReportForCashier");
+const fetchSeOrRouteSalesReportForHeadCashier = require("./head_cashier_total_sales_report/fetchSeOrRouteSalesReportForHeadCashier");
+const fetchTotalProductsFromTotalSalesForHC = require("./head_cashier_total_sales_report/fetchTotalProductsFromTotalSalesForHC");
+const fetchCustomersByCashReceivedForHC = require("./head_cashier_total_sales_report/fetchCustomersByCashReceivedForHC");
+const fetchCustomersByPaymentTypeForHeadCashier = require("./head_cashier_total_sales_report/fetchCustomersByPaymentTypeForHeadCashier");
+const fetchShortageOrExcessForHeadCashier = require("./head_cashier_total_sales_report/fetchShortageOrExcessForHeadCashier");
 const fetchTotalProductsFromTotalSalesForCashier = require("./cashier_region_sale_report/fetchTotalProductsFromTotalSalesForCashier");
 const incrementReceiverStockDriver = require("./Driver-StockUpdating/incrementReceiverStockDriver");
 const incrementInStockExecutive = require("./salesExecutiveStockUpdate/incrementInStockExecutive");
@@ -145,6 +150,159 @@ app.get("/api/se-or-route-sales-report-cashier", async (req, res) => {
     });
   }
 });
+
+app.get("/api/se-or-route-sales-report-head-cashier", async (req, res) => {
+  try {
+    const { regionId, startDate, endDate, routeNumber, staffId } = req.query;
+
+    const data = await fetchSeOrRouteSalesReportForHeadCashier({
+      regionId,
+      startDate,
+      endDate,
+      routeNumber,
+      staffId,
+    });
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/se-or-route-sales-report-head-cashier:", error.message);
+
+    res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/total-products-from-total-sales-head-cashier", async (req, res) => {
+  try {
+    const { regionId, routeNumber, startDate, endDate } = req.query;
+
+    if (!regionId || !startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "regionId, startDate and endDate are required query params",
+      });
+    }
+
+    const data = await fetchTotalProductsFromTotalSalesForHC({
+      regionId,
+      routeNumber,
+      startDate,
+      endDate,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/total-products-from-total-sales-head-cashier:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/customers-by-cash-received-head-cashier", async (req, res) => {
+  try {
+    const { regionId, routeNumber, startDate, endDate } = req.query;
+
+    if (!regionId || !startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "regionId, startDate and endDate are required query params",
+      });
+    }
+
+    const data = await fetchCustomersByCashReceivedForHC({
+      regionId,
+      routeNumber,
+      startDate,
+      endDate,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/customers-by-cash-received-head-cashier:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/customers-by-payment-type-head-cashier", async (req, res) => {
+  try {
+    const { fromWhere, regionId, startDate, endDate, routeNumber, staffId } = req.query;
+
+    if (!fromWhere || !regionId || !startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "fromWhere, regionId, startDate and endDate are required query params",
+      });
+    }
+
+    const data = await fetchCustomersByPaymentTypeForHeadCashier({
+      fromWhere,
+      regionId,
+      startDate,
+      endDate,
+      routeNumber,
+      staffId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/customers-by-payment-type-head-cashier:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/shortage-or-excess-head-cashier", async (req, res) => {
+  try {
+    const { regionId, type, startDate, endDate } = req.query;
+
+    if (!regionId || !type) {
+      return res.status(400).json({
+        success: false,
+        message: "regionId and type are required query parameters",
+      });
+    }
+
+    const data = await fetchShortageOrExcessForHeadCashier({
+      regionId,
+      type,
+      startDate,
+      endDate,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/shortage-or-excess-head-cashier:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
 app.get("/api/total-products-from-total-sales-cashier", async (req, res) => {
   try {
     console.log("API HIT");

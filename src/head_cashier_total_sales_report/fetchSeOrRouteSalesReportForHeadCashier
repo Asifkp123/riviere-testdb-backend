@@ -1,0 +1,382 @@
+const admin = require("../firebase");
+const { AggregateField } = require("firebase-admin/firestore");
+
+const db = admin.db;
+
+/**
+ * Fetch Sales Executive or Route Sales Report for Head Cashier.
+ *
+ * @param {Object} params
+ * @param {string} params.regionId
+ * @param {string|Date} params.startDate
+ * @param {string|Date} params.endDate
+ * @param {string} [params.routeNumber]
+ * @param {string} [params.staffId]
+ */
+async function fetchSeOrRouteSalesReportForHeadCashier({
+    regionId,
+    startDate,
+    endDate,
+    routeNumber,
+    staffId,
+}) {
+    console.log("🚀 Function Started: fetchSeOrRouteSalesReportForHeadCashier");
+    console.log("regionId:", regionId);
+    console.log("startDate:", startDate);
+    console.log("endDate:", endDate);
+    console.log("routeNumber:", routeNumber);
+    console.log("staffId:", staffId);
+
+    const result = {
+        totalSalesAmount: 0,
+        depositReturnedAmount: 0,
+        depositReturnedCount: 0,
+        totalSalesByCardAmount: 0,
+        totalCountByCard: 0,
+        totalSalesByCashAmount: 0,
+        totalSalesByCashAmountCount: 0,
+        totalSalesByCorporateCustomers: 0,
+        totalSalesByCorporateCustomersCount: 0,
+        totalPenalty: 0,
+        totalPenaltyCount: 0,
+        totalCouponBookSaleAmount: 0,
+        totalCouponBookSaleCount: 0,
+        totalSalesCouponAmount: 0,
+        totalSalesCouponCount: 0,
+        totalStaffCount: 0,
+        totalCompletedStaffCount: 0,
+        shortageAmount: 0,
+        shortageCount: 0,
+        excessCount: 0,
+        excessAmount: 0,
+        totalLostAmount: 0,
+        totalDepositReturnBottles: 0,
+        salesByCreditInfo: 0,
+        salesByCreditCountInfo: 0,
+        returnTotal: 0,
+        couponReceivedCash: 0,
+        cashToCardTransfer: 0,
+        cardToCashTransfer: 0,
+    };
+
+    try {
+        const start = startDate instanceof Date ? startDate : new Date(startDate);
+        const end = endDate instanceof Date ? endDate : new Date(endDate);
+
+        if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+            throw new Error("Invalid startDate or endDate provided.");
+        }
+
+        const pad = (n) => n.toString().padStart(2, "0");
+
+        const startOfDay = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())} 00:00:00`;
+        const endOfDay = `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())} 23:59:59`;
+
+        const routeStr = (routeNumber ?? "").toString().trim();
+        const hasRoute = routeStr.length > 0 && routeStr.toLowerCase() !== "all";
+
+        const staffStr = (staffId ?? "").toString().trim();
+        const hasStaff = staffStr.length > 0;
+
+        // Date objects for SHORTAGE_OR_EXCESS queries
+        const startDateObj = admin.firestore.Timestamp.fromDate(
+            new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0)
+        );
+        const endDateObj = admin.firestore.Timestamp.fromDate(
+            new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999)
+        );
+
+        // -----------------------------
+        // QUERY BUILDERS
+        // -----------------------------
+
+        function billsQuery() {
+            let q = db
+                .collection("BILLS")
+                .where("REGION_ID", "==", regionId)
+                .where("ADDED_BY_DATE", ">=", startOfDay)
+                .where("ADDED_BY_DATE", "<=", endOfDay);
+
+            if (hasRoute) {
+                q = q.where("ROUTE_NUMBER", "==", routeStr);
+            }
+
+            if (hasStaff) {
+                q = q.where("ADDED_BY_ID", "==", staffStr);
+            }
+
+            return q;
+        }
+
+        function serviceAgreementQuery() {
+            let q = db
+                .collection("SERVICE_AGREEMENTS")
+                .where("REGION_ID", "==", regionId)
+                .where("ADDED_BY_DATE", ">=", startOfDay)
+                .where("ADDED_BY_DATE", "<=", endOfDay);
+
+            if (hasRoute) {
+                q = q.where("ROUTE_NUMBER", "==", routeStr);
+            }
+
+            if (hasStaff) {
+                q = q.where("ADDED_BY_ID", "==", staffStr);
+            }
+
+            return q;
+        }
+
+        function shortageExcessQuery() {
+            let q = db
+                .collection("SHORTAGE_OR_EXCESS")
+                .where("REGION_ID", "==", regionId)
+                .where("ADDED_DATE", ">=", startDateObj)
+                .where("ADDED_DATE", "<=", endDateObj);
+
+            if (hasRoute) {
+                q = q.where("ROUTE_NUMBER", "array-contains", routeStr);
+            }
+
+            if (hasStaff) {
+                q = q.where("ADDED_BY", "==", staffStr);
+            }
+
+            return q;
+        }
+
+        function cashierSettlementQuery() {
+            let q = db
+                .collection("CASHIER_SETTLEMENT")
+                .where("STAFF_REGION_ID", "==", regionId)
+                .where("ADDED_DATE", ">=", startOfDay)
+                .where("ADDED_DATE", "<=", endOfDay);
+
+            if (hasRoute) {
+                q = q.where("ROUTE_NUMBER", "array-contains", routeStr);
+            }
+
+            if (hasStaff) {
+                q = q.where("STAFF_ID", "==", staffStr);
+            }
+
+            return q;
+        }
+
+        function staffCountQuery() {
+            let q = db
+                .collection("STAFF_DETAILS")
+                .where("STAFF_REGION_ID", "==", regionId)
+                .where("STAFF_JOB_ROLE", "in", ["Sales Executive", "Salesman", "Driver"]);
+
+            if (hasStaff) {
+                q = q.where("STAFF_ID", "==", staffStr);
+            }
+
+            return q;
+        }
+
+        // -----------------------------
+        // RUN ALL QUERIES IN PARALLEL
+        // -----------------------------
+
+        const results = await Promise.all([
+            // 0: totalSalesAmount
+            billsQuery().aggregate({ sum: AggregateField.sum("SALES_AMOUNT_TOTAL_ONLY") }).get(),
+            // 1: totalSalesByCardAmount
+            billsQuery()
+                .where("PAYMENT_TYPE", "array-contains", "CARD")
+                .aggregate({ sum: AggregateField.sum("CARD") })
+                .get(),
+            // 2: totalCountByCard
+            billsQuery().where("CARD", ">", 0).count().get(),
+            // 3: totalSalesByCorporateCustomers
+            billsQuery()
+                .where("CUSTOMER_CATEGORY", "==", "Corporate Customer")
+                .where("GRAND_TOTAL", ">", 0)
+                .aggregate({ sum: AggregateField.sum("GRAND_TOTAL") })
+                .get(),
+            // 4: totalSalesByCorporateCustomersCount
+            billsQuery()
+                .where("CUSTOMER_CATEGORY", "==", "Corporate Customer")
+                .where("GRAND_TOTAL", ">", 0)
+                .where("GRAND_TOTAL", "!=", 0)
+                .count()
+                .get(),
+            // 5: totalSalesByCashAmount
+            billsQuery().aggregate({ sum: AggregateField.sum("CASH") }).get(),
+            // 6: totalSalesByCashAmountCount
+            billsQuery().where("CASH", ">", 0).count().get(),
+            // 7: totalPenalty
+            serviceAgreementQuery()
+                .where("AGREEMENT_TYPE", "==", "LOST")
+                .aggregate({ sum: AggregateField.sum("TOTAL_PRICE") })
+                .get(),
+            // 8: totalPenaltyCount
+            serviceAgreementQuery().where("AGREEMENT_TYPE", "==", "LOST").count().get(),
+            // 9: totalStaffCount
+            staffCountQuery().count().get(),
+            // 10: totalCompletedStaffCount
+            cashierSettlementQuery()
+                .where("STAFF_JOB_ROLE", "in", ["Sales Executive", "Salesman", "Driver"])
+                .count()
+                .get(),
+            // 11: depositReturnedAmount (from RETURN/CANCEL)
+            serviceAgreementQuery()
+                .where("AGREEMENT_TYPE", "in", ["RETURN", "CANCEL"])
+                .where("RETURN_AMOUNT", "<", 0)
+                .aggregate({ sum: AggregateField.sum("RETURN_AMOUNT") })
+                .get(),
+            // 12: serviceAgreement return/cancel count
+            serviceAgreementQuery()
+                .where("AGREEMENT_TYPE", "in", ["RETURN", "CANCEL"])
+                .count()
+                .get(),
+            // 13: salesByCreditInfo
+            billsQuery()
+                .where("CREDIT_CUSTOMER", "==", "YES")
+                .where("APPROVED_CREDIT_CUSTOMER", "==", "YES")
+                .aggregate({ sum: AggregateField.sum("CREDIT") })
+                .get(),
+            // 14: salesByCreditCountInfo
+            billsQuery()
+                .where("CREDIT_CUSTOMER", "==", "YES")
+                .where("APPROVED_CREDIT_CUSTOMER", "==", "YES")
+                .count()
+                .get(),
+            // 15: totalCouponBookSaleCount
+            billsQuery()
+                .where("STATUS", "==", "COMPLETED")
+                .where("COUPON_AMOUNT", ">", 0)
+                .count()
+                .get(),
+            // 16: totalCouponBookSaleAmount
+            billsQuery()
+                .where("STATUS", "==", "COMPLETED")
+                .aggregate({ sum: AggregateField.sum("COUPON_AMOUNT") })
+                .get(),
+            // 17: totalLostAmount
+            billsQuery()
+                .where("CREDIT_CUSTOMER", "==", "YES")
+                .where("APPROVED_CREDIT_CUSTOMER", "==", "YES")
+                .where("AGREEMENT_TYPE", "==", "LOST")
+                .aggregate({ sum: AggregateField.sum("LOST_AMOUNT") })
+                .get(),
+            // 18: returnTotal
+            billsQuery()
+                .where("STATUS", "==", "COMPLETED")
+                .where("CREDIT_CUSTOMER", "==", "YES")
+                .aggregate({ sum: AggregateField.sum("RETURN_AMOUNT") })
+                .get(),
+            // 19: couponReceivedCash
+            billsQuery()
+                .where("TYPE", "==", "COUPON_RECEIVED")
+                .aggregate({ sum: AggregateField.sum("CASH") })
+                .get(),
+            // 20: cashToCardTransfer
+            billsQuery()
+                .where("TYPE", "==", "EXCESS_TRANSFER")
+                .where("FROM_TYPE", "==", "CASH")
+                .where("STAFF_JOB_ROLE", "in", ["Salesman", "Driver"])
+                .aggregate({ sum: AggregateField.sum("TRANSFER_AMOUNT") })
+                .get(),
+            // 21: cardToCashTransfer
+            billsQuery()
+                .where("TYPE", "==", "EXCESS_TRANSFER")
+                .where("FROM_TYPE", "==", "CARD")
+                .where("STAFF_JOB_ROLE", "in", ["Salesman", "Driver"])
+                .aggregate({ sum: AggregateField.sum("TRANSFER_AMOUNT") })
+                .get(),
+        ]);
+
+        // -----------------------------
+        // EXTRACT & ASSIGN VALUES
+        // -----------------------------
+
+        result.totalSalesAmount = results[0].data().sum ?? 0;
+        result.totalSalesByCardAmount = results[1].data().sum ?? 0;
+        result.totalCountByCard = results[2].data().count ?? 0;
+        result.totalSalesByCorporateCustomers = results[3].data().sum ?? 0;
+        result.totalSalesByCorporateCustomersCount = results[4].data().count ?? 0;
+        result.totalSalesByCashAmount = results[5].data().sum ?? 0;
+        result.totalSalesByCashAmountCount = results[6].data().count ?? 0;
+        result.totalPenalty = results[7].data().sum ?? 0;
+        result.totalPenaltyCount = results[8].data().count ?? 0;
+        result.totalStaffCount = results[9].data().count ?? 0;
+        result.totalCompletedStaffCount = results[10].data().count ?? 0;
+        result.depositReturnedAmount = results[11].data().sum ?? 0;
+        result.salesByCreditInfo = results[13].data().sum ?? 0;
+        result.salesByCreditCountInfo = results[14].data().count ?? 0;
+        result.totalCouponBookSaleCount = results[15].data().count ?? 0;
+        result.totalCouponBookSaleAmount = results[16].data().sum ?? 0;
+        result.totalLostAmount = results[17].data().sum ?? 0;
+
+        const returnTotalVal = results[18].data().sum ?? 0;
+        const couponReceivedCashVal = results[19].data().sum ?? 0;
+        const cashToCardTransferVal = results[20].data().sum ?? 0;
+        const cardToCashTransferVal = results[21].data().sum ?? 0;
+
+        result.returnTotal = returnTotalVal;
+        result.couponReceivedCash = couponReceivedCashVal;
+        result.cashToCardTransfer = cashToCardTransferVal;
+        result.cardToCashTransfer = cardToCashTransferVal;
+
+        // Perform final calculations
+        result.salesByCreditInfo = result.salesByCreditInfo - result.totalLostAmount + returnTotalVal;
+        result.totalSalesByCashAmount = result.totalSalesByCashAmount + result.totalLostAmount;
+        result.totalSalesByCashAmount = result.totalSalesByCashAmount - cashToCardTransferVal + cardToCashTransferVal;
+        result.totalSalesByCardAmount = result.totalSalesByCardAmount + cashToCardTransferVal - cardToCashTransferVal;
+
+        // Set coupon fields
+        result.totalSalesCouponCount = result.totalCouponBookSaleCount;
+        result.totalSalesCouponAmount = result.totalCouponBookSaleAmount;
+
+        // -----------------------------
+        // DEPOSIT BOTTLES LOOP (Full Fetch)
+        // -----------------------------
+
+        const depositReturnSnapshot = await serviceAgreementQuery()
+            .where("AGREEMENT_TYPE", "in", ["RETURN", "CANCEL"])
+            .get();
+
+        let depositReturnedCount = 0;
+        let totalDepositReturnBottles = 0.0;
+
+        depositReturnSnapshot.docs.forEach((doc) => {
+            const data = doc.data();
+            let bottleCount = 0;
+
+            if (data["FIVE_GALLON_BOTTLE"] && typeof data["FIVE_GALLON_BOTTLE"] === "object" && !Array.isArray(data["FIVE_GALLON_BOTTLE"])) {
+                const depositValue = data["FIVE_GALLON_BOTTLE"]["DEPOSIT"];
+
+                if (typeof depositValue === "number") {
+                    bottleCount = Math.floor(depositValue);
+                } else if (depositValue !== undefined && depositValue !== null) {
+                    const parsed = parseInt(depositValue.toString(), 10);
+                    if (!isNaN(parsed)) {
+                        bottleCount = parsed;
+                    }
+                }
+            }
+
+            if (bottleCount > 0) {
+                depositReturnedCount += 1;
+                totalDepositReturnBottles += 20.0 * bottleCount;
+            }
+        });
+
+        console.log(`✅ Deposit Returned → Count: ${depositReturnedCount} | Bottles: ${totalDepositReturnBottles}`);
+
+        result.depositReturnedCount = depositReturnedCount;
+        result.totalDepositReturnBottles = totalDepositReturnBottles;
+
+        // Re-read results[11] to ensure depositReturnedAmount matches Dart behavior
+        result.depositReturnedAmount = results[11].data().sum ?? 0;
+
+        return result;
+    } catch (e) {
+        console.error("Error in fetchSeOrRouteSalesReportForHeadCashier:", e);
+        throw e;
+    }
+}
+
+module.exports = fetchSeOrRouteSalesReportForHeadCashier;
