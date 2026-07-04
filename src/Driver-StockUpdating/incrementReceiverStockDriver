@@ -47,6 +47,7 @@ async function incrementReceiverStockDriver(req, res) {
   console.log(`   routeNumber           : ${routeNumber}`);
   console.log(`   transferToRouteNumber : ${transferToRouteNumber}`);
   console.log(`   from                  : ${from}`);
+  console.log(`   routeId                  : ${routeId}`);
 
   try {
     console.log("────────────────────────────────────────────────────────────────");
