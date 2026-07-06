@@ -1,0 +1,664 @@
+const { db } = require("../firebase");
+
+function toDouble(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0.0;
+}
+
+function pad2(n) {
+    return n.toString().padStart(2, "0");
+}
+
+function toDateObj(input) {
+    if (!input) return null;
+    if (input instanceof Date) return input;
+    if (typeof input.toDate === "function") return input.toDate();
+    const d = new Date(input);
+    return isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * Prepares the Region Sales Report Data.
+ * Fetches both String and Timestamp dates parallelly and merges them,
+ * utilizing Firestore .select() projection to minimize download payload size.
+ */
+async function fetchRegionSalesReportData({
+    regionId,
+    cashierId,
+    startDate,
+    endDate,
+    selectedRoute,
+    selectedSalesExecutiveId,
+    availableRoutes,
+}) {
+    if (!regionId) throw new Error("regionId is required");
+    if (!cashierId) throw new Error("cashierId is required");
+    if (!startDate || !endDate) throw new Error("Date range not selected");
+
+    console.log("========== fetchRegionSalesReportData (Optimized) ==========");
+    console.log({ regionId, cashierId, startDate, endDate, selectedRoute, selectedSalesExecutiveId });
+
+    const start = toDateObj(startDate);
+    const end = toDateObj(endDate);
+
+    if (!start || !end) {
+        throw new Error("Invalid startDate or endDate");
+    }
+
+    // 1. Prepare Date Range filters (Both Timestamp objects and String representation)
+    const startOfDayDate = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0);
+    const endOfDayDate = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999);
+
+    const startOfDayStr = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())} 00:00:00`;
+    const endOfDayStr = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())} 23:59:59`;
+
+    const dateText = `${pad2(start.getDate())}/${pad2(start.getMonth() + 1)}/${start.getFullYear()} - ${pad2(end.getDate())}/${pad2(end.getMonth() + 1)}/${end.getFullYear()}`;
+
+    // 2. Build Bills queries with .select() to only fetch required fields (Optimized)
+    const BILLS_FIELDS = [
+        "CUSTOMER_PRICE",
+        "COUPON_DETAILS",
+        "COUPON_DATA",
+        "FOC_BOTTLES",
+        "M_FOC_BOTTLES",
+        "FIVE_GALLON_BOTTLE",
+        "AGREEMENT_TYPE",
+        "PRODUCTS",
+        "FILLED_FIVE_GALLON_BOTTLE",
+        "COUPON_COUNT",
+        "ROUTE_NUMBER",
+        "ADDED_BY_ID",
+        "ADDED_BY_NAME",
+        "STAFF_NAME",
+        "ADDED_BY_DESIGNATION"
+    ];
+
+    let billsQueryDate = db.collection("BILLS")
+        .select(...BILLS_FIELDS)
+        .where("REGION_ID", "==", regionId)
+        .where("SETTLED_BY", "==", cashierId)
+        .where("ADDED_BY_DATE", ">=", startOfDayDate)
+        .where("ADDED_BY_DATE", "<=", endOfDayDate);
+
+    let billsQueryStr = db.collection("BILLS")
+        .select(...BILLS_FIELDS)
+        .where("REGION_ID", "==", regionId)
+        .where("SETTLED_BY", "==", cashierId)
+        .where("ADDED_BY_DATE", ">=", startOfDayStr)
+        .where("ADDED_BY_DATE", "<=", endOfDayStr);
+
+    // 3. Build Lost queries with .select() to only fetch required fields (Optimized)
+    const LOST_FIELDS = [
+        "ROUTE_NUMBER",
+        "ADDED_BY_ID",
+        "ADDED_BY_NAME",
+        "ADDED_BY_DESIGNATION",
+        "FIVE_GALLON_BOTTLE",
+        "TOTAL_PRICE"
+    ];
+
+    let lostQueryDate = db.collection("SERVICE_AGREEMENTS")
+        .select(...LOST_FIELDS)
+        .where("REGION_ID", "==", regionId)
+        .where("SETTLED_BY", "==", cashierId)
+        .where("AGREEMENT_TYPE", "==", "LOST")
+        .where("ADDED_BY_DATE", ">=", startOfDayDate)
+        .where("ADDED_BY_DATE", "<=", endOfDayDate);
+
+    let lostQueryStr = db.collection("SERVICE_AGREEMENTS")
+        .select(...LOST_FIELDS)
+        .where("REGION_ID", "==", regionId)
+        .where("SETTLED_BY", "==", cashierId)
+        .where("AGREEMENT_TYPE", "==", "LOST")
+        .where("ADDED_BY_DATE", ">=", startOfDayStr)
+        .where("ADDED_BY_DATE", "<=", endOfDayStr);
+
+    // Apply Route and Sales Executive filters if specified
+    if (selectedRoute && selectedRoute.trim() !== "" && selectedRoute !== "All") {
+        const route = selectedRoute.trim();
+        billsQueryDate = billsQueryDate.where("ROUTE_NUMBER", "==", route);
+        billsQueryStr = billsQueryStr.where("ROUTE_NUMBER", "==", route);
+        lostQueryDate = lostQueryDate.where("ROUTE_NUMBER", "==", route);
+        lostQueryStr = lostQueryStr.where("ROUTE_NUMBER", "==", route);
+    }
+
+    if (selectedSalesExecutiveId && selectedSalesExecutiveId.trim() !== "" && selectedSalesExecutiveId !== "All") {
+        const execId = selectedSalesExecutiveId.trim();
+        billsQueryDate = billsQueryDate.where("ADDED_BY_ID", "==", execId);
+        billsQueryStr = billsQueryStr.where("ADDED_BY_ID", "==", execId);
+        lostQueryDate = lostQueryDate.where("ADDED_BY_ID", "==", execId);
+        lostQueryStr = lostQueryStr.where("ADDED_BY_ID", "==", execId);
+    }
+
+    // 4. Run queries in parallel for high performance
+    const [
+        executivesSnapshot,
+        billsDateSnap,
+        billsStrSnap,
+        lostDateSnap,
+        lostStrSnap
+    ] = await Promise.all([
+        db.collection("STAFF_DETAILS")
+            .where("STAFF_REGION_ID", "==", regionId)
+            .where("STAFF_JOB_ROLE", "==", "Sales Executive")
+            .get(),
+        billsQueryDate.get(),
+        billsQueryStr.get(),
+        lostQueryDate.get(),
+        lostQueryStr.get(),
+    ]);
+
+    // 5. De-duplicate and merge queries
+    const uniqueBills = new Map();
+    for (const doc of billsDateSnap.docs) {
+        uniqueBills.set(doc.id, doc);
+    }
+    for (const doc of billsStrSnap.docs) {
+        uniqueBills.set(doc.id, doc);
+    }
+    const billsDocs = Array.from(uniqueBills.values());
+
+    const uniqueLost = new Map();
+    for (const doc of lostDateSnap.docs) {
+        uniqueLost.set(doc.id, doc);
+    }
+    for (const doc of lostStrSnap.docs) {
+        uniqueLost.set(doc.id, doc);
+    }
+    const lostDocs = Array.from(uniqueLost.values());
+
+    console.log(`Merged results: ${billsDocs.length} bills, ${lostDocs.length} lost agreements`);
+
+    const executiveNames = {};
+    const executiveIds = {};
+
+    for (const doc of executivesSnapshot.docs) {
+        const data = doc.data();
+        const name = data.STAFF_NAME ? data.STAFF_NAME.toString().trim() : "";
+        const sid = data.STAFF_ID ? data.STAFF_ID.toString().trim() : "";
+        const routes = data.STAFF_ROUTE || [];
+
+        if (Array.isArray(routes)) {
+            for (const r of routes) {
+                const cleanRoute = r.toString().trim();
+                if (cleanRoute) {
+                    executiveNames[cleanRoute] = name;
+                    executiveIds[cleanRoute] = sid;
+                }
+            }
+        }
+    }
+
+    const routeData = {};
+    const executiveData = {};
+    const allPrices = new Set();
+    const allCoupons = new Set();
+    const allCouponBookHeaders = new Set();
+    const allProducts = new Set();
+
+    function getRouteEntry(route) {
+        if (!routeData[route]) {
+            const execId = executiveIds[route] ?? "";
+            const execName = executiveNames[route] ?? "";
+            routeData[route] = {
+                routeNumber: route,
+                name: execName,
+                staffId: execId,
+                prices: {},
+                total: 0.0,
+                lossChargesQty: 0.0,
+                lossChargesAmnt: 0.0,
+                coolerQty: 0.0,
+                coolerAmnt: 0.0,
+                pumpQty: 0.0,
+                pumpAmnt: 0.0,
+                dispenserQty: 0.0,
+                dispenserAmnt: 0.0,
+                petBottleTissueQty: 0.0,
+                petBottleTissueAmount: 0.0,
+                totalSalesAmount: 0.0,
+                depositQty: 0.0,
+                depositAmount: 0.0,
+                coupons: {},
+                couponBooks: {},
+                products: {},
+                foc: {
+                    "OTHER FOC": 0.0,
+                    "M-FOC": 0.0,
+                },
+            };
+        }
+        return routeData[route];
+    }
+
+    function getExecutiveEntry(id, name) {
+        if (!executiveData[id]) {
+            executiveData[id] = {
+                name: name,
+                staffId: id,
+                prices: {},
+                total: 0.0,
+                lossChargesQty: 0.0,
+                lossChargesAmnt: 0.0,
+                coolerQty: 0.0,
+                coolerAmnt: 0.0,
+                pumpQty: 0.0,
+                pumpAmnt: 0.0,
+                dispenserQty: 0.0,
+                dispenserAmnt: 0.0,
+                petBottleTissueQty: 0.0,
+                petBottleTissueAmount: 0.0,
+                totalSalesAmount: 0.0,
+                depositQty: 0.0,
+                depositAmount: 0.0,
+                coupons: {},
+                couponBooks: {},
+                products: {},
+                foc: {
+                    "OTHER FOC": 0.0,
+                    "M-FOC": 0.0,
+                },
+            };
+        }
+        return executiveData[id];
+    }
+
+    function populateMissingRoute(r) {
+        const cleanRoute = r.trim();
+        if (cleanRoute) {
+            getRouteEntry(cleanRoute);
+        }
+    }
+
+    if (!selectedRoute || selectedRoute.trim() === "" || selectedRoute === "All") {
+        const routesToPopulate = Array.isArray(availableRoutes) && availableRoutes.length > 0
+            ? availableRoutes
+            : Object.keys(executiveNames);
+        for (const route of routesToPopulate) {
+            populateMissingRoute(route);
+        }
+    } else {
+        populateMissingRoute(selectedRoute);
+    }
+
+    // Process Lost Agreements
+    for (const doc of lostDocs) {
+        const data = doc.data();
+        const route = (data.ROUTE_NUMBER ?? "N/A").toString().trim();
+
+        const originalId = (data.ADDED_BY_ID ?? "Unknown").toString();
+        const originalName = (data.ADDED_BY_NAME ?? "Unknown").toString();
+
+        const execId = executiveIds[route] ?? "";
+        const execName = executiveNames[route] ?? "";
+
+        const sid = originalId && originalId !== "Unknown" ? originalId : (execId ? execId : "Unknown");
+        const sname = originalName && originalName !== "Unknown" ? originalName : (execName ? execName : "Unknown");
+
+        if (selectedSalesExecutiveId && selectedSalesExecutiveId !== "All" && sid !== selectedSalesExecutiveId) {
+            continue;
+        }
+
+        let bottleQty = 0;
+        if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
+            bottleQty = toDouble(data.FIVE_GALLON_BOTTLE.TOTAL_COUNT ?? 0);
+        }
+
+        const amount = toDouble(data.TOTAL_PRICE ?? 0);
+
+        const designation = (data.ADDED_BY_DESIGNATION ?? "").toString().trim().toUpperCase();
+        let isExec = (designation === "SALES EXECUTIVE");
+        if (!designation) {
+            isExec = Object.values(executiveIds).includes(sid);
+        }
+
+        if (isExec) {
+            const execEntry = getExecutiveEntry(sid, sname);
+            execEntry.lossChargesQty += bottleQty;
+            execEntry.lossChargesAmnt += amount;
+        } else {
+            const routeEntry = getRouteEntry(route);
+            routeEntry.lossChargesQty += bottleQty;
+            routeEntry.lossChargesAmnt += amount;
+        }
+    }
+
+    function processBillData(entry, data, netFilled) {
+        if (netFilled > 0) {
+            const price = toDouble(data.CUSTOMER_PRICE ?? 0);
+            const priceKey = price % 1 === 0 ? price.toFixed(0) : price.toString();
+            allPrices.add(priceKey);
+
+            entry.prices[priceKey] = (entry.prices[priceKey] ?? 0) + netFilled;
+            entry.total += netFilled;
+            entry.totalSalesAmount += (netFilled * price);
+        }
+
+        // Coupon Details
+        if (data.COUPON_DETAILS && Array.isArray(data.COUPON_DETAILS)) {
+            for (const cDoc of data.COUPON_DETAILS) {
+                if (!cDoc || typeof cDoc !== "object") continue;
+                const name = (cDoc.coupon_name ?? "").toString().trim();
+                const qty = toDouble(cDoc.redeemed_count ?? 0);
+
+                if (name && qty > 0) {
+                    allCoupons.add(name);
+                    const leafPrice = toDouble(cDoc.leaf_price ?? 0);
+                    const totalAmount = toDouble(cDoc.total_amount ?? (leafPrice * qty));
+
+                    if (!entry.coupons[name]) {
+                        entry.coupons[name] = { QTY: 0.0, AMT: 0.0 };
+                    }
+                    entry.coupons[name].QTY += qty;
+                    entry.coupons[name].AMT += totalAmount;
+                }
+            }
+        }
+
+        // Coupon Book
+        if (data.COUPON_DATA && typeof data.COUPON_DATA === "object") {
+            for (const key of Object.keys(data.COUPON_DATA)) {
+                const cbItem = data.COUPON_DATA[key];
+                if (cbItem && typeof cbItem === "object") {
+                    const name = (cbItem.NAME ?? "").toString().trim();
+                    const price = toDouble(cbItem.PRICE ?? cbItem.OFFER_PRICE ?? cbItem.OFFER ?? 0);
+
+                    if (name && price > 0) {
+                        const header = `${name[0].toUpperCase()} - ${Math.floor(price)}`;
+                        allCouponBookHeaders.add(header);
+
+                        if (!entry.couponBooks[header]) {
+                            entry.couponBooks[header] = { QTY: 0.0, AMT: 0.0 };
+                        }
+                        entry.couponBooks[header].QTY += 1;
+                        entry.couponBooks[header].AMT += price;
+                    }
+                }
+            }
+        }
+
+        // FOC
+        const foc = toDouble(data.FOC_BOTTLES ?? 0);
+        const mFoc = toDouble(data.M_FOC_BOTTLES ?? 0);
+        if (foc > 0 || mFoc > 0) {
+            entry.foc["OTHER FOC"] = (entry.foc["OTHER FOC"] ?? 0) + foc;
+            entry.foc["M-FOC"] = (entry.foc["M-FOC"] ?? 0) + mFoc;
+        }
+
+        // Deposit
+        if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
+            const agType = (data.AGREEMENT_TYPE ?? "").toString();
+            if (agType === "NEW" || agType === "EXTRA") {
+                const dep = toDouble(data.FIVE_GALLON_BOTTLE.DEPOSIT ?? 0);
+                const dPrice = toDouble(data.FIVE_GALLON_BOTTLE.DEPOSIT_PRICE ?? 0);
+                if (dep > 0) {
+                    entry.depositQty += dep;
+                    entry.depositAmount += (dep * dPrice);
+                }
+            }
+        }
+
+        // Products
+        if (data.PRODUCTS && typeof data.PRODUCTS === "object") {
+            for (const key of Object.keys(data.PRODUCTS)) {
+                const v = data.PRODUCTS[key];
+                if (v && typeof v === "object") {
+                    const ag = (v.AGREEMENT_TYPE ?? "").toString().toUpperCase();
+                    if (ag === "NEW" || ag === "EXTRA" || ag === "NIL") {
+                        const name = (v.NAME ?? "").toString().toUpperCase();
+                        const cat = (v.CATEGORY ?? "").toString().toUpperCase();
+                        const q = toDouble(v.QUANTITY ?? 0);
+                        const vat = toDouble(v.PRODUCT_VAT_AMOUNT_TOTAL ?? 0);
+
+                        const prodName = name.trim().toUpperCase();
+                        if (prodName && q > 0) {
+                            allProducts.add(prodName);
+                            if (!entry.products[prodName]) {
+                                entry.products[prodName] = { QTY: 0.0, AMT: 0.0 };
+                            }
+                            entry.products[prodName].QTY += q;
+                            entry.products[prodName].AMT += vat;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Process Bills
+    for (const doc of billsDocs) {
+        const data = doc.data();
+        const route = (data.ROUTE_NUMBER ?? "N/A").toString().trim();
+
+        const originalId = (data.ADDED_BY_ID ?? "Unknown").toString();
+        const originalName = (data.ADDED_BY_NAME ?? data.STAFF_NAME ?? "Unknown").toString();
+
+        const execId = executiveIds[route] ?? "";
+        const execName = executiveNames[route] ?? "";
+
+        const sid = originalId && originalId !== "Unknown" ? originalId : (execId ? execId : "Unknown");
+        const sname = originalName && originalName !== "Unknown" ? originalName : (execName ? execName : "Unknown");
+
+        if (selectedSalesExecutiveId && selectedSalesExecutiveId !== "All" && sid !== selectedSalesExecutiveId) {
+            continue;
+        }
+
+        const designation = (data.ADDED_BY_DESIGNATION ?? "").toString().trim().toUpperCase();
+        let isExec = (designation === "SALES EXECUTIVE");
+        if (!designation) {
+            isExec = Object.values(executiveIds).includes(sid);
+        }
+
+        const filled = toDouble(data.FILLED_FIVE_GALLON_BOTTLE ?? 0);
+        const coupon = toDouble(data.COUPON_COUNT ?? 0);
+        const netFilled = filled - coupon;
+
+        if (isExec) {
+            const execEntry = getExecutiveEntry(sid, sname);
+            processBillData(execEntry, data, netFilled);
+        } else {
+            const routeEntry = getRouteEntry(route);
+            processBillData(routeEntry, data, netFilled);
+        }
+    }
+
+    // Final Aggregation
+    const sortedPrices = Array.from(allPrices).sort((a, b) => parseFloat(b) - parseFloat(a));
+    const sortedCoupons = Array.from(allCoupons).sort();
+    const sortedCouponBooks = Array.from(allCouponBookHeaders).sort();
+    const sortedProductHeaders = Array.from(allProducts).sort();
+    const focHeaders = ["OTHER FOC", "M-FOC"];
+
+    const finalRows = [];
+    const colTotals = {
+        DEPOSIT_QTY: 0.0,
+        DEPOSIT_AMNT: 0.0,
+        LOSS_QTY: 0.0,
+        LOSS_AMNT: 0.0,
+        TOTAL_SALES: 0.0,
+    };
+
+    for (const p of sortedPrices) {
+        colTotals[`${p}_QTY`] = 0.0;
+        colTotals[`${p}_AMT`] = 0.0;
+    }
+    for (const c of sortedCoupons) {
+        colTotals[`${c}_QTY`] = 0.0;
+        colTotals[`${c}_AMT`] = 0.0;
+    }
+    for (const cb of sortedCouponBooks) {
+        colTotals[`${cb}_QTY`] = 0.0;
+        colTotals[`${cb}_AMT`] = 0.0;
+    }
+    for (const prod of sortedProductHeaders) {
+        colTotals[`${prod}_QTY`] = 0.0;
+        colTotals[`${prod}_AMT`] = 0.0;
+    }
+    for (const f of focHeaders) {
+        colTotals[f] = 0.0;
+    }
+
+    // Accumulate and build finalRows for each route
+    for (const entry of Object.values(routeData)) {
+        const row = {
+            routeNumber: entry.routeNumber,
+            name: entry.name,
+            staffId: entry.staffId,
+        };
+
+        for (const p of sortedPrices) {
+            const val = toDouble(entry.prices[p]);
+            const price = parseFloat(p) || 0.0;
+            const amt = val * price;
+            row[`${p}_QTY`] = val;
+            row[`${p}_AMT`] = amt;
+            colTotals[`${p}_QTY`] += val;
+            colTotals[`${p}_AMT`] += amt;
+        }
+
+        const coupons = entry.coupons ?? {};
+        for (const c of sortedCoupons) {
+            const qty = toDouble(coupons[c]?.QTY);
+            const amt = toDouble(coupons[c]?.AMT);
+            row[`${c}_QTY`] = qty;
+            row[`${c}_AMT`] = amt;
+            colTotals[`${c}_QTY`] += qty;
+            colTotals[`${c}_AMT`] += amt;
+        }
+
+        const couponBooks = entry.couponBooks ?? {};
+        let cbAmt = 0.0;
+        for (const cb of sortedCouponBooks) {
+            const qty = toDouble(couponBooks[cb]?.QTY);
+            const amt = toDouble(couponBooks[cb]?.AMT);
+            row[`${cb}_QTY`] = qty;
+            row[`${cb}_AMT`] = amt;
+            colTotals[`${cb}_QTY`] += qty;
+            colTotals[`${cb}_AMT`] += amt;
+            cbAmt += amt;
+        }
+
+        for (const f of focHeaders) {
+            const val = toDouble(entry.foc[f]);
+            row[f] = val;
+            colTotals[f] += val;
+        }
+
+        const prods = entry.products ?? {};
+        let totalProductsAmount = 0.0;
+        for (const prod of sortedProductHeaders) {
+            const qty = toDouble(prods[prod]?.QTY);
+            const amt = toDouble(prods[prod]?.AMT);
+            row[`${prod}_QTY`] = qty;
+            row[`${prod}_AMT`] = amt;
+            colTotals[`${prod}_QTY`] += qty;
+            colTotals[`${prod}_AMT`] += amt;
+            totalProductsAmount += amt;
+        }
+
+        row.DEPOSIT_QTY = entry.depositQty;
+        row.DEPOSIT_AMNT = entry.depositAmount;
+        row.LOSS_QTY = entry.lossChargesQty;
+        row.LOSS_AMNT = entry.lossChargesAmnt;
+
+        colTotals.DEPOSIT_QTY += entry.depositQty;
+        colTotals.DEPOSIT_AMNT += entry.depositAmount;
+        colTotals.LOSS_QTY += entry.lossChargesQty;
+        colTotals.LOSS_AMNT += entry.lossChargesAmnt;
+
+        const finalTotal = entry.totalSalesAmount + cbAmt + entry.depositAmount + entry.lossChargesAmnt + totalProductsAmount;
+        row.TOTAL_SALES = finalTotal;
+        colTotals.TOTAL_SALES += finalTotal;
+
+        finalRows.push(row);
+    }
+
+    // Sort finalRows by routeNumber
+    finalRows.sort((a, b) => {
+        const routeA = (a.routeNumber ?? "").toString();
+        const routeB = (b.routeNumber ?? "").toString();
+        return routeA.localeCompare(routeB, undefined, { numeric: true, sensitivity: "base" });
+    });
+
+    const finalExecutiveRows = [];
+
+    // Build finalExecutiveRows for each Sales Executive
+    for (const entry of Object.values(executiveData)) {
+        const row = {
+            name: entry.name,
+            staffId: entry.staffId,
+        };
+
+        for (const p of sortedPrices) {
+            const val = toDouble(entry.prices[p]);
+            const price = parseFloat(p) || 0.0;
+            const amt = val * price;
+            row[`${p}_QTY`] = val;
+            row[`${p}_AMT`] = amt;
+        }
+
+        const coupons = entry.coupons ?? {};
+        for (const c of sortedCoupons) {
+            const qty = toDouble(coupons[c]?.QTY);
+            const amt = toDouble(coupons[c]?.AMT);
+            row[`${c}_QTY`] = qty;
+            row[`${c}_AMT`] = amt;
+        }
+
+        const couponBooks = entry.couponBooks ?? {};
+        let cbAmt = 0.0;
+        for (const cb of sortedCouponBooks) {
+            const qty = toDouble(couponBooks[cb]?.QTY);
+            const amt = toDouble(couponBooks[cb]?.AMT);
+            row[`${cb}_QTY`] = qty;
+            row[`${cb}_AMT`] = amt;
+            cbAmt += amt;
+        }
+
+        for (const f of focHeaders) {
+            const val = toDouble(entry.foc[f]);
+            row[f] = val;
+        }
+
+        const prods = entry.products ?? {};
+        let totalProductsAmount = 0.0;
+        for (const prod of sortedProductHeaders) {
+            const qty = toDouble(prods[prod]?.QTY);
+            const amt = toDouble(prods[prod]?.AMT);
+            row[`${prod}_QTY`] = qty;
+            row[`${prod}_AMT`] = amt;
+            totalProductsAmount += amt;
+        }
+
+        row.DEPOSIT_QTY = entry.depositQty;
+        row.DEPOSIT_AMNT = entry.depositAmount;
+        row.LOSS_QTY = entry.lossChargesQty;
+        row.LOSS_AMNT = entry.lossChargesAmnt;
+
+        const finalTotal = entry.totalSalesAmount + cbAmt + entry.depositAmount + entry.lossChargesAmnt + totalProductsAmount;
+        row.TOTAL_SALES = finalTotal;
+
+        finalExecutiveRows.push(row);
+    }
+
+    // Sort finalExecutiveRows by name
+    finalExecutiveRows.sort((a, b) => {
+        const nameA = (a.name ?? "").toString();
+        const nameB = (b.name ?? "").toString();
+        return nameA.localeCompare(nameB);
+    });
+
+    return {
+        dateText,
+        priceHeaders: sortedPrices,
+        couponHeaders: sortedCoupons,
+        couponBookHeaders: sortedCouponBooks,
+        focHeaders,
+        productHeaders: sortedProductHeaders,
+        dataRows: finalRows,
+        executiveRows: finalExecutiveRows,
+        columnTotals: colTotals,
+    };
+}
+
+module.exports = fetchRegionSalesReportData;

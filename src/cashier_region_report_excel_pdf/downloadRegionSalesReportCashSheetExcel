@@ -1,0 +1,598 @@
+const { db } = require("../firebase");
+
+function toDouble(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0.0;
+}
+
+function pad2(n) {
+    return n.toString().padStart(2, "0");
+}
+
+function toDateObj(input) {
+    if (!input) return null;
+    if (input instanceof Date) return input;
+    if (typeof input.toDate === "function") return input.toDate();
+    const d = new Date(input);
+    return isNaN(d.getTime()) ? null : d;
+}
+
+function createCashSheetEntry(id, name, route) {
+    return {
+        name: name || "",
+        route: route || "",
+        staffId: id || "",
+        CASH_SALE_QTY: 0.0,
+        CARD_SALE_QTY: 0.0,
+        CR_SALE_QTY: 0.0,
+        FREE: 0.0,
+        M_FOC: 0.0,
+        COUPON_FOC: 0.0,
+        COUPON_LEAF: 0.0,
+        TOTAL_BOTTLE: 0.0,
+        TOTAL_5GLN_CASH: 0.0,
+        BOTTLE_DEPOSIT: 0.0,
+        LOSS_CHARGE: 0.0,
+        COOLER_SALE: 0.0,
+        PUMP_AMNT: 0.0,
+        DISPENSER_AMNT: 0.0,
+        COUPON_BOOK_SALE: 0.0,
+        PET_TISSUE_AMNT: 0.0,
+        TOTAL_CASH_NO_VAT: 0.0,
+        VAT_COLLECTED: 0.0,
+        CARD_SALES: 0.0,
+        TOTAL_CASH: 0.0,
+        ROUND_OFF: 0.0,
+        EXCESS_SHORT: 0.0,
+        LIQUID_CASH: 0.0,
+    };
+}
+
+/**
+ * Prepares the Region Sales Cash Sheet Summary Data.
+ * Separates route rows from sales executive rows, aggregates metrics, and computes totals.
+ */
+async function fetchRegionSalesCashSheetSummaryData({
+    regionId,
+    cashierId,
+    startDate,
+    endDate,
+    selectedRoute,
+    selectedSalesExecutiveId,
+    availableRoutes,
+}) {
+    if (!regionId) throw new Error("regionId is required");
+    if (!cashierId) throw new Error("cashierId is required");
+    if (!startDate || !endDate) throw new Error("Date range not selected");
+
+    console.log("========== fetchRegionSalesCashSheetSummaryData (Optimized) ==========");
+    console.log({ regionId, cashierId, startDate, endDate, selectedRoute, selectedSalesExecutiveId });
+
+    const start = toDateObj(startDate);
+    const end = toDateObj(endDate);
+
+    if (!start || !end) {
+        throw new Error("Invalid startDate or endDate");
+    }
+
+    // 1. Prepare Date Range filters (Both Timestamp objects and String representation)
+    const startOfDayDate = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0);
+    const endOfDayDate = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999);
+
+    const startOfDayStr = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())} 00:00:00`;
+    const endOfDayStr = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())} 23:59:59`;
+
+    const dateText = `${pad2(start.getDate())}/${pad2(start.getMonth() + 1)}/${start.getFullYear()} - ${pad2(end.getDate())}/${pad2(end.getMonth() + 1)}/${end.getFullYear()}`;
+
+    // 2. Build Bills queries with .select() to minimize payload size
+    const BILLS_FIELDS = [
+        "CUSTOMER_PRICE",
+        "COUPON_DETAILS",
+        "COUPON_DATA",
+        "FOC_BOTTLES",
+        "M_FOC_BOTTLES",
+        "FIVE_GALLON_BOTTLE",
+        "AGREEMENT_TYPE",
+        "PRODUCTS",
+        "FILLED_FIVE_GALLON_BOTTLE",
+        "COUPON_COUNT",
+        "ROUTE_NUMBER",
+        "ADDED_BY_ID",
+        "ADDED_BY_NAME",
+        "STAFF_NAME",
+        "ADDED_BY_DESIGNATION",
+        "PAYMENT_TYPE",
+        "TAX_CATEGORY",
+        "VAT_AMOUNT_TOTAL",
+        "CASH"
+    ];
+
+    let billsQueryDate = db.collection("BILLS")
+        .select(...BILLS_FIELDS)
+        .where("REGION_ID", "==", regionId)
+        .where("SETTLED_BY", "==", cashierId)
+        .where("ADDED_BY_DATE", ">=", startOfDayDate)
+        .where("ADDED_BY_DATE", "<=", endOfDayDate);
+
+    let billsQueryStr = db.collection("BILLS")
+        .select(...BILLS_FIELDS)
+        .where("REGION_ID", "==", regionId)
+        .where("SETTLED_BY", "==", cashierId)
+        .where("ADDED_BY_DATE", ">=", startOfDayStr)
+        .where("ADDED_BY_DATE", "<=", endOfDayStr);
+
+    // 3. Build Lost queries with .select()
+    const LOST_FIELDS = [
+        "ROUTE_NUMBER",
+        "ADDED_BY_ID",
+        "ADDED_BY_NAME",
+        "ADDED_BY_DESIGNATION",
+        "FIVE_GALLON_BOTTLE",
+        "TOTAL_PRICE"
+    ];
+
+    let lostQueryDate = db.collection("SERVICE_AGREEMENTS")
+        .select(...LOST_FIELDS)
+        .where("REGION_ID", "==", regionId)
+        .where("SETTLED_BY", "==", cashierId)
+        .where("AGREEMENT_TYPE", "==", "LOST")
+        .where("ADDED_BY_DATE", ">=", startOfDayDate)
+        .where("ADDED_BY_DATE", "<=", endOfDayDate);
+
+    let lostQueryStr = db.collection("SERVICE_AGREEMENTS")
+        .select(...LOST_FIELDS)
+        .where("REGION_ID", "==", regionId)
+        .where("SETTLED_BY", "==", cashierId)
+        .where("AGREEMENT_TYPE", "==", "LOST")
+        .where("ADDED_BY_DATE", ">=", startOfDayStr)
+        .where("ADDED_BY_DATE", "<=", endOfDayStr);
+
+    // Apply Route and Sales Executive filters if specified
+    if (selectedRoute && selectedRoute.trim() !== "" && selectedRoute !== "All") {
+        const route = selectedRoute.trim();
+        billsQueryDate = billsQueryDate.where("ROUTE_NUMBER", "==", route);
+        billsQueryStr = billsQueryStr.where("ROUTE_NUMBER", "==", route);
+        lostQueryDate = lostQueryDate.where("ROUTE_NUMBER", "==", route);
+        lostQueryStr = lostQueryStr.where("ROUTE_NUMBER", "==", route);
+    }
+
+    if (selectedSalesExecutiveId && selectedSalesExecutiveId.trim() !== "" && selectedSalesExecutiveId !== "All") {
+        const execId = selectedSalesExecutiveId.trim();
+        billsQueryDate = billsQueryDate.where("ADDED_BY_ID", "==", execId);
+        billsQueryStr = billsQueryStr.where("ADDED_BY_ID", "==", execId);
+        lostQueryDate = lostQueryDate.where("ADDED_BY_ID", "==", execId);
+        lostQueryStr = lostQueryStr.where("ADDED_BY_ID", "==", execId);
+    }
+
+    // 4. Run queries in parallel
+    const [
+        executivesSnapshot,
+        billsDateSnap,
+        billsStrSnap,
+        lostDateSnap,
+        lostStrSnap
+    ] = await Promise.all([
+        db.collection("STAFF_DETAILS")
+            .where("STAFF_REGION_ID", "==", regionId)
+            .where("STAFF_JOB_ROLE", "==", "Sales Executive")
+            .get(),
+        billsQueryDate.get(),
+        billsQueryStr.get(),
+        lostQueryDate.get(),
+        lostQueryStr.get(),
+    ]);
+
+    // 5. De-duplicate and merge queries
+    const uniqueBills = new Map();
+    for (const doc of billsDateSnap.docs) {
+        uniqueBills.set(doc.id, doc);
+    }
+    for (const doc of billsStrSnap.docs) {
+        uniqueBills.set(doc.id, doc);
+    }
+    const billsDocs = Array.from(uniqueBills.values());
+
+    const uniqueLost = new Map();
+    for (const doc of lostDateSnap.docs) {
+        uniqueLost.set(doc.id, doc);
+    }
+    for (const doc of lostStrSnap.docs) {
+        uniqueLost.set(doc.id, doc);
+    }
+    const lostDocs = Array.from(uniqueLost.values());
+
+    console.log(`Merged cash sheet results: ${billsDocs.length} bills, ${lostDocs.length} lost agreements`);
+
+    const executiveNames = {};
+    const executiveIds = {};
+
+    for (const doc of executivesSnapshot.docs) {
+        const data = doc.data();
+        const name = data.STAFF_NAME ? data.STAFF_NAME.toString().trim() : "";
+        const sid = data.STAFF_ID ? data.STAFF_ID.toString().trim() : "";
+        const routes = data.STAFF_ROUTE || [];
+
+        if (Array.isArray(routes)) {
+            for (const r of routes) {
+                const cleanRoute = r.toString().trim();
+                if (cleanRoute) {
+                    executiveNames[cleanRoute] = name;
+                    executiveIds[cleanRoute] = sid;
+                }
+            }
+        }
+    }
+
+    console.log("DEBUG Cash Sheet: selectedSalesExecutiveId =", selectedSalesExecutiveId);
+    console.log("DEBUG Cash Sheet: executiveIds =", executiveIds);
+
+    const routeData = {};
+    const executiveData = {};
+
+    function getRouteEntry(route) {
+        const cleanRoute = route.trim();
+        if (!routeData[cleanRoute]) {
+            const execId = executiveIds[cleanRoute] ?? "";
+            const execName = executiveNames[cleanRoute] ?? "";
+            routeData[cleanRoute] = createCashSheetEntry(execId, execName, cleanRoute);
+        }
+        return routeData[cleanRoute];
+    }
+
+    function getExecutiveEntry(id, name) {
+        const cleanId = id.trim();
+        if (!executiveData[cleanId]) {
+            executiveData[cleanId] = createCashSheetEntry(cleanId, name, "");
+        }
+        return executiveData[cleanId];
+    }
+
+    function populateMissingRoute(r) {
+        const cleanRoute = r.trim();
+        if (cleanRoute) {
+            getRouteEntry(cleanRoute);
+        }
+    }
+
+    if (!selectedRoute || selectedRoute.trim() === "" || selectedRoute === "All") {
+        const routesToPopulate = Array.isArray(availableRoutes) && availableRoutes.length > 0
+            ? availableRoutes
+            : Object.keys(executiveNames);
+        for (const route of routesToPopulate) {
+            populateMissingRoute(route);
+        }
+    } else {
+        populateMissingRoute(selectedRoute);
+    }
+
+    // Pre-populate missing executives
+    if (!selectedSalesExecutiveId || selectedSalesExecutiveId.trim() === "" || selectedSalesExecutiveId === "All") {
+        for (const doc of executivesSnapshot.docs) {
+            const data = doc.data();
+            const name = data.STAFF_NAME ? data.STAFF_NAME.toString().trim() : "";
+            const sid = data.STAFF_ID ? data.STAFF_ID.toString().trim() : "";
+            if (sid) {
+                getExecutiveEntry(sid, name);
+            }
+        }
+    } else {
+        let foundName = "";
+        for (const doc of executivesSnapshot.docs) {
+            const data = doc.data();
+            const sid = data.STAFF_ID ? data.STAFF_ID.toString().trim() : "";
+            if (sid === selectedSalesExecutiveId) {
+                foundName = data.STAFF_NAME ? data.STAFF_NAME.toString().trim() : "";
+                break;
+            }
+        }
+        getExecutiveEntry(selectedSalesExecutiveId, foundName || "Selected Executive");
+    }
+
+
+    function updateEntryData(entry, field, value) {
+        entry[field] = toDouble(entry[field]) + value;
+    }
+
+    // Process Lost Agreements
+    for (const doc of lostDocs) {
+        const data = doc.data();
+        const route = (data.ROUTE_NUMBER ?? "").toString().trim();
+
+        const originalId = (data.ADDED_BY_ID ?? "Unknown").toString();
+        const originalName = (data.ADDED_BY_NAME ?? "Unknown").toString();
+
+        const execId = executiveIds[route] ?? "";
+        const execName = executiveNames[route] ?? "";
+
+        let sid = execId !== "" ? execId : originalId;
+        let sname = execName !== "" ? execName : originalName;
+
+        if (selectedSalesExecutiveId && selectedSalesExecutiveId !== "All") {
+            if (originalId === selectedSalesExecutiveId) {
+                sid = originalId;
+                sname = originalName;
+            }
+        }
+
+        if (selectedSalesExecutiveId && selectedSalesExecutiveId !== "All" && sid !== selectedSalesExecutiveId) {
+            continue;
+        }
+
+        const amount = toDouble(data.TOTAL_PRICE ?? 0);
+
+        const designation = (data.ADDED_BY_DESIGNATION ?? "").toString().trim().toUpperCase();
+        let isExec = (designation === "SALES EXECUTIVE");
+        if (!designation) {
+            isExec = Object.values(executiveIds).includes(sid);
+        }
+
+        if (isExec) {
+            const execEntry = getExecutiveEntry(sid, sname);
+            updateEntryData(execEntry, "LOSS_CHARGE", amount);
+        } else {
+            const routeEntry = getRouteEntry(route);
+            updateEntryData(routeEntry, "LOSS_CHARGE", amount);
+        }
+    }
+
+    function processBillDataCashSheet(entry, billData) {
+        const paymentList = billData.PAYMENT_TYPE ?? [];
+        const billTaxCategory = (billData.TAX_CATEGORY ?? "EXCLUDING").toString();
+        const couponDetailsList = billData.COUPON_DETAILS ?? [];
+
+        const isCash = paymentList.some(p => p.toString().toUpperCase() === "CASH");
+        const isCredit = paymentList.some(p => p.toString().toUpperCase() === "CREDIT");
+        const isCard = paymentList.some(p => p.toString().toUpperCase() === "CARD");
+
+        const filled = toDouble(billData.FILLED_FIVE_GALLON_BOTTLE ?? 0);
+        let couponCount = 0.0;
+        if (Array.isArray(couponDetailsList)) {
+            for (const item of couponDetailsList) {
+                if (item && typeof item === "object") {
+                    couponCount += toDouble(item.redeemed_count ?? 0);
+                }
+            }
+        }
+        const foc = toDouble(billData.FOC_BOTTLES ?? 0);
+        const mfoc = toDouble(billData.M_FOC_BOTTLES ?? 0);
+
+        const netFilled = filled - couponCount;
+
+        if (isCash) {
+            updateEntryData(entry, "CASH_SALE_QTY", netFilled);
+        }
+        if (isCard) {
+            updateEntryData(entry, "CARD_SALE_QTY", netFilled);
+        }
+        if (isCredit) {
+            updateEntryData(entry, "CR_SALE_QTY", netFilled);
+        }
+
+        updateEntryData(entry, "FREE", foc);
+        updateEntryData(entry, "M_FOC", mfoc);
+        updateEntryData(entry, "COUPON_LEAF", couponCount);
+
+        const vat = toDouble(billData.VAT_AMOUNT_TOTAL ?? 0);
+        updateEntryData(entry, "VAT_COLLECTED", vat);
+
+        if (isCash) {
+            updateEntryData(entry, "TOTAL_CASH", toDouble(billData.CASH ?? 0));
+            let cash5g = 0.0;
+            const customerPrice = toDouble(billData.CUSTOMER_PRICE ?? 0);
+            if (billTaxCategory === "INCLUDING") {
+                cash5g = (netFilled * customerPrice) / 1.05;
+            } else {
+                cash5g = netFilled * customerPrice;
+            }
+            updateEntryData(entry, "TOTAL_5GLN_CASH", cash5g);
+        }
+
+        if (isCard) {
+            updateEntryData(entry, "CARD_SALES", netFilled);
+        }
+
+        if (billData.PRODUCTS && typeof billData.PRODUCTS === "object") {
+            for (const key of Object.keys(billData.PRODUCTS)) {
+                const product = billData.PRODUCTS[key];
+                if (product && typeof product === "object") {
+                    const name = (product.NAME ?? "").toString().toUpperCase();
+                    const vatAmount = toDouble(product.PRODUCT_VAT_AMOUNT_TOTAL ?? 0);
+                    const category = (product.CATEGORY ?? "").toString().toUpperCase();
+
+                    if (name.includes("MANUAL PUMP")) {
+                        updateEntryData(entry, "PUMP_AMNT", vatAmount);
+                    } else if (name.includes("HOT & COOL DISPENSER")) {
+                        updateEntryData(entry, "COOLER_SALE", vatAmount);
+                    } else if (name.includes("MINI WATER DISPENSER")) {
+                        updateEntryData(entry, "DISPENSER_AMNT", vatAmount);
+                    } else if (name.includes("COUPON BOOK")) {
+                        updateEntryData(entry, "COUPON_BOOK_SALE", vatAmount);
+                    } else if (category.includes("PET BOTTLE") || category.includes("TISSUE")) {
+                        updateEntryData(entry, "PET_TISSUE_AMNT", vatAmount);
+                    }
+                }
+            }
+        }
+
+        if (billData.COUPON_DATA && typeof billData.COUPON_DATA === "object") {
+            for (const key of Object.keys(billData.COUPON_DATA)) {
+                const value = billData.COUPON_DATA[key];
+                if (value && typeof value === "object") {
+                    const price = toDouble(value.PRICE ?? 0);
+                    const qty = toDouble(value.QUANTITY ?? 0);
+                    updateEntryData(entry, "COUPON_BOOK_SALE", price * qty);
+                }
+            }
+        }
+
+        if (billData.FIVE_GALLON_BOTTLE && typeof billData.FIVE_GALLON_BOTTLE === "object") {
+            const agreementType = (billData.AGREEMENT_TYPE ?? "").toString();
+            if (agreementType === "NEW" || agreementType === "EXTRA") {
+                const depQty = toDouble(billData.FIVE_GALLON_BOTTLE.DEPOSIT ?? 0);
+                const depPrice = toDouble(billData.FIVE_GALLON_BOTTLE.DEPOSIT_PRICE ?? 0);
+                updateEntryData(entry, "BOTTLE_DEPOSIT", depQty * depPrice);
+            }
+        }
+    }
+
+    // Process Bills
+    for (const doc of billsDocs) {
+        const data = doc.data();
+        const route = (data.ROUTE_NUMBER ?? "").toString().trim();
+
+        const originalId = (data.ADDED_BY_ID ?? "Unknown").toString();
+        const originalName = (data.ADDED_BY_NAME ?? data.STAFF_NAME ?? "Unknown").toString();
+
+        const execId = executiveIds[route] ?? "";
+        const execName = executiveNames[route] ?? "";
+
+        let sid = execId !== "" ? execId : originalId;
+        let sname = execName !== "" ? execName : originalName;
+
+        if (selectedSalesExecutiveId && selectedSalesExecutiveId !== "All") {
+            if (originalId === selectedSalesExecutiveId) {
+                sid = originalId;
+                sname = originalName;
+            }
+        }
+
+        console.log(`DEBUG Cash Sheet Bill: sroute = ${route}, execId = ${execId}, originalId = ${originalId}, sid = ${sid}, selectedSalesExecutiveId = ${selectedSalesExecutiveId}`);
+
+        if (selectedSalesExecutiveId && selectedSalesExecutiveId !== "All" && sid !== selectedSalesExecutiveId) {
+            console.log(`DEBUG Cash Sheet Bill skipped: sroute = ${route}`);
+            continue;
+        }
+
+        const designation = (data.ADDED_BY_DESIGNATION ?? "").toString().trim().toUpperCase();
+        let isExec = (designation === "SALES EXECUTIVE");
+        if (!designation) {
+            isExec = Object.values(executiveIds).includes(sid);
+        }
+
+        if (isExec) {
+            const execEntry = getExecutiveEntry(sid, sname);
+            processBillDataCashSheet(execEntry, data);
+        } else {
+            const routeEntry = getRouteEntry(route);
+            processBillDataCashSheet(routeEntry, data);
+        }
+    }
+
+    function finalizeEntry(entry) {
+        entry.TOTAL_BOTTLE = 
+            toDouble(entry.CASH_SALE_QTY) +
+            toDouble(entry.CARD_SALE_QTY) +
+            toDouble(entry.CR_SALE_QTY) +
+            toDouble(entry.FREE) +
+            toDouble(entry.M_FOC) +
+            toDouble(entry.COUPON_FOC) +
+            toDouble(entry.COUPON_LEAF);
+        
+        entry.TOTAL_CASH_NO_VAT = toDouble(entry.TOTAL_CASH) - toDouble(entry.VAT_COLLECTED);
+        entry.LIQUID_CASH = toDouble(entry.TOTAL_CASH);
+    }
+
+    const finalRows = [];
+    const colTotals = {
+        CASH_SALE_QTY: 0.0,
+        CARD_SALE_QTY: 0.0,
+        CR_SALE_QTY: 0.0,
+        FREE: 0.0,
+        M_FOC: 0.0,
+        COUPON_FOC: 0.0,
+        COUPON_LEAF: 0.0,
+        TOTAL_BOTTLE: 0.0,
+        TOTAL_5GLN_CASH: 0.0,
+        BOTTLE_DEPOSIT: 0.0,
+        LOSS_CHARGE: 0.0,
+        COOLER_SALE: 0.0,
+        PUMP_AMNT: 0.0,
+        DISPENSER_AMNT: 0.0,
+        COUPON_BOOK_SALE: 0.0,
+        PET_TISSUE_AMNT: 0.0,
+        TOTAL_CASH_NO_VAT: 0.0,
+        VAT_COLLECTED: 0.0,
+        CARD_SALES: 0.0,
+        TOTAL_CASH: 0.0,
+        ROUND_OFF: 0.0,
+        EXCESS_SHORT: 0.0,
+        LIQUID_CASH: 0.0,
+    };
+
+    for (const entry of Object.values(routeData)) {
+        finalizeEntry(entry);
+        finalRows.push(entry);
+    }
+
+    // Sort route rows by route number
+    finalRows.sort((a, b) => {
+        const routeA = (a.route ?? "").toString();
+        const routeB = (b.route ?? "").toString();
+        return routeA.localeCompare(routeB, undefined, { numeric: true, sensitivity: "base" });
+    });
+
+    // Reassign serial numbers (sl) and calculate route totals
+    for (let i = 0; i < finalRows.length; i++) {
+        finalRows[i].sl = i + 1;
+        for (const key of Object.keys(colTotals)) {
+            colTotals[key] += toDouble(finalRows[i][key]);
+        }
+    }
+
+    const finalExecutiveRows = [];
+    const execTotals = {
+        CASH_SALE_QTY: 0.0,
+        CARD_SALE_QTY: 0.0,
+        CR_SALE_QTY: 0.0,
+        FREE: 0.0,
+        M_FOC: 0.0,
+        COUPON_FOC: 0.0,
+        COUPON_LEAF: 0.0,
+        TOTAL_BOTTLE: 0.0,
+        TOTAL_5GLN_CASH: 0.0,
+        BOTTLE_DEPOSIT: 0.0,
+        LOSS_CHARGE: 0.0,
+        COOLER_SALE: 0.0,
+        PUMP_AMNT: 0.0,
+        DISPENSER_AMNT: 0.0,
+        COUPON_BOOK_SALE: 0.0,
+        PET_TISSUE_AMNT: 0.0,
+        TOTAL_CASH_NO_VAT: 0.0,
+        VAT_COLLECTED: 0.0,
+        CARD_SALES: 0.0,
+        TOTAL_CASH: 0.0,
+        ROUND_OFF: 0.0,
+        EXCESS_SHORT: 0.0,
+        LIQUID_CASH: 0.0,
+    };
+
+    for (const entry of Object.values(executiveData)) {
+        finalizeEntry(entry);
+        finalExecutiveRows.push(entry);
+    }
+
+    // Sort executive rows by name
+    finalExecutiveRows.sort((a, b) => {
+        const nameA = (a.name ?? "").toString();
+        const nameB = (b.name ?? "").toString();
+        return nameA.localeCompare(nameB);
+    });
+
+    // Reassign serial numbers (sl) and calculate executive totals
+    for (let i = 0; i < finalExecutiveRows.length; i++) {
+        finalExecutiveRows[i].sl = i + 1;
+        for (const key of Object.keys(execTotals)) {
+            execTotals[key] += toDouble(finalExecutiveRows[i][key]);
+        }
+    }
+
+    return {
+        dateText,
+        dataRows: finalRows,
+        executiveRows: finalExecutiveRows,
+        columnTotals: colTotals,
+        executiveTotals: execTotals,
+    };
+}
+
+module.exports = fetchRegionSalesCashSheetSummaryData;
