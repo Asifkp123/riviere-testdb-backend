@@ -1,24 +1,16 @@
 const express = require('express');
-const algoliasearch = require('algoliasearch');
+const admin = require('firebase-admin');
 const ExcelJS = require('exceljs');
 
 const router = express.Router();
 
-// ---------------- ALGOLIA CLIENT ----------------
-const client = algoliasearch(
-  process.env.ALGOLIA_APP_ID,
-  process.env.ALGOLIA_API_KEY
-);
+// ---------------- FIREBASE ADMIN ----------------
+// Assumes admin.initializeApp() already called in your main server file.
+const db = admin.firestore();
+const COLLECTION_NAME = 'CUSTOMER_CARE_LOGS';
 
-// Index name confirmed from searchShiftedCustomer(): 'shifted customer report search'
-const index = client.initIndex('shifted customer report search');
-
-// ---------------- BUILD ALGOLIA FILTER STRING ----------------
-// Direct 1:1 port of the filter-building logic inside searchShiftedCustomer()
-// (Dart). Preserves its exact behavior, including the fact that
-// SHIFTED_REGION is checked against the placeholder "Region" (not "Shifted
-// Region") — that's what the source does, not a typo introduced here.
-function buildFilters(params) {
+// ---------------- BUILD FIRESTORE QUERY (EQUIVALENT OF buildFilters) ----------------
+function buildFirestoreQuery(params) {
   const {
     callType,
     regionQuery,
@@ -32,72 +24,76 @@ function buildFilters(params) {
     toDate,
   } = params;
 
-  // Dart uses `callType!` (non-null assertion) — the caller always passes
-  // 'SHIFT_LOCATION'. Default preserved here so a missing callType doesn't
-  // silently produce an unfiltered CALL_TYPE clause.
   const resolvedCallType = callType || 'SHIFT_LOCATION';
 
-  const filterableFields = {
-    CALL_TYPE: resolvedCallType,
-    CALLED_STATUS: 'Completed',
-    REGION: (regionQuery && regionQuery !== 'Region') ? regionQuery : null,
-    SHIFTED_REGION: (shiftedRegionQuery && shiftedRegionQuery !== 'Region') ? shiftedRegionQuery : null,
-    CUSTOMER_CATEGORY: (customerTypeQuery && customerTypeQuery !== 'Customer Type') ? customerTypeQuery : null,
-    ROUTE: (routeNumber && String(routeNumber).trim() && routeNumber !== 'Route') ? routeNumber : null,
-    SHIFTED_ROUTE: (shiftedRouteNumber && String(shiftedRouteNumber).trim() && shiftedRouteNumber !== 'Route') ? shiftedRouteNumber : null,
-    ADDED_ADMIN_TYPE: (!staffType || staffType === 'Staff Type' || !String(staffType).trim()) ? null : staffType,
-    CUSTOMER_NAME: (customerNameQuery && String(customerNameQuery).trim() && customerNameQuery !== 'Customer Name') ? customerNameQuery : null,
-  };
+  let ref = db.collection(COLLECTION_NAME);
 
-  const filtersList = [];
+  // Fixed filters (always applied)
+  ref = ref.where('CALL_TYPE', '==', resolvedCallType);
+  ref = ref.where('CALLED_STATUS', '==', 'Completed');
 
-  Object.entries(filterableFields).forEach(([key, value]) => {
-    if (value !== null && String(value).trim() !== '') {
-      filtersList.push(`${key}:"${value}"`);
-    }
-  });
-
-  // ---- Date filter (CREATED_AT) ----
-  if (fromDate && toDate) {
-    const from = new Date(fromDate).getTime();
-    const to = new Date(toDate).getTime();
-    filtersList.push(`CREATED_AT >= ${from} AND CREATED_AT <= ${to}`);
+  if (regionQuery && regionQuery !== 'Region') {
+    ref = ref.where('REGION', '==', regionQuery);
+  }
+  // NOTE: preserved from original Dart/Algolia logic — SHIFTED_REGION is
+  // checked against the placeholder "Region" (not "Shifted Region").
+  if (shiftedRegionQuery && shiftedRegionQuery !== 'Region') {
+    ref = ref.where('SHIFTED_REGION', '==', shiftedRegionQuery);
+  }
+  if (customerTypeQuery && customerTypeQuery !== 'Customer Type') {
+    ref = ref.where('CUSTOMER_CATEGORY', '==', customerTypeQuery);
+  }
+  if (routeNumber && String(routeNumber).trim() && routeNumber !== 'Route') {
+    ref = ref.where('ROUTE', '==', routeNumber);
+  }
+  if (shiftedRouteNumber && String(shiftedRouteNumber).trim() && shiftedRouteNumber !== 'Route') {
+    ref = ref.where('SHIFTED_ROUTE', '==', shiftedRouteNumber);
+  }
+  if (staffType && staffType !== 'Staff Type' && String(staffType).trim()) {
+    // ADDED_ADMIN_TYPE is an array field (e.g. ["Salesman","Sales Executive","Driver"])
+    // confirmed against real CUSTOMER_CARE_LOGS documents — needs array-contains, not '=='
+    ref = ref.where('ADDED_ADMIN_TYPE', 'array-contains', staffType);
+  }
+  if (customerNameQuery && String(customerNameQuery).trim() && customerNameQuery !== 'Customer Name') {
+    ref = ref.where('CUSTOMER_NAME', '==', customerNameQuery);
   }
 
-  // Dart joins filtersList even when empty, producing '' rather than
-  // undefined/null. Preserved here for parity, though in practice CALL_TYPE
-  // and CALLED_STATUS are always present so filtersList is never actually empty.
-  return filtersList.join(' AND ');
+  // CREATED_AT is stored as a Firestore Timestamp — must compare against a
+  // Timestamp, not a raw millis number, or the query silently returns 0 rows.
+  if (fromDate && toDate) {
+    const fromTimestamp = admin.firestore.Timestamp.fromDate(new Date(fromDate));
+    const toTimestamp = admin.firestore.Timestamp.fromDate(new Date(toDate));
+    ref = ref.where('CREATED_AT', '>=', fromTimestamp).where('CREATED_AT', '<=', toTimestamp);
+  }
+
+  return ref;
 }
 
-// ---------------- FETCH ALL ROWS (NO MANUAL PAGE LOOP) ----------------
-// Replaces getAllFilteredShiftedCustomers()'s `do { ... page++ } while
-// (page < totalPages)` loop entirely — browseObjects streams every matching
-// record internally in one call.
+// ---------------- FETCH ALL ROWS (SINGLE FIRESTORE GET, NO LOOP) ----------------
 async function fetchAllShiftedCustomersForExcel(params) {
-  const filters = buildFilters(params);
   const queryText = (params.queryText || '').trim();
 
-  // Matches Dart: if filters is empty AND there's no queryText, skip the
-  // Algolia request entirely.
-  if (!filters && !queryText) {
-    console.log('[shifted-customer-report] No filters and no queryText — skipping Algolia request.');
-    return [];
-  }
+  const query = buildFirestoreQuery(params);
+  const snapshot = await query.get();
 
-  console.log('[shifted-customer-report] queryText:', JSON.stringify(queryText));
-  console.log('[shifted-customer-report] filters:', filters);
+  console.log('[shifted-customer-report] docs fetched:', snapshot.size);
 
-  const hits = [];
-  await index.browseObjects({
-    query: queryText,
-    filters: filters || undefined,
-    batch: (batchHits) => {
-      hits.push(...batchHits);
-    },
+  let hits = [];
+  snapshot.forEach((doc) => {
+    hits.push({ objectID: doc.id, ...doc.data() });
   });
 
-  console.log('[shifted-customer-report] total hits fetched:', hits.length);
+  // Firestore has no native full-text search like Algolia's `query` param.
+  // Basic client-side substring match on customer name as a stand-in.
+  if (queryText) {
+    const q = queryText.toLowerCase();
+    hits = hits.filter((hit) => {
+      const name = pickStr(hit, ['customerName', 'CUSTOMER_NAME']).toLowerCase();
+      return name.includes(q);
+    });
+  }
+
+  console.log('[shifted-customer-report] total hits after text filter:', hits.length);
 
   return hits;
 }
@@ -132,7 +128,7 @@ function getExcelColumnName(index) {
 // ---------------- DATE FORMAT HELPERS ----------------
 function fmt(dateLike) {
   if (!dateLike) return '';
-  const d = new Date(dateLike);
+  const d = dateLike?.toDate ? dateLike.toDate() : new Date(dateLike);
   if (Number.isNaN(d.getTime())) return '';
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
@@ -141,9 +137,10 @@ function fmt(dateLike) {
 }
 
 // Mirrors Dart's DateFormat('dd/MM/yyyy hh:mm a') — 12-hour clock with AM/PM.
+// Handles Firestore Timestamp objects (via .toDate()) as well as plain dates/strings.
 function fmtDateTime(dateLike) {
   if (!dateLike) return '';
-  const d = new Date(dateLike);
+  const d = dateLike?.toDate ? dateLike.toDate() : new Date(dateLike);
   if (Number.isNaN(d.getTime())) return '';
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
@@ -194,17 +191,15 @@ router.get('/shifted-customer-report/excel-direct', async (req, res) => {
       'Shifted Room Number',
     ];
 
-    const lastColumn = getExcelColumnName(headers.length);
-
-    // ---- Title (row 1, matches Dart's columnIndex 1 / B1) ----
+    // ---- Title (B1) ----
     sheet.getCell('B1').value = 'Shifted Customer Report';
     sheet.getCell('B1').font = { bold: true, size: 14 };
 
-    // ---- Date range (row 2, B2) ----
+    // ---- Date range (B2) ----
     sheet.getCell('B2').value = `Date Range: ${dateRange}`;
     sheet.getCell('B2').font = { bold: true };
 
-    // ---- Header row (row 4, matches Dart's rowIndex 3 zero-based) ----
+    // ---- Header row (row 4) ----
     const headerRow = sheet.getRow(4);
     headers.forEach((h, i) => {
       const cell = headerRow.getCell(i + 1);
@@ -216,37 +211,37 @@ router.get('/shifted-customer-report/excel-direct', async (req, res) => {
 
     // ---- Data rows ----
     const rows = excelDataList.map((c, idx) => {
-      const dateTimeRaw = pick(c, ['dateTime', 'DATE_TIME', 'CREATED_AT', 'createdAt']);
+      const dateTimeRaw = pick(c, ['CREATED_AT', 'dateTime', 'DATE_TIME', 'createdAt']);
 
       return [
         String(idx + 1),
-        pickStr(c, ['region', 'REGION']),
-        pickStr(c, ['route', 'ROUTE']),
+        pickStr(c, ['REGION', 'region']),
+        pickStr(c, ['ROUTE', 'route']),
         fmtDateTime(dateTimeRaw),
-        pickStr(c, ['staff', 'STAFF', 'ADDED_ADMIN_TYPE', 'staffType']),
-        pickStr(c, ['salesExecutive', 'ADDED_BY_NAME', 'salesexecutive']),
-        pickStr(c, ['customerType', 'CUSTOMER_CATEGORY']),
-        pickStr(c, ['customerName', 'CUSTOMER_NAME']),
-        pickStr(c, ['customerId', 'CUSTOMER_ID', 'objectID']),
-        pickStr(c, ['phoneNumber', 'CUSTOMER_PHONE']),
-        pickStr(c, ['serviceDay', 'DELIVERY_DAY']),
-        pickStr(c, ['dsrBottles', 'DSR_BOTTLES']),
-        pickStr(c, ['buildingName', 'BUILDING_NAME']),
-        pickStr(c, ['floor', 'FLOOR']),
-        pickStr(c, ['roomNumber', 'ROOM_NUMBER']),
-        pickStr(c, ['shiftedRegion', 'SHIFTED_REGION']),
-        pickStr(c, ['shiftedRoute', 'SHIFTED_ROUTE']),
-        pickStr(c, ['shiftedAddress', 'SHIFTING_LOCATION']),
-        pickStr(c, ['shiftedBuildingName', 'SHIFTED_BUILDING_NAME']),
-        pickStr(c, ['shiftedBuildingNumber', 'SHIFTED_BUILDING_NUMBER']),
-        pickStr(c, ['shiftedFloor', 'SHIFTED_FLOOR']),
-        pickStr(c, ['shiftedRoomNumber', 'SHIFTED_ROOM_NUMBER']),
+        pickStr(c, ['ADDED_ADMIN_TYPE', 'staff', 'STAFF', 'staffType']),
+        pickStr(c, ['ADDED_BY_NAME', 'salesExecutive', 'salesexecutive']),
+        pickStr(c, ['CUSTOMER_CATEGORY', 'customerType']),
+        pickStr(c, ['CUSTOMER_NAME', 'customerName']),
+        pickStr(c, ['CUSTOMER_ID', 'customerId', 'objectID']),
+        pickStr(c, ['CUSTOMER_PHONE', 'phoneNumber']),
+        pickStr(c, ['DELIVERY_DAY', 'serviceDay']),
+        pickStr(c, ['DSR_BOTTLES', 'dsrBottles']),
+        pickStr(c, ['BUILDING_NAME', 'buildingName']),
+        pickStr(c, ['FLOOR', 'floor']),
+        pickStr(c, ['ROOM_NUMBER', 'roomNumber']),
+        pickStr(c, ['SHIFTED_REGION', 'shiftedRegion']),
+        pickStr(c, ['SHIFTED_ROUTE', 'shiftedRoute']),
+        pickStr(c, ['SHIFTING_LOCATION', 'shiftedAddress']),
+        pickStr(c, ['SHIFTED_BUILDING_NAME', 'shiftedBuildingName']),
+        pickStr(c, ['SHIFTED_BUILDING_NUMBER', 'shiftedBuildingNumber']),
+        pickStr(c, ['SHIFTED_FLOOR', 'shiftedFloor']),
+        pickStr(c, ['SHIFTED_ROOM_NUMBER', 'shiftedRoomNumber']),
       ];
     });
 
     sheet.addRows(rows, 'i');
 
-    // ---- Force all data rows (row 5 onward) to a white background ----
+    // ---- Force all data rows to white background ----
     const dataStartRow = 5;
     const dataEndRow = dataStartRow + rows.length - 1;
     for (let r = dataStartRow; r <= dataEndRow; r++) {

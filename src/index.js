@@ -47,6 +47,7 @@ const fetchCouponReportsByRouteCashier = require("./cashier_region_sale_report/f
 const fetchCouponBookSalesForCashier = require("./cashier_region_sale_report/fetchCouponBookSalesForCashier");
 const fetchDepositReturnsCashier = require("./cashier_region_sale_report/fetchDepositReturnsCashier");
 const fetchCustomersCreditDashForCashier = require("./cashier_region_sale_report/fetchCustomersCreditDashForCashier");
+const lostAdjustmentReportExcel = require("./lost-adjustment-report-excel");
 const app = express();
 app.use(compression({
   level: 6,
@@ -122,6 +123,7 @@ app.use("/api/coupon-customers/report", couponCustomerReportExcel);
 app.use("/api/coupon-redemptions/report", couponRedemptionReportExcel);
 app.use("/api/coupon-issues/report", couponIssueReportExcel);
 app.use("/api/dsr-clearance/report", dsrClearanceExcel);
+app.use("/api/lost-adjustment/report", lostAdjustmentReportExcel);
 const PORT = process.env.PORT || 8080;
 
 app.listen(PORT, "0.0.0.0", () => {

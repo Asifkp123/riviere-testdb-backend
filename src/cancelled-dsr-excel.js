@@ -1,116 +1,17 @@
 const express = require('express');
-const algoliasearch = require('algoliasearch');
 const ExcelJS = require('exceljs');
 const admin = require('firebase-admin'); // assumes already initialized elsewhere
 
 const router = express.Router();
 
-// ---------------- ALGOLIA CLIENT ----------------
-const client = algoliasearch(
-  process.env.ALGOLIA_APP_ID,
-  process.env.ALGOLIA_API_KEY
-);
-const index = client.initIndex('cancel dsr');
-
 const db = admin.firestore();
-
-// ---------------- BUILD ALGOLIA FILTER STRING ----------------
-// Direct port of the filter-building logic inside searchCancelledDsr().
-function buildFilters(params) {
-  const {
-    regionQuery,
-    routeQuery,
-    customerTypeQuery,
-    serviceDayQuery,
-    fromDate,
-    toDate,
-    staff,
-    staffType,
-  } = params;
-
-  const filterableFields = {
-    REGION: regionQuery && regionQuery !== 'Region' ? regionQuery : null,
-    ROUTE:
-      routeQuery && routeQuery.trim() !== '' && routeQuery !== 'Route'
-        ? routeQuery
-        : null,
-    CUSTOMER_CATEGORY:
-      customerTypeQuery && customerTypeQuery !== 'Customer Type'
-        ? customerTypeQuery
-        : null,
-    SERVICE_DAY:
-      serviceDayQuery && serviceDayQuery !== 'Service Day'
-        ? serviceDayQuery
-        : null,
-  };
-
-  const filtersList = [];
-  Object.entries(filterableFields).forEach(([key, value]) => {
-    if (value != null && String(value).trim() !== '') {
-      filtersList.push(`${key}:"${value}"`);
-    }
-  });
-
-  if (fromDate && toDate) {
-    const from = new Date(fromDate);
-    const to = new Date(toDate);
-    filtersList.push(
-      `CANCELLED_DATE >= ${from.getTime()} AND CANCELLED_DATE <= ${to.getTime()}`
-    );
-  }
-
-  if (
-    staffType &&
-    staffType.trim() !== '' &&
-    staffType !== 'Staff Type' &&
-    staffType !== 'All'
-  ) {
-    filtersList.push(`CANCELLED_STAFF_TYPE:"${staffType}"`);
-  }
-
-  if (staff && staff.trim() !== '' && staff !== 'Select Staff') {
-    filtersList.push(`CANCELLED_STAFF:"${staff}"`);
-  }
-
-  return filtersList.length ? filtersList.join(' AND ') : undefined;
-}
+const COLLECTION_NAME = 'CANCELLED_DSR';
 
 // ---------------- FETCH ALL ROWS (NO MANUAL PAGE LOOP) ----------------
-// Replaces the Dart `while (hasMore) { ... page++ }` loop entirely.
-// Tries Algolia browseObjects (streams every matching record internally);
-// falls back to a full Firestore scan + in-memory filtering if Algolia
-// errors or returns zero hits, same as the original Dart logic.
+// Direct Firestore scan + in-memory filtering, sorting. Algolia removed
+// entirely — this is the same logic that was previously only the fallback
+// path, now used as the sole data source.
 async function fetchAllCancelledDsrForExcel(params) {
-  const { queryText } = params;
-
-  // ---- Try Algolia first ----
-  try {
-    const filters = buildFilters(params);
-    const hits = [];
-
-    await index.browseObjects({
-      query: (queryText || '').trim(),
-      filters,
-      batch: (batchHits) => {
-        hits.push(...batchHits);
-      },
-    });
-
-    if (hits.length > 0) {
-      console.log(`Algolia hits fetched: ${hits.length}`);
-      return hits.map(mapHitToCancelledDsrReportModel);
-    }
-
-    console.log('Algolia returned 0 hits — falling back to Firestore.');
-  } catch (err) {
-    console.error('Algolia CancelledDsr search error:', err);
-  }
-
-  // ---- Fallback: Firestore direct query with in-memory filtering & sorting ----
-  return fetchAllCancelledDsrFromFirestore(params);
-}
-
-async function fetchAllCancelledDsrFromFirestore(params) {
   const {
     queryText,
     regionQuery,
@@ -124,8 +25,8 @@ async function fetchAllCancelledDsrFromFirestore(params) {
   } = params;
 
   try {
-    console.log('Querying Firestore CANCELLED_DSR directly...');
-    const snapshot = await db.collection('CANCELLED_DSR').get();
+    console.log(`Querying Firestore ${COLLECTION_NAME} directly...`);
+    const snapshot = await db.collection(COLLECTION_NAME).get();
     const list = [];
 
     const fromD = fromDate ? new Date(fromDate) : null;
@@ -160,7 +61,7 @@ async function fetchAllCancelledDsrFromFirestore(params) {
         }
       }
 
-      // 4. Date filter
+      // 4. Date filter — handles Firestore Timestamp, millis number, or string
       const rawDate = data.CANCELLED_DATE;
       let cancelledDate = null;
       if (rawDate && typeof rawDate.toDate === 'function') {
@@ -186,8 +87,10 @@ async function fetchAllCancelledDsrFromFirestore(params) {
       const model = mapDocToCancelledDsrReportModel(data, cancelledDate);
 
       // 5. Query text search (name, code/id, phone no)
-      if (queryText && queryText !== '') {
-        const q = queryText.toLowerCase();
+      // NOTE: no Algolia — this is a plain in-memory substring match,
+      // same as the original Firestore fallback used.
+      if (queryText && queryText.trim() !== '') {
+        const q = queryText.trim().toLowerCase();
         const nameMatch = model.customerName.toLowerCase().includes(q);
         const codeMatch = model.customerCode.toLowerCase().includes(q);
         const idMatch = model.customerId.toLowerCase().includes(q);
@@ -195,7 +98,7 @@ async function fetchAllCancelledDsrFromFirestore(params) {
         if (!nameMatch && !codeMatch && !idMatch && !phoneMatch) return;
       }
 
-      // 6. Customer type (classification)
+      // 6. Customer type (classification), with CUSTOMER_TYPE fallback
       if (
         customerTypeQuery &&
         customerTypeQuery !== 'Customer Type' &&
@@ -213,7 +116,7 @@ async function fetchAllCancelledDsrFromFirestore(params) {
         staffType !== 'Staff Type' &&
         staffType !== 'All'
       ) {
-        const role = data.CANCELLED_STAFF_ROLE ?? '';
+        const role = data.CANCELLED_STAFF_TYPE ?? '';
         if (String(role).toLowerCase() !== staffType.toLowerCase()) return;
       }
 
@@ -231,38 +134,12 @@ async function fetchAllCancelledDsrFromFirestore(params) {
       (a, b) => (b.cancelledDate?.getTime() ?? 0) - (a.cancelledDate?.getTime() ?? 0)
     );
 
-    console.log(`Firestore fallback hits: ${list.length}`);
+    console.log(`Firestore hits: ${list.length}`);
     return list;
   } catch (err) {
-    console.error('Firestore fallback search error:', err);
+    console.error('Firestore CANCELLED_DSR search error:', err);
     return [];
   }
-}
-
-function mapHitToCancelledDsrReportModel(hit) {
-  return {
-    region: hit.REGION ?? '',
-    route: hit.ROUTE ?? '',
-    customerCode: hit.CUSTOMER_CODE ?? '',
-    customerId: hit.CUSTOMER_ID ?? hit.objectID ?? '',
-    customerName: hit.CUSTOMER_NAME ?? '',
-    customerPhone: hit.CUSTOMER_PHONE ?? '',
-    location: hit.LOCATION ?? '',
-    buildingName: hit.BUILDING_NAME ?? '',
-    buildingNumber: hit.BUILDING_NUMBER ?? '',
-    room: hit.ROOM ?? hit.ROOM_NUMBER ?? '',
-    serviceDay: Array.isArray(hit.SERVICE_DAY)
-      ? hit.SERVICE_DAY
-      : hit.SERVICE_DAY
-      ? [hit.SERVICE_DAY]
-      : [],
-    cancelledReason: hit.CANCELLED_REASON ?? '',
-    cancelledStaff: hit.CANCELLED_STAFF ?? '',
-    followUpStaff: hit.FOLLOW_UP_STAFF ?? '',
-    followUpRemark: hit.FOLLOW_UP_REMARK ?? '',
-    cancelledDate: hit.CANCELLED_DATE ? new Date(hit.CANCELLED_DATE) : null,
-    serialNo: null,
-  };
 }
 
 function mapDocToCancelledDsrReportModel(data, cancelledDate) {
