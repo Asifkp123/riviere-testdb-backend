@@ -12,11 +12,7 @@ const updateFiveGallonStockTest = require("./updateFivegallonStockTest");
 const customerRoutes = require("./customer-excel-downloade/customerRoutes");
 const agreementRoutes = require("./customer-excel-downloade/agreementRoutes");
 const customerReportRouter = require("./customer-report-downloade");
-const customerAgreementNewExcel = require("./service-agreement-new-report-excel");
-const customerAgreementExtraExcel = require("./service-agreement-extra-report-excel");
-const customerAgreementReturnExcel = require("./service-agreement-return-report-excel");
-const customerAgreementLostExcel = require("./service-agreement-lost-report-excel");
-const customerAgreementCancelExcel = require("./service-agreement-cancel-report-excel");
+const serviceAgreementExcel = require("./service-agreement-report-excel");
 const existingCustomerExcel = require("./existing-customer-report-excel");
 const customerCunsumptionExcel = require("./customer-consumption-report-excel");
 const cancelledDsrExcel = require("./cancelled-dsr-excel");
@@ -45,6 +41,9 @@ const fetchCouponBookSalesForCashier = require("./cashier_region_sale_report/fet
 const fetchDepositReturnsCashier = require("./cashier_region_sale_report/fetchDepositReturnsCashier");
 const fetchCustomersCreditDashForCashier = require("./cashier_region_sale_report/fetchCustomersCreditDashForCashier");
 const lostAdjustmentReportExcel = require("./lost-adjustment-report-excel");
+const couponRedemptionReportExcel = require("./customer-redemption-report-excel");
+const couponIssueReportExcel = require("./coupon-issue-report-excel");
+const dsrClearanceExcel = require("./dsr-clearance-excel-report");
 const app = express();
 app.use(compression({
   level: 6,
@@ -105,11 +104,7 @@ app.use("/api/customers", customerRoutes);   // GET /api/customers/report
 // GET /api/customers/report/excel
 app.use("/api/agreements", agreementRoutes);  // GET /api/agreements/report
 app.use("/api/customers/report", customerReportRouter);
-app.use("/api/service-agreements/report/new", customerAgreementNewExcel);
-app.use("/api/service-agreements/report/extra", customerAgreementExtraExcel);
-app.use("/api/service-agreements/report/return", customerAgreementReturnExcel);
-app.use("/api/service-agreements/report/lost", customerAgreementLostExcel);
-app.use("/api/service-agreements/report/cancel", customerAgreementCancelExcel);
+app.use("/api/service-agreements/report", serviceAgreementExcel);
 app.use("/api/existing-customers/report", existingCustomerExcel);
 app.use("/api/consumption-report", customerCunsumptionExcel);
 app.use("/api/cancelled-dsr-report", cancelledDsrExcel);
