@@ -49,6 +49,20 @@ const fetchRegionSalesReportData = require("./cashier_region_report_excel_pdf/do
 const fetchAllSalesCountAndAmounts = require("./finance_manager/fetchAllSalesCountAndAmounts");
 const fetchAllSalesCountAndAmountsRegionWise = require("./finance_manager/fetchAllSalesCountAndAmountsRegionWise");
 const fetchGlobalTotalProductsFromTotalSalesForHC = require("./finance_manager/fetchTotalProductsFromTotalSalesForHC");
+const fetchRegionTotalProductsFromTotalSalesForBM = require("./finance_manager/fetchTotalProductsFromTotalSalesForBM");
+const fetchGlobalCustomersByCashReceivedForHC = require("./finance_manager/fetchCustomersByCashReceivedForHC");
+const fetchRegionCustomersByCashReceivedForBM = require("./finance_manager/fetchCustomersByCashReceivedForBM");
+const fetchGlobalCustomersByPaymentType = require("./finance_manager/fetchCustomersByPaymentType");
+const fetchRegionCustomersByPaymentTypeForBM = require("./finance_manager/fetchCustomersByPaymentTypeForBM");
+const fetchGlobalShortageOrExcess = require("./finance_manager/fetchShortageOrExcess");
+const fetchRegionShortageOrExcessForBM = require("./finance_manager/fetchShortageOrExcessForBM");
+const fetchCouponReportsFM = require("./finance_manager/fetchCouponReportsFM");
+const fetchCustomersCredit = require("./finance_manager/fetchCustomersCredit");
+const fetchCustomersCreditForBM = require("./finance_manager/fetchCustomersCreditForBM");
+const fetchDepositReturns = require("./finance_manager/fetchDepositReturns");
+const fetchDepositReturnsForBM = require("./finance_manager/fetchDepositReturnsForBM");
+const fetchCouponBookSalesForFinAll = require("./finance_manager/fetchCouponBookSalesForFinAll");
+const fetchCouponBookSalesForCash = require("./finance_manager/fetchCouponBookSalesForCash");
 const app = express();
 app.use(compression({
   level: 6,
@@ -993,6 +1007,413 @@ app.get("/api/finance-manager/total-products-sales-history", async (req, res) =>
   }
 });
 
+app.get("/api/finance-manager/region-wise-total-products-sales-history", async (req, res) => {
+  try {
+    const { startDate, endDate, regionId } = req.query;
+
+    if (!startDate || !endDate || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchRegionTotalProductsFromTotalSalesForBM({
+      startDate,
+      endDate,
+      regionId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-total-products-sales-history:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/customers-by-cash-received", async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate and endDate are required query parameters",
+      });
+    }
+
+    const data = await fetchGlobalCustomersByCashReceivedForHC({
+      startDate,
+      endDate,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/customers-by-cash-received:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/region-wise-customers-by-cash-received", async (req, res) => {
+  try {
+    const { startDate, endDate, regionId } = req.query;
+
+    if (!startDate || !endDate || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchRegionCustomersByCashReceivedForBM({
+      startDate,
+      endDate,
+      regionId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-customers-by-cash-received:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/customers-by-payment-type", async (req, res) => {
+  try {
+    const { startDate, endDate, fromWhere } = req.query;
+
+    if (!startDate || !endDate || !fromWhere) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and fromWhere are required query parameters",
+      });
+    }
+
+    const data = await fetchGlobalCustomersByPaymentType({
+      startDate,
+      endDate,
+      fromWhere,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/customers-by-payment-type:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/region-wise-customers-by-payment-type", async (req, res) => {
+  try {
+    const { startDate, endDate, fromWhere, regionId } = req.query;
+
+    if (!startDate || !endDate || !fromWhere || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate, fromWhere and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchRegionCustomersByPaymentTypeForBM({
+      startDate,
+      endDate,
+      fromWhere,
+      regionId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-customers-by-payment-type:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/shortage-or-excess", async (req, res) => {
+  try {
+    const { startDate, endDate, type } = req.query;
+
+    if (!type) {
+      return res.status(400).json({
+        success: false,
+        message: "type is a required query parameter",
+      });
+    }
+
+    const data = await fetchGlobalShortageOrExcess({
+      startDate,
+      endDate,
+      type,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/shortage-or-excess:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/region-wise-shortage-or-excess", async (req, res) => {
+  try {
+    const { startDate, endDate, type, regionId } = req.query;
+
+    if (!type || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "type and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchRegionShortageOrExcessForBM({
+      startDate,
+      endDate,
+      type,
+      regionId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-shortage-or-excess:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/coupon-reports", async (req, res) => {
+  try {
+    const { startDate, endDate, regionID, from, staffId } = req.query;
+
+    if (!startDate || !endDate || !from) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and from are required query parameters",
+      });
+    }
+
+    const data = await fetchCouponReportsFM({
+      startDate,
+      endDate,
+      regionID: regionID || "",
+      from,
+      staffId: staffId || "",
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/coupon-reports:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/customers-credit", async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate and endDate are required query parameters",
+      });
+    }
+
+    const data = await fetchCustomersCredit({ startDate, endDate });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/customers-credit:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/region-wise-customers-credit", async (req, res) => {
+  try {
+    const { startDate, endDate, regionId } = req.query;
+
+    if (!startDate || !endDate || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchCustomersCreditForBM({ startDate, endDate, regionId });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-customers-credit:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/deposit-returns", async (req, res) => {
+  try {
+    const { startDate, endDate, fromWhere } = req.query;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate and endDate are required query parameters",
+      });
+    }
+
+    const data = await fetchDepositReturns({
+      fromWhere: fromWhere || "",
+      startDate,
+      endDate,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/deposit-returns:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/region-wise-deposit-returns", async (req, res) => {
+  try {
+    const { startDate, endDate, regionId } = req.query;
+
+    if (!startDate || !endDate || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchDepositReturnsForBM({ startDate, endDate, regionId });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-deposit-returns:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/coupon-book-sales", async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate and endDate are required query parameters",
+      });
+    }
+
+    const data = await fetchCouponBookSalesForFinAll({ startDate, endDate });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/coupon-book-sales:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/region-wise-coupon-book-sales", async (req, res) => {
+  try {
+    const { startDate, endDate, regionId, routeNumber } = req.query;
+
+    if (!startDate || !endDate || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchCouponBookSalesForCash({
+      regionId,
+      routeNumber: routeNumber || "",
+      startDate,
+      endDate,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-coupon-book-sales:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
 
 const PORT = process.env.PORT || 8080;
 
