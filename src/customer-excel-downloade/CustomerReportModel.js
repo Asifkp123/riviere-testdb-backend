@@ -27,7 +27,7 @@ class CustomerReportModel {
     this.addedByName      = map['ADDED_BY_NAME']     ?? '';
     this.deliveryDay      = map['DELIVERY_DAY']      ?? '';
     this.location         = map['LOCATION']          ?? '';
-    this.inHandProducts   = map['IN_HAND_PRODUCTS']  ?? null; // map or null
+    this.inHandProducts   = map['PRODUCTS']  ?? null; // map or null
     this.productNames     = map['PRODUCT_NAMES']     ?? [];
   }
 

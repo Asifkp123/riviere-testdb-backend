@@ -1,112 +1,13 @@
 const express = require('express');
-const algoliasearch = require('algoliasearch');
+const admin = require('firebase-admin');
 const ExcelJS = require('exceljs');
 
 const router = express.Router();
 
-// ---------------- ALGOLIA CLIENT ----------------
-const client = algoliasearch(
-  process.env.ALGOLIA_APP_ID,
-  process.env.ALGOLIA_API_KEY
-);
-
-// Index name confirmed from searchAllDepositReport(): 'bills filter'
-const index = client.initIndex('bills filter');
-
-// ---------------- BUILD ALGOLIA FILTER STRING ----------------
-// Direct 1:1 port of the filter-building logic inside
-// searchAllDepositReport() (Dart). Preserves its exact behavior, including
-// the fact that BUILDING_NAME only checks for emptiness (not a placeholder
-// string like "Building Name"), unlike the other filterable fields — this
-// matches the source as given, not a guess.
-async function buildFilters(params) {
-  const {
-    regionQuery,
-    routeQuery,
-    customerTypeQuery,
-    serviceDay,
-    buildingNameQuery,
-    buildingNumberQuery,
-    staffType,
-    staffName,
-    fromDate,
-    toDate,
-    queryText,
-  } = params;
-
-  const filterableFields = {
-    ROUTE_NUMBER: (!routeQuery || routeQuery === 'Route') ? null : routeQuery,
-    REGION: (!regionQuery || regionQuery === 'Region') ? null : regionQuery,
-    CUSTOMER_CATEGORY: (!customerTypeQuery || customerTypeQuery === 'Customer Type') ? null : customerTypeQuery,
-    DELIVERY_DAY: (!serviceDay || serviceDay === 'Service Day') ? null : serviceDay,
-    BUILDING_NAME: (!buildingNameQuery || !String(buildingNameQuery).trim()) ? null : buildingNameQuery,
-    CUSTOMER_NAME: (!staffName || !String(staffName).trim()) ? null : staffName,
-    BUILDING_NUMBER: (!buildingNumberQuery || !String(buildingNumberQuery).trim()) ? null : buildingNumberQuery,
-    ADDED_ADMIN_TYPE: (!staffType || staffType === 'Staff Type' || !String(staffType).trim()) ? null : staffType,
-  };
-
-  const filtersList = [];
-
-  Object.entries(filterableFields).forEach(([key, value]) => {
-    if (value !== null && String(value).trim() !== '') {
-      filtersList.push(`${key}:"${value}"`);
-    }
-  });
-
-  // ---- Date filter (ADDED_BY_DATE_MILLIS) ----
-  if (fromDate && toDate) {
-    const from = new Date(fromDate);
-    const to = new Date(toDate);
-    filtersList.push(
-      `ADDED_BY_DATE_MILLIS >= ${from.getTime()} AND ADDED_BY_DATE_MILLIS <= ${to.getTime()}`
-    );
-  }
-
-  // ---- Mandatory base filter, only applied when other filters/query exist ----
-  // Matches the Dart source exactly: if there's nothing to filter or search
-  // on, skip adding the base filter (and the caller returns [] below without
-  // ever hitting Algolia).
-  if (filtersList.length > 0 || (queryText && queryText.trim() !== '')) {
-    const baseFilter =
-      'STATUS:"COMPLETED" AND (AGREEMENT_TYPE:"NEW" OR AGREEMENT_TYPE:"EXTRA") AND FIVE_GALLON_BOTTLE.DEPOSIT > 0';
-    filtersList.unshift(baseFilter);
-  }
-
-  return filtersList.length ? filtersList.join(' AND ') : undefined;
-}
-
-// ---------------- FETCH ALL ROWS (NO MANUAL PAGE LOOP) ----------------
-// Replaces the Dart SearchForHits + page/hitsPerPage pagination entirely —
-// browseObjects streams every matching record internally, so there's no
-// need for depositReportTotalPages / depositReportCurrentPageIndex here.
-async function fetchAllDepositReportForExcel(params) {
-  const filters = await buildFilters(params);
-  const queryText = (params.queryText || '').trim();
-
-  // Matches Dart: if filters is null/undefined AND there's no queryText,
-  // skip the Algolia request entirely rather than sending an unfiltered
-  // browse over the whole index.
-  if (!filters && !queryText) {
-    console.log('[deposit-report] No filters and no queryText — skipping Algolia request.');
-    return [];
-  }
-
-  console.log('[deposit-report] queryText:', JSON.stringify(queryText));
-  console.log('[deposit-report] filters:', filters);
-
-  const hits = [];
-  await index.browseObjects({
-    query: queryText,
-    filters,
-    batch: (batchHits) => {
-      hits.push(...batchHits);
-    },
-  });
-
-  console.log('[deposit-report] total hits fetched:', hits.length);
-
-  return hits;
-}
+// ---------------- FIREBASE ADMIN ----------------
+// Assumes admin.initializeApp() already called in your main server file.
+const db = admin.firestore();
+const COLLECTION_NAME = 'BILLS';
 
 // ---------------- DEFENSIVE FIELD PICKER ----------------
 function pick(obj, keys) {
@@ -123,8 +24,7 @@ function pickStr(obj, keys) {
   return v === undefined ? '' : String(v);
 }
 
-// Mirrors the Dart `safeInt` helper exactly — handles int, double, numeric
-// string, or null/garbage input.
+// Mirrors the Dart `safeInt` helper exactly.
 function safeInt(value) {
   if (value === null || value === undefined) return 0;
   if (typeof value === 'number') return Math.trunc(value);
@@ -133,6 +33,114 @@ function safeInt(value) {
     return Number.isFinite(n) ? n : 0;
   }
   return 0;
+}
+
+// ---------------- BUILD FIRESTORE QUERY ----------------
+// NOTE: Firestore allows range/inequality filters (>, >=, <, <=) on only ONE
+// field per query. The original filter used TWO ranges at once
+// (FIVE_GALLON_BOTTLE.DEPOSIT > 0 AND a date range) — that combination is
+// not possible in a single Firestore query. Fix: use the date range as the
+// Firestore-side range filter, and apply "DEPOSIT > 0" as a client-side
+// filter after fetching (see fetchAllDepositReportForExcel below).
+function buildFirestoreQuery(params) {
+  const {
+    regionQuery,
+    routeQuery,
+    customerTypeQuery,
+    serviceDay,
+    buildingNameQuery,
+    buildingNumberQuery,
+    staffType,
+    staffName,
+    fromDate,
+    toDate,
+  } = params;
+
+  let ref = db.collection(COLLECTION_NAME);
+
+  // Fixed base filters
+  ref = ref.where('STATUS', '==', 'COMPLETED');
+  ref = ref.where('AGREEMENT_TYPE', 'in', ['NEW', 'EXTRA']);
+
+  if (routeQuery && routeQuery !== 'Route') {
+    ref = ref.where('ROUTE_NUMBER', '==', routeQuery);
+  }
+  if (regionQuery && regionQuery !== 'Region') {
+    ref = ref.where('REGION', '==', regionQuery);
+  }
+  if (customerTypeQuery && customerTypeQuery !== 'Customer Type') {
+    ref = ref.where('CUSTOMER_CATEGORY', '==', customerTypeQuery);
+  }
+  if (serviceDay && serviceDay !== 'Service Day') {
+    ref = ref.where('DELIVERY_DAY', '==', serviceDay);
+  }
+  if (buildingNameQuery && String(buildingNameQuery).trim()) {
+    ref = ref.where('BUILDING_NAME', '==', buildingNameQuery);
+  }
+  if (staffName && String(staffName).trim()) {
+    ref = ref.where('CUSTOMER_NAME', '==', staffName);
+  }
+  if (buildingNumberQuery && String(buildingNumberQuery).trim()) {
+    ref = ref.where('BUILDING_NUMBER', '==', buildingNumberQuery);
+  }
+  if (staffType && staffType !== 'Staff Type' && String(staffType).trim()) {
+    // ⚠️ UNCONFIRMED for BILLS: assumed array field like CUSTOMER_CARE_LOGS's
+    // ADDED_ADMIN_TYPE. If BILLS stores this as a plain string instead,
+    // change 'array-contains' back to '=='.
+    ref = ref.where('ADDED_ADMIN_TYPE', 'array-contains', staffType);
+  }
+
+  // Date range — the one field allowed to use range comparisons here.
+  // ⚠️ UNCONFIRMED for BILLS: assumed to be a Firestore Timestamp, matching
+  // what we found for CREATED_AT on CUSTOMER_CARE_LOGS. If ADDED_BY_DATE_MILLIS
+  // is actually stored as a plain number, swap Timestamp.fromDate(...) for
+  // .getTime() instead.
+  if (fromDate && toDate) {
+    const fromTimestamp = admin.firestore.Timestamp.fromDate(new Date(fromDate));
+    const toTimestamp = admin.firestore.Timestamp.fromDate(new Date(toDate));
+    ref = ref
+      .where('ADDED_BY_DATE_MILLIS', '>=', fromTimestamp)
+      .where('ADDED_BY_DATE_MILLIS', '<=', toTimestamp);
+  }
+
+  return ref;
+}
+
+// ---------------- FETCH ALL ROWS (SINGLE FIRESTORE GET, NO LOOP) ----------------
+async function fetchAllDepositReportForExcel(params) {
+  const queryText = (params.queryText || '').trim();
+
+  const query = buildFirestoreQuery(params);
+  const snapshot = await query.get();
+
+  console.log('[deposit-report] docs fetched (pre deposit/text filter):', snapshot.size);
+
+  let hits = [];
+  snapshot.forEach((doc) => {
+    hits.push({ objectID: doc.id, ...doc.data() });
+  });
+
+  // ---- Apply FIVE_GALLON_BOTTLE.DEPOSIT > 0 client-side ----
+  // (This was the second range condition Firestore can't combine with the
+  // date range in a single query — see note above.)
+  hits = hits.filter((hit) => {
+    const fiveGallonBottle = pick(hit, ['FIVE_GALLON_BOTTLE', 'fiveGallonBottle']) || {};
+    const depositQty = safeInt(pick(fiveGallonBottle, ['DEPOSIT', 'deposit']));
+    return depositQty > 0;
+  });
+
+  // ---- Optional client-side text search (no native full-text in Firestore) ----
+  if (queryText) {
+    const q = queryText.toLowerCase();
+    hits = hits.filter((hit) => {
+      const name = pickStr(hit, ['CUSTOMER_NAME', 'customerName']).toLowerCase();
+      return name.includes(q);
+    });
+  }
+
+  console.log('[deposit-report] total hits after filters:', hits.length);
+
+  return hits;
 }
 
 // ---------------- EXCEL COLUMN NAME HELPER ----------------
@@ -148,9 +156,10 @@ function getExcelColumnName(index) {
 }
 
 // ---------------- DATE FORMAT HELPER ----------------
+// Handles Firestore Timestamp objects (via .toDate()) as well as plain dates/strings.
 function fmt(dateLike) {
   if (!dateLike) return '';
-  const d = new Date(dateLike);
+  const d = dateLike?.toDate ? dateLike.toDate() : new Date(dateLike);
   if (Number.isNaN(d.getTime())) return '';
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
@@ -204,34 +213,30 @@ router.get('/deposit-report/excel-direct', async (req, res) => {
 
     // ---- Data rows ----
     const rows = excelDataList.map((c, idx) => {
-      // Field name confirmed via the Dart filter syntax
-      // "FIVE_GALLON_BOTTLE.DEPOSIT > 0" — the record field is FIVE_GALLON_BOTTLE
-      // (an object with DEPOSIT / DEPOSIT_PRICE keys), matching
-      // settlement.fiveGallonBottle?["DEPOSIT"] / ["DEPOSIT_PRICE"] in the model.
       const fiveGallonBottle = pick(c, ['FIVE_GALLON_BOTTLE', 'fiveGallonBottle']) || {};
 
       const depositQty = safeInt(pick(fiveGallonBottle, ['DEPOSIT', 'deposit']));
       const depositPrice = safeInt(pick(fiveGallonBottle, ['DEPOSIT_PRICE', 'depositPrice']));
       const totalDepositAmount = depositQty * depositPrice;
 
-      const activeDateRaw = pick(c, ['activeDate', 'ADDED_BY_DATE']);
+      const activeDateRaw = pick(c, ['ADDED_BY_DATE', 'activeDate']);
 
       return [
         String(idx + 1),
-        pickStr(c, ['region', 'REGION']),
-        pickStr(c, ['route', 'ROUTE', 'ROUTE_NUMBER', 'routeNumber']),
+        pickStr(c, ['REGION', 'region']),
+        pickStr(c, ['ROUTE_NUMBER', 'ROUTE', 'route', 'routeNumber']),
         `${totalDepositAmount} AED`,
         String(depositQty),
-        pickStr(c, ['customerType', 'CUSTOMER_CATEGORY', 'customerCategory']),
-        pickStr(c, ['customerName', 'CUSTOMER_NAME']),
-        pickStr(c, ['customerID', 'customerId', 'CUSTOMER_ID', 'objectID']),
-        pickStr(c, ['customerPhone', 'CUSTOMER_PHONE', 'mobileNumber']),
-        pickStr(c, ['serviceDay', 'DELIVERY_DAY']),
-        pickStr(c, ['dsrBottles', 'DSR_BOTTLES']),
-        pickStr(c, ['buildingName', 'BUILDING_NAME']),
-        pickStr(c, ['buildingNumber', 'BUILDING_NUMBER']),
-        pickStr(c, ['floor', 'FLOOR']),
-        pickStr(c, ['roomNumber', 'ROOM_NUMBER']),
+        pickStr(c, ['CUSTOMER_CATEGORY', 'customerType', 'customerCategory']),
+        pickStr(c, ['CUSTOMER_NAME', 'customerName']),
+        pickStr(c, ['CUSTOMER_ID', 'customerID', 'customerId', 'objectID']),
+        pickStr(c, ['CUSTOMER_PHONE', 'customerPhone', 'mobileNumber']),
+        pickStr(c, ['DELIVERY_DAY', 'serviceDay']),
+        pickStr(c, ['DSR_BOTTLES', 'dsrBottles']),
+        pickStr(c, ['BUILDING_NAME', 'buildingName']),
+        pickStr(c, ['BUILDING_NUMBER', 'buildingNumber']),
+        pickStr(c, ['FLOOR', 'floor']),
+        pickStr(c, ['ROOM_NUMBER', 'roomNumber']),
         fmt(activeDateRaw),
       ];
     });
