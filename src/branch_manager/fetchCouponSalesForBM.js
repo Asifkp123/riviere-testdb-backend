@@ -1,4 +1,5 @@
 const { db } = require("../firebase");
+const admin = require("firebase-admin");
 
 function toDouble(v) {
     const n = Number(v);
@@ -23,6 +24,7 @@ function toDateObj(input) {
  * @param {string|Date} params.endDate
  * @param {string} params.regionId
  */
+
 async function fetchCouponSalesForBM({ startDate, endDate, regionId }) {
     console.log("========== fetchCouponSalesForBM (Region-Wise) ==========");
     console.log({ startDate, endDate, regionId });
@@ -36,16 +38,20 @@ async function fetchCouponSalesForBM({ startDate, endDate, regionId }) {
         throw new Error("Invalid startDate or endDate");
     }
 
-    const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())} 00:00:00`;
-    const endOfDay   = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())} 23:59:59`;
+    const startTimestamp = admin.firestore.Timestamp.fromDate(
+        new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0)
+    );
+    const endTimestamp = admin.firestore.Timestamp.fromDate(
+        new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999)
+    );
 
     const listSnapshot = await db
         .collection("BILLS")
         .where("REGION_ID", "==", regionId)
         .where("STATUS", "==", "COMPLETED")
         .where("COUPON_AMOUNT", ">", 0)
-        .where("ADDED_BY_DATE", ">=", startOfDay)
-        .where("ADDED_BY_DATE", "<=", endOfDay)
+        .where("ADDED_BY_DATE", ">=", startTimestamp)
+        .where("ADDED_BY_DATE", "<=", endTimestamp)
         .get();
 
     console.log(`Total docs fetched: ${listSnapshot.docs.length}`);
@@ -98,7 +104,7 @@ async function fetchCouponSalesForBM({ startDate, endDate, regionId }) {
         const dateB = b.ADDED_BY_DATE ? new Date(b.ADDED_BY_DATE) : new Date(0);
         return dateB - dateA;
     });
-
+    
     const totalCouponBookSaleCount  = listSnapshot.docs.length;
     const totalCouponBookSaleAmount = (couponBookSaleReportList.length > 0 && totalAmountWithVat > 0)
         ? totalAmountWithVat
