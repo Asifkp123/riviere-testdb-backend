@@ -427,7 +427,7 @@ async function fetchAllSalesCountAndAmounts({ startDate, endDate }) {
 
             const taxCategory = (data.TAX_CATEGORY || 'INCLUDING').toString().trim().toUpperCase();
             const isExcluding = taxCategory === 'EXCLUDING';
-            const vatAmount = itemAmount * 0.05;
+            const vatAmount = toDouble(data.VAT_AMOUNT);
 
             if (isExcluding && itemAmount > 0 && vatAmount > 0) {
                 totalAmountWithVat += (itemAmount + vatAmount);

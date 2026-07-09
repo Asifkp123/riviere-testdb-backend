@@ -63,6 +63,8 @@ const fetchDepositReturns = require("./finance_manager/fetchDepositReturns");
 const fetchDepositReturnsForBM = require("./finance_manager/fetchDepositReturnsForBM");
 const fetchCouponBookSalesForFinAll = require("./finance_manager/fetchCouponBookSalesForFinAll");
 const fetchCouponBookSalesForCash = require("./finance_manager/fetchCouponBookSalesForCash");
+const fetchSalesCountAndAmountsByRegion = require("./branch_manager/fetchSalesCountAndAmountsByRegion");
+const fetchCouponSalesForBM = require("./branch_manager/fetchCouponSalesForBM");
 const app = express();
 app.use(compression({
   level: 6,
@@ -1408,6 +1410,62 @@ app.get("/api/finance-manager/region-wise-coupon-book-sales", async (req, res) =
     });
   } catch (error) {
     console.error("Error in /api/finance-manager/region-wise-coupon-book-sales:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/branch-manager/sales-count-and-amounts-by-region", async (req, res) => {
+  try {
+    const { startDate, endDate, regionId } = req.query;
+
+    if (!startDate || !endDate || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchSalesCountAndAmountsByRegion({
+      startDate,
+      endDate,
+      regionId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/branch-manager/sales-count-and-amounts-by-region:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/branch-manager/coupon-sales", async (req, res) => {
+  try {
+    const { startDate, endDate, regionId } = req.query;
+
+    if (!startDate || !endDate || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchCouponSalesForBM({ startDate, endDate, regionId });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/branch-manager/coupon-sales:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
