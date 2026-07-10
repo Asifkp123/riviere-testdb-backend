@@ -66,6 +66,7 @@ const fetchCouponBookSalesForCash = require("./finance_manager/fetchCouponBookSa
 const fetchSalesCountAndAmountsByRegion = require("./branch_manager/fetchSalesCountAndAmountsByRegion");
 const fetchCouponSalesForBM = require("./branch_manager/fetchCouponSalesForBM");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
+const fetchCouponSales = require("./general_manager/fetchCouponSales");
 const app = express();
 app.use(compression({
   level: 6,
@@ -1470,6 +1471,32 @@ app.get("/api/branch-manager/coupon-sales", async (req, res) => {
     });
   } catch (error) {
     console.error("Error in /api/branch-manager/coupon-sales:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/general-manager/coupon-sales", async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate and endDate are required query parameters",
+      });
+    }
+
+    const data = await fetchCouponSales({ startDate, endDate });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/general-manager/coupon-sales:", error);
     return res.status(500).json({
       success: false,
       message: error.message,

@@ -1,4 +1,5 @@
 const { db } = require("../firebase");
+const admin = require("firebase-admin");
 
 function toDouble(v) {
     const n = Number(v);
@@ -43,9 +44,12 @@ async function fetchCouponReportsFM({ startDate, endDate, regionID, from, staffI
         };
     }
 
-    const pad = (n) => n.toString().padStart(2, "0");
-    const startOfDayStr = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())} 00:00:00`;
-    const endOfDayStr   = `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())} 23:59:59`;
+    const startTimestamp = admin.firestore.Timestamp.fromDate(
+        new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0)
+    );
+    const endTimestamp = admin.firestore.Timestamp.fromDate(
+        new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999)
+    );
 
     // Build query based on `from` mode
     let query;
@@ -53,20 +57,20 @@ async function fetchCouponReportsFM({ startDate, endDate, regionID, from, staffI
         query = db.collection("BILLS")
             .where("REGION_ID", "==", regionID)
             .where("COUPON_COUNT", ">", 0)
-            .where("ADDED_BY_DATE", ">=", startOfDayStr)
-            .where("ADDED_BY_DATE", "<", endOfDayStr);
+            .where("ADDED_BY_DATE", ">=", startTimestamp)
+            .where("ADDED_BY_DATE", "<=", endTimestamp);
     } else if (from === "bmcash") {
         query = db.collection("BILLS")
             .where("SETTLED_BY", "==", regionID)
             .where("COUPON_COUNT", ">", 0)
-            .where("ADDED_BY_DATE", ">=", startOfDayStr)
-            .where("ADDED_BY_DATE", "<", endOfDayStr);
+            .where("ADDED_BY_DATE", ">=", startTimestamp)
+            .where("ADDED_BY_DATE", "<=", endTimestamp);
     } else {
         // Global — no region filter
         query = db.collection("BILLS")
             .where("COUPON_COUNT", ">", 0)
-            .where("ADDED_BY_DATE", ">=", startOfDayStr)
-            .where("ADDED_BY_DATE", "<", endOfDayStr);
+            .where("ADDED_BY_DATE", ">=", startTimestamp)
+            .where("ADDED_BY_DATE", "<=", endTimestamp);
     }
 
     // Optional staff filter
