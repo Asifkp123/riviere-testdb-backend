@@ -1,21 +1,17 @@
 const express = require('express');
-const algoliasearch = require('algoliasearch');
+const admin = require('firebase-admin');
 const ExcelJS = require('exceljs');
 
 const router = express.Router();
 
-// ---------------- ALGOLIA CLIENT ----------------
-const client = algoliasearch(
-  process.env.ALGOLIA_APP_ID,
-  process.env.ALGOLIA_API_KEY
-);
-
-const index = client.initIndex('customer care advanced search');
+// ---------------- FIREBASE ADMIN INIT ----------------
+// Assumes firebase-admin is already initialized elsewhere in your app
+// (admin.initializeApp(...)). If this file is loaded before that happens,
+// move the initializeApp() call here instead.
+const db = admin.firestore();
+const CUSTOMERS_COLLECTION = 'CUSTOMERS';
 
 // ---------------- STAFF / PRODUCT NAME LOOKUPS ----------------
-// Mirrors staffNameForCustomerReportFilter / productNameForCustomerReportFilter
-// from the Dart code. Replace with real DB/lookup logic if these need to
-// resolve an ID to a display name rather than pass through as-is.
 async function staffNameForCustomerReportFilter(staffIdOrName) {
   // TODO: implement real lookup
   return staffIdOrName;
@@ -31,9 +27,52 @@ const customerStatusSearchMap = {
   // 'Some Category': ['keyword1', 'keyword2'],
 };
 
-// ---------------- BUILD ALGOLIA FILTER STRING ----------------
-// Direct port of the filter-building logic inside searchAllCustomers().
-async function buildFilters(params) {
+// ---------------- STAFF TYPE VALUE MAPPING ----------------
+// Ported from the Flutter app's _mapStaffTypeQueryToStoredValues so the
+// ADDED_ADMIN_TYPE filter matches on the same set of stored casings/labels.
+function mapStaffTypeQueryToStoredValues(staffTypeQuery) {
+  const trimmed = staffTypeQuery.trim();
+  const lower = trimmed.toLowerCase();
+
+  if (lower === 'sales man' || lower === 'salesman') {
+    return ['Salesman', 'Sales Man', 'salesman'];
+  }
+  if (lower === 'sales executive' || lower === 'salesexecutive') {
+    return ['salesexecutive', 'sales executive'];
+  }
+  if (lower === 'driver') {
+    return ['Driver', 'driver'];
+  }
+  if (lower === 'customercare' || lower === 'customer care') {
+    return ['Customer Care', 'customer care'];
+  }
+  return [trimmed];
+}
+
+// ---------------- BUILD FIRESTORE QUERY ----------------
+// Notes on why this differs from a literal Algolia->Firestore transliteration:
+//  - DELIVERY_DAY is a Firestore array field -> 'array-contains', not '=='.
+//  - ADDED_DATE is stored as a Firestore Timestamp -> compare against
+//    Timestamp.fromDate(...), not epoch millis numbers.
+//  - CUSTOMER_STATUS: the Algolia version could end up pushing two
+//    different values (customerStatus AND mapped statusQuery) into the
+//    same AND'd filter string, which matches nothing. Only one resolved
+//    status value is ever applied here.
+//  - customerCategory keyword list uses native Firestore 'in', same OR
+//    semantics as the old Algolia OR-block.
+//  - PET_BOTTLE_FOC_COUNT > 0 and the FOC/MFOC OR-combo are deliberately
+//    NOT added as Firestore where() range/inequality clauses. Firestore
+//    only allows range/inequality filters on one field per query unless you
+//    build a matching composite index, and ADDED_DATE already occupies that
+//    slot when a date range is used. These are applied in-memory instead so
+//    the query never needs an extra composite index for them.
+//  - PRODUCT_NAMES is also applied in-memory since it would need its own
+//    array-contains alongside DELIVERY_DAY's array-contains, and Firestore
+//    only allows one array-contains/array-contains-any per query.
+//
+// Returns { query, postFilters } where postFilters is a function you run
+// against each fetched doc's data to apply anything left over.
+async function buildFirestoreQuery(params) {
   const {
     fromWhere,
     fromPetBottle,
@@ -63,14 +102,7 @@ async function buildFilters(params) {
     toDate,
   } = params;
 
-  // ---- status mapping ----
-  // FIX: `customerStatus` and `statusQuery` were previously BOTH being pushed
-  // into the filter string as separate CUSTOMER_STATUS clauses. Since Algolia
-  // ANDs all filters together, having two different values for the same
-  // facet (e.g. CUSTOMER_STATUS:"Active" AND CUSTOMER_STATUS:"ACTIVE") makes
-  // it impossible for any record to match, silently returning zero hits.
-  // We now resolve a single status value, preferring `customerStatus` (the
-  // more specific/raw filter) and falling back to the mapped `statusQuery`.
+  // ---- status mapping (single resolved value, no duplicate clauses) ----
   let mappedStatusQuery = statusQuery;
   if (statusQuery) {
     const trimmed = statusQuery.trim().toLowerCase();
@@ -78,7 +110,6 @@ async function buildFilters(params) {
     else if (trimmed === 'inactive') mappedStatusQuery = 'INACTIVE';
     else if (trimmed === 'onvacation' || trimmed === 'vacation') mappedStatusQuery = 'VACATION';
   }
-
   const resolvedStatus =
     (customerStatus && customerStatus.trim())
       ? customerStatus.trim()
@@ -94,7 +125,21 @@ async function buildFilters(params) {
     else if (trimmed === 'watch man' || trimmed === 'watchman') mappedCustomerTypeQuery = 'Watchman';
   }
 
-  // ---- ADDED_BY_NAME resolution (staffId > salesExecutiveQuery > salesManQuery) ----
+  let query = db.collection(CUSTOMERS_COLLECTION);
+
+  if (fromWhere === 'Existing') {
+    query = query.where('CALL_TYPE', '==', 'EXISTING CUSTOMER');
+  }
+  if (fromPetBottle === 'Yes') {
+    query = query.where('PET_BOTTLE_CUSTOMER', '==', 'YES');
+  }
+  if (routeNumber && routeNumber !== 'Route' && routeNumber.trim()) {
+    query = query.where('ROUTE_NUMBER', '==', routeNumber);
+  }
+  if (regionQuery && regionQuery !== 'Region' && regionQuery.trim()) {
+    query = query.where('REGION', '==', regionQuery);
+  }
+
   const addedByName =
     (staffId && staffId.trim())
       ? await staffNameForCustomerReportFilter(staffId)
@@ -103,129 +148,194 @@ async function buildFilters(params) {
         : (salesManQuery && salesManQuery !== 'Sales Man' && salesManQuery.trim())
           ? await staffNameForCustomerReportFilter(salesManQuery)
           : null;
-
-  const filterableFields = {
-    ROUTE_NUMBER: (!routeNumber || routeNumber === 'Route' || !routeNumber.trim()) ? null : routeNumber,
-    REGION: (!regionQuery || regionQuery === 'Region' || !regionQuery.trim()) ? null : regionQuery,
-    ADDED_BY_NAME: addedByName,
-    CUSTOMER_CATEGORY: (!mappedCustomerTypeQuery || mappedCustomerTypeQuery === 'Customer Type' || !mappedCustomerTypeQuery.trim()) ? null : mappedCustomerTypeQuery,
-    DELIVERY_DAY: (!serviceDayQuery || serviceDayQuery === 'Service Day' || !serviceDayQuery.trim()) ? null : serviceDayQuery,
-    // NOTE: CUSTOMER_STATUS removed from here — handled once via `resolvedStatus` below.
-    DSR_BOTTLES: (!dsrBottlesQuery || !dsrBottlesQuery.trim()) ? null : dsrBottlesQuery,
-    ADDED_ADMIN_TYPE: (!staffTypeQuery || staffTypeQuery === 'Staff Type' || !staffTypeQuery.trim()) ? null : staffTypeQuery,
-  };
-
-  const filtersList = [];
-
-  if (fromWhere === 'Existing') filtersList.push('CALL_TYPE:"EXISTING CUSTOMER"');
-  if (fromPetBottle === 'Yes') filtersList.push('PET_BOTTLE_CUSTOMER:"YES"');
-  if (fromPetBottleFoc === 'All') filtersList.push('PET_BOTTLE_FOC_COUNT > 0');
-
-  // FIX: Algolia filter syntax only accepts double quotes for string values.
-  // Single quotes are not a valid string delimiter and can cause the filter
-  // to be rejected or silently mismatch. Changed to double quotes.
-  if (customerLocation && customerLocation !== 'All' &&
-    customerLocation !== 'Location' &&
-    customerLocation.trim()) {
-    filtersList.push(`LOCATION:"${customerLocation}"`);
+  if (addedByName) {
+    query = query.where('ADDED_BY_NAME', '==', addedByName);
   }
 
-  if (customerPrice) {
-    const price = parseFloat(customerPrice);
-    if (!Number.isNaN(price)) filtersList.push(`CUSTOMER_PRICE = ${price}`);
+  if (mappedCustomerTypeQuery && mappedCustomerTypeQuery !== 'Customer Type' && mappedCustomerTypeQuery.trim()) {
+    query = query.where('CUSTOMER_CATEGORY', '==', mappedCustomerTypeQuery);
   }
 
-  // FIX: single CUSTOMER_STATUS clause instead of two competing ones.
+  // DELIVERY_DAY is an array field in Firestore -> array-contains, not '=='.
+  if (serviceDayQuery && serviceDayQuery !== 'Service Day' && serviceDayQuery.trim()) {
+    query = query.where('DELIVERY_DAY', 'array-contains', serviceDayQuery);
+  }
+
   if (resolvedStatus) {
-    filtersList.push(`CUSTOMER_STATUS:"${resolvedStatus}"`);
+    query = query.where('CUSTOMER_STATUS', '==', resolvedStatus);
+  }
+
+  if (dsrBottlesQuery && dsrBottlesQuery.trim()) {
+    const n = Number(dsrBottlesQuery);
+    query = query.where('DSR_BOTTLES', '==', Number.isNaN(n) ? dsrBottlesQuery : n);
+  }
+
+  if (staffTypeQuery && staffTypeQuery !== 'Staff Type' && staffTypeQuery.trim()) {
+    const mappedValues = mapStaffTypeQueryToStoredValues(staffTypeQuery);
+    if (mappedValues && mappedValues.length) {
+      query = mappedValues.length === 1
+        ? query.where('ADDED_ADMIN_TYPE', '==', mappedValues[0])
+        : query.where('ADDED_ADMIN_TYPE', 'in', mappedValues.slice(0, 30));
+    }
+  }
+
+  if (customerLocation && customerLocation !== 'All' && customerLocation !== 'Location' && customerLocation.trim()) {
+    query = query.where('LOCATION', '==', customerLocation);
+  }
+
+  if (customerPrice && String(customerPrice).trim()) {
+    const price = parseFloat(customerPrice);
+    if (!Number.isNaN(price)) query = query.where('CUSTOMER_PRICE', '==', price);
   }
 
   if (building && building.trim() && building !== 'All' && building !== 'Building Name') {
-    filtersList.push(`BUILDING_NAME:"${building}"`);
+    query = query.where('BUILDING_NAME', '==', building);
   }
   if (buildingNumber && buildingNumber.trim() && buildingNumber !== 'All' && buildingNumber !== 'Building Number') {
-    filtersList.push(`BUILDING_NUMBER:"${buildingNumber}"`);
+    query = query.where('BUILDING_NUMBER', '==', buildingNumber);
   }
 
-  if (customerType === 'Pet Bottle Customer') filtersList.push('PET_BOTTLE_CUSTOMER:"YES"');
-  if (customerType === 'Credit Customer') filtersList.push('CREDIT_CUSTOMER:"YES"');
-  if (customerType === 'One Time Customer') filtersList.push('ONE_TIME_CUSTOMER:"YES"');
+  if (customerType === 'Pet Bottle Customer') {
+    query = query.where('PET_BOTTLE_CUSTOMER', '==', 'YES');
+  }
+  if (customerType === 'Credit Customer') {
+    query = query.where('CREDIT_CUSTOMER', '==', 'YES');
+  }
+  if (customerType === 'One Time Customer') {
+    query = query.where('ONE_TIME_CUSTOMER', '==', 'YES');
+  }
 
   if (customerCategory && customerCategory.trim()) {
     const keywords = customerStatusSearchMap[customerCategory] || [];
     if (keywords.length) {
-      const categoryFilter = keywords.map(k => `CUSTOMER_CATEGORY_LOWERCASE:"${k}"`).join(' OR ');
-      filtersList.push(`(${categoryFilter})`);
+      query = query.where('CUSTOMER_CATEGORY_LOWERCASE', 'in', keywords.slice(0, 30));
     }
   }
 
   if (customerVatCategory && customerVatCategory.trim()) {
-    filtersList.push(`CUSTOMER_TAX_CATEGORY:"${customerVatCategory}"`);
+    query = query.where('CUSTOMER_TAX_CATEGORY', '==', customerVatCategory);
   }
 
-const productName = await productNameForCustomerReportFilter(productQuery);
-if (productName && productName.trim() && productName.trim() !== 'Product') {
-  filtersList.push(`PRODUCT_NAMES:"${productName}"`);
-}
-
-  // numeric vs string filters
-  for (const [key, value] of Object.entries(filterableFields)) {
-    if (value !== null && String(value).trim() !== '') {
-      if (key === 'DSR_BOTTLES') filtersList.push(`${key} = ${value}`);
-      else filtersList.push(`${key}:"${value}"`);
-    }
-  }
-
-  // ---- combined FOC / MFOC OR filter ----
-  const subFilters = [];
-  if (foc && foc.trim()) {
-    if (foc === 'FOC') subFilters.push('EXTRA_APPROVED_FOC_COUNT > 0');
-    else if (foc !== 'All') subFilters.push(`EXTRA_APPROVED_FOC_COUNT:"${foc}"`);
-  }
-  if (mFoc && mFoc.trim()) {
-    if (mFoc === 'MFOC') subFilters.push('NUMBER_OF_MARKETING_FOC_BOTTLES > 0');
-    else if (mFoc !== 'All') subFilters.push(`NUMBER_OF_MARKETING_FOC_BOTTLES:"${mFoc}"`);
-  }
-  if (subFilters.length === 1) filtersList.push(subFilters[0]);
-  else if (subFilters.length > 1) filtersList.push(`(${subFilters.join(' OR ')})`);
-
-  // ---- date filter (ADDED_DATE) ----
+  // ADDED_DATE is a Firestore Timestamp field -> compare against
+  // Timestamp.fromDate(...), not raw millis numbers.
   if (fromDate && toDate) {
     const from = new Date(fromDate);
     const to = new Date(toDate);
-    const fromMillis = new Date(from.getFullYear(), from.getMonth(), from.getDate(), 0, 0, 0).getTime();
-    const toMillis = new Date(to.getFullYear(), to.getMonth(), to.getDate(), 23, 59, 59, 999).getTime();
-    filtersList.push(`ADDED_DATE >= ${fromMillis} AND ADDED_DATE <= ${toMillis}`);
+    const startOfDay = new Date(from.getFullYear(), from.getMonth(), from.getDate(), 0, 0, 0);
+    const endOfDay = new Date(to.getFullYear(), to.getMonth(), to.getDate(), 23, 59, 59, 999);
+    query = query
+      .where('ADDED_DATE', '>=', admin.firestore.Timestamp.fromDate(startOfDay))
+      .where('ADDED_DATE', '<=', admin.firestore.Timestamp.fromDate(endOfDay));
   }
 
-  return filtersList.length ? filtersList.join(' AND ') : undefined;
+  // Always order by ADDED_DATE so pagination cursors stay consistent
+  // regardless of which filters are active.
+  query = query.orderBy('ADDED_DATE', 'desc');
+
+  // ---- Left out of the Firestore query on purpose, applied in-memory
+  // below instead: PRODUCT_NAMES, FOC/MFOC OR-combo, PET_BOTTLE_FOC_COUNT>0,
+  // and free-text search. Keeping these out avoids Firestore's "one
+  // range/inequality field" and "one array-contains" restrictions from
+  // colliding with the ADDED_DATE range and DELIVERY_DAY array-contains
+  // filters above, which is exactly what was causing the
+  // failed-precondition / missing-index errors. ----
+  const productName = await productNameForCustomerReportFilter(productQuery);
+  const queryText = (params.queryText || '').trim().toLowerCase();
+
+  const postFilters = (docData) => {
+    if (productName && productName.trim() && productName.trim() !== 'Product') {
+      const names = docData.PRODUCT_NAMES;
+      const list = Array.isArray(names) ? names : (names ? [names] : []);
+      if (!list.includes(productName)) return false;
+    }
+
+    // fromPetBottleFoc: 'All' meant PET_BOTTLE_FOC_COUNT > 0 in Algolia
+    if (fromPetBottleFoc === 'All') {
+      const focCount = Number(docData.PET_BOTTLE_FOC_COUNT || 0);
+      if (!(focCount > 0)) return false;
+    }
+
+    // foc / mFoc OR-combo
+    const focPass = (() => {
+      if (!foc || !foc.trim()) return null;
+      if (foc === 'FOC') return Number(docData.EXTRA_APPROVED_FOC_COUNT || 0) > 0;
+      if (foc === 'All') return null;
+      return String(docData.EXTRA_APPROVED_FOC_COUNT) === String(foc);
+    })();
+    const mFocPass = (() => {
+      if (!mFoc || !mFoc.trim()) return null;
+      if (mFoc === 'MFOC') return Number(docData.NUMBER_OF_MARKETING_FOC_BOTTLES || 0) > 0;
+      if (mFoc === 'All') return null;
+      return String(docData.NUMBER_OF_MARKETING_FOC_BOTTLES) === String(mFoc);
+    })();
+    if (focPass !== null || mFocPass !== null) {
+      const results = [focPass, mFocPass].filter((v) => v !== null);
+      if (!results.some(Boolean)) return false;
+    }
+
+    // free-text search across a few common display fields, since Firestore
+    // has no built-in full-text search like Algolia's `query` param
+    if (queryText) {
+      const haystack = [
+        docData.CUSTOMER_NAME, docData.customerName,
+        docData.CUSTOMER_CODE, docData.customerCode,
+        docData.PHONE_NUMBER, docData.phone,
+        docData.LOCATION, docData.location,
+      ].filter(Boolean).join(' ').toLowerCase();
+      if (!haystack.includes(queryText)) return false;
+    }
+
+    return true;
+  };
+
+  return { query, postFilters };
 }
 
-// ---------------- FETCH ALL CUSTOMERS (NO MANUAL PAGE LOOP) ----------------
-// Replaces the Dart `do { ... currentPage++ } while (currentPage < totalPages)`
-// loop entirely. browseObjects streams every matching record internally.
+// ---------------- FETCH ALL CUSTOMERS ----------------
 async function fetchAllCustomersForExcel(params) {
-  const filters = await buildFilters(params);
-  const queryText = (params.queryText || '').trim();
+  console.log('[excel-direct] incoming params:', JSON.stringify(params, null, 2));
 
-  // DEBUG: log the resolved filter string and query text so mismatches
-  // (bad facet names, contradictory values, wrong quoting, etc.) are visible
-  // immediately in the server logs instead of showing up as a silent empty
-  // Excel file. Safe to remove once you've confirmed filters look right.
-  console.log('[excel-direct] queryText:', JSON.stringify(queryText));
-  console.log('[excel-direct] filters:', filters);
+  const { query, postFilters } = await buildFirestoreQuery(params);
 
   const hits = [];
+  const BATCH_SIZE = 500;
+  let lastDoc = null;
+  let totalFetchedBeforePostFilter = 0;
 
-  await index.browseObjects({
-    query: queryText,
-    filters,
-    batch: (batchHits) => {
-      hits.push(...batchHits);
-    },
-  });
+  for (;;) {
+    let batchQuery = query.limit(BATCH_SIZE);
+    if (lastDoc) batchQuery = batchQuery.startAfter(lastDoc);
 
-  console.log('[excel-direct] total hits fetched:', hits.length);
+    let snapshot;
+    try {
+      snapshot = await batchQuery.get();
+    } catch (queryErr) {
+      // A missing composite index is the #1 silent-empty-result cause for
+      // compound where()+orderBy() queries. Firestore throws here with a
+      // direct link to auto-create the index - surface it loudly.
+      console.error('[excel-direct] Firestore query.get() threw:', queryErr.message);
+      throw queryErr;
+    }
+
+    if (snapshot.empty) break;
+
+    totalFetchedBeforePostFilter += snapshot.docs.length;
+
+    snapshot.docs.forEach((doc) => {
+      const data = doc.data();
+      if (postFilters(data)) {
+        hits.push({ ...data, objectID: doc.id });
+      }
+    });
+
+    lastDoc = snapshot.docs[snapshot.docs.length - 1];
+    if (snapshot.docs.length < BATCH_SIZE) break;
+  }
+
+  console.log(
+    `[excel-direct] fetched ${totalFetchedBeforePostFilter} doc(s) from Firestore, ` +
+    `${hits.length} remained after in-memory postFilters.`
+  );
 
   return hits;
 }
@@ -260,7 +370,11 @@ function getExcelColumnName(index) {
 // ---------------- DATE FORMAT HELPER ----------------
 function fmt(dateLike) {
   if (!dateLike) return '';
-  const d = new Date(dateLike);
+  // Firestore Timestamp objects have a toDate() method; plain millis/strings
+  // also need to work here since some fields may be stored as numbers.
+  const d = dateLike && typeof dateLike.toDate === 'function'
+    ? dateLike.toDate()
+    : new Date(dateLike);
   if (Number.isNaN(d.getTime())) return '';
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
@@ -292,17 +406,14 @@ router.get('/existing-customers/excel-direct', async (req, res) => {
 
     const lastColumn = getExcelColumnName(headers.length);
 
-    // ---- Title ----
     sheet.mergeCells(`A1:${lastColumn}1`);
     sheet.getCell('A1').value = 'All Customers Report';
     sheet.getCell('A1').font = { bold: true, size: 14 };
 
-    // ---- Date range row ----
     sheet.mergeCells(`A2:${lastColumn}2`);
     sheet.getCell('A2').value = `Date Range: ${dateRange}`;
     sheet.getCell('A2').font = { bold: true };
 
-    // ---- Header row (row 4) ----
     const headerRow = sheet.getRow(4);
     headers.forEach((h, i) => {
       const cell = headerRow.getCell(i + 1);
@@ -315,7 +426,6 @@ router.get('/existing-customers/excel-direct', async (req, res) => {
       };
     });
 
-    // ---- Data rows ----
     const rows = excelDataList.map((c, idx) => {
       const serviceDayRaw = pick(c, ['serviceDay', 'DELIVERY_DAY', 'service_day', 'deliveryDay']);
       const serviceDayText = Array.isArray(serviceDayRaw)
@@ -341,8 +451,6 @@ router.get('/existing-customers/excel-direct', async (req, res) => {
       const inactiveDateRaw = pick(c, ['inactiveDate', 'INACTIVE_DATE', 'inactive_date']);
       const inactiveDateText = (status === 'INACTIVE' && inactiveDateRaw) ? fmt(inactiveDateRaw) : '';
 
-      // customerId column shows customerCode if present, otherwise falls
-      // back to customerId (matches Dart's intended behavior).
       const customerCode = pickStr(c, ['customerCode', 'CUSTOMER_CODE', 'customer_code']);
       const customerId = pickStr(c, ['customerId', 'CUSTOMER_ID', 'objectID', 'customer_id']);
       const customerIdText = customerCode !== '' ? customerCode : customerId;
@@ -382,7 +490,6 @@ router.get('/existing-customers/excel-direct', async (req, res) => {
 
     sheet.addRows(rows, 'i');
 
-    // ---- Force all data rows (row 5 onward) to a white background ----
     const dataStartRow = 5;
     const dataEndRow = dataStartRow + rows.length - 1;
     for (let r = dataStartRow; r <= dataEndRow; r++) {
@@ -396,7 +503,6 @@ router.get('/existing-customers/excel-direct', async (req, res) => {
       }
     }
 
-    // ---- Auto fit-ish column widths ----
     sheet.columns.forEach((col) => {
       let maxLen = 10;
       col.eachCell({ includeEmpty: true }, (cell) => {
@@ -416,7 +522,7 @@ router.get('/existing-customers/excel-direct', async (req, res) => {
     await workbook.xlsx.write(res);
     res.end();
   } catch (err) {
-    console.error('ALL CUSTOMERS EXCEL DOWNLOAD ERROR:', err);
+    console.error('EXISTING CUSTOMERS EXCEL DOWNLOAD ERROR:', err);
     res.status(500).json({ error: 'Failed to generate Excel report', details: err.message });
   }
 });

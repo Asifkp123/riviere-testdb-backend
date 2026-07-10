@@ -46,6 +46,10 @@ function pickNum(obj, keys) {
 }
 
 // ---------------- FIRESTORE TIMESTAMP -> MILLIS HELPER ----------------
+// ADDED_BY_DATE_MILLIS is stored as a plain number in this collection (per
+// the Flutter query, which compares it against millisecondsSinceEpoch), but
+// this helper is kept defensive in case some documents still carry a
+// Firestore Timestamp for this field.
 function toMillisIfTimestamp(value) {
   if (value && typeof value.toMillis === 'function') {
     return value.toMillis();
@@ -54,6 +58,7 @@ function toMillisIfTimestamp(value) {
 }
 
 // ---------------- BUILD FIRESTORE BASE QUERY ----------------
+// Mirrors _buildServiceAgreementBaseQuery from the Flutter app field-for-field.
 function buildFirestoreQuery(params) {
   const {
     regionQuery,
@@ -73,36 +78,41 @@ function buildFirestoreQuery(params) {
   if (serviceAgreementType && serviceAgreementType.trim()) {
     ref = ref.where('AGREEMENT_TYPE', '==', serviceAgreementType);
   }
-  if (routeNumber && routeNumber !== 'Route') {
+  if (routeNumber && routeNumber !== 'Route' && routeNumber.trim()) {
     ref = ref.where('ROUTE_NUMBER', '==', routeNumber);
   }
-  if (regionQuery && regionQuery !== 'Region') {
+  if (regionQuery && regionQuery !== 'Region' && regionQuery.trim()) {
     ref = ref.where('REGION', '==', regionQuery);
   }
-  if (salesManQuery && salesManQuery !== 'Salesman') {
+  if (salesManQuery && salesManQuery !== 'Salesman' && salesManQuery.trim()) {
     ref = ref.where('ADDED_BY_NAME', '==', salesManQuery);
   }
-  if (customerTypeQuery && customerTypeQuery !== 'Customer Type') {
+  if (customerTypeQuery && customerTypeQuery !== 'Customer Type' && customerTypeQuery.trim()) {
     ref = ref.where('CUSTOMER_CATEGORY', '==', customerTypeQuery);
   }
-  if (serviceDayQuery && serviceDayQuery !== 'Service Day') {
+  if (serviceDayQuery && serviceDayQuery !== 'Service Day' && serviceDayQuery.trim()) {
     ref = ref.where('DELIVERY_DAY', '==', serviceDayQuery);
   }
-  if (staffType && staffType !== 'Staff Type') {
+  if (staffType && staffType !== 'Staff Type' && staffType.trim()) {
     ref = ref.where('ADDED_ADMIN_TYPE', '==', staffType);
   }
-  if (productName && productName !== 'Products') {
+  if (productName && productName !== 'Products' && productName.trim()) {
     ref = ref.where('PRODUCT_IDS', 'array-contains', productName);
   }
 
+  // FIX: ADDED_BY_DATE_MILLIS is a plain epoch-millis number in Firestore,
+  // not a Timestamp. Comparing it against Timestamp.fromDate(...) matches
+  // nothing and silently returns zero docs whenever a date range is
+  // supplied. Compare against the same millisecondsSinceEpoch-equivalent
+  // number the Flutter query uses instead.
   if (fromDate && toDate) {
     const from = new Date(fromDate);
     const to = new Date(toDate);
-    const startOfDay = new Date(from.getFullYear(), from.getMonth(), from.getDate(), 0, 0, 0);
-    const endOfDay = new Date(to.getFullYear(), to.getMonth(), to.getDate(), 23, 59, 59, 999);
+    const startOfDayMillis = new Date(from.getFullYear(), from.getMonth(), from.getDate(), 0, 0, 0).getTime();
+    const endOfDayMillis = new Date(to.getFullYear(), to.getMonth(), to.getDate(), 23, 59, 59, 999).getTime();
     ref = ref
-      .where('ADDED_BY_DATE_MILLIS', '>=', admin.firestore.Timestamp.fromDate(startOfDay))
-      .where('ADDED_BY_DATE_MILLIS', '<=', admin.firestore.Timestamp.fromDate(endOfDay));
+      .where('ADDED_BY_DATE_MILLIS', '>=', startOfDayMillis)
+      .where('ADDED_BY_DATE_MILLIS', '<=', endOfDayMillis);
   }
 
   return ref.orderBy('ADDED_BY_DATE_MILLIS', 'desc');
@@ -110,6 +120,8 @@ function buildFirestoreQuery(params) {
 
 // ---------------- FETCH ALL SERVICE AGREEMENTS (paged internally) ----------------
 async function fetchAllServiceAgreements(params) {
+  console.log('[service-agreement] incoming params:', JSON.stringify(params, null, 2));
+
   const queryText = (params.queryText || '').trim().toLowerCase();
   const baseQuery = buildFirestoreQuery(params);
 
@@ -122,7 +134,17 @@ async function fetchAllServiceAgreements(params) {
       batchQuery = batchQuery.startAfter(lastDoc);
     }
 
-    const snapshot = await batchQuery.get();
+    let snapshot;
+    try {
+      snapshot = await batchQuery.get();
+    } catch (queryErr) {
+      // A missing composite index is the #1 silent-empty-result cause for
+      // compound where()+orderBy() queries - surface it loudly instead of
+      // letting it collapse into a generic empty result / 500.
+      console.error('[service-agreement] Firestore query.get() threw:', queryErr.message);
+      throw queryErr;
+    }
+
     if (snapshot.empty) break;
 
     for (const doc of snapshot.docs) {
@@ -134,14 +156,20 @@ async function fetchAllServiceAgreements(params) {
     if (snapshot.docs.length < FETCH_BATCH_SIZE) break;
   }
 
+  console.log(`[service-agreement] fetched ${allDocs.length} doc(s) from Firestore before queryText filter.`);
+
   if (!queryText) return allDocs;
 
-  return allDocs.filter((data) => {
+  const filtered = allDocs.filter((data) => {
     const nameMatch = pickStr(data, ['customerName', 'CUSTOMER_NAME']).toLowerCase().includes(queryText);
     const idMatch = pickStr(data, ['customerId', 'CUSTOMER_ID', 'objectID']).toLowerCase().includes(queryText);
     const phoneMatch = pickStr(data, ['customerPhone', 'CUSTOMER_PHONE']).toLowerCase().includes(queryText);
     return nameMatch || idMatch || phoneMatch;
   });
+
+  console.log(`[service-agreement] ${filtered.length} doc(s) remained after queryText filter.`);
+
+  return filtered;
 }
 
 // ---------------- PRODUCT QUANTITY HELPER ----------------
@@ -205,17 +233,11 @@ function csvCell(value) {
 }
 
 // ---------------- SHARED CSV BUILDER ----------------
-// Handles the differences across variants:
-// - New: no bottle column, no remarks
-// - Cancelled: "Cancelled Bottles" column + remarks
-// - Extra: "Extra bottles" column, no remarks
-// - Lost: "Lost Bottles" column, no remarks
-// - Return: "Returned Bottles" column + remarks
 function buildCsvContent({
   exportData,
   agreementTypeLabel,
-  bottleColumnLabel, // omit (undefined) for "New"
-  bottleValueFn,      // omit (undefined) for "New"
+  bottleColumnLabel,
+  bottleValueFn,
   includeRemarks = false,
 }) {
   const uniqueProducts = getUniqueProductNames(exportData);
