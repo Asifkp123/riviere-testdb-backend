@@ -65,6 +65,7 @@ const fetchCouponBookSalesForFinAll = require("./finance_manager/fetchCouponBook
 const fetchCouponBookSalesForCash = require("./finance_manager/fetchCouponBookSalesForCash");
 const fetchSalesCountAndAmountsByRegion = require("./branch_manager/fetchSalesCountAndAmountsByRegion");
 const fetchCouponSalesForBM = require("./branch_manager/fetchCouponSalesForBM");
+const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const app = express();
 app.use(compression({
   level: 6,
@@ -138,6 +139,9 @@ app.use("/api/coupon-issues/report", couponIssueReportExcel);
 app.use("/api/dsr-clearance/report", dsrClearanceExcel);
 app.use("/api/lost-adjustment/report", lostAdjustmentReportExcel);
 app.post("/api/increment-receiver-stock-driver", (req, res) => incrementReceiverStockDriver(req, res));
+app.post("/api/approve-executive-coupon-transfer", (req, res) => couponStockTransfer.approveExecutiveCouponTransfer(req, res));
+app.post("/api/approve-driver-coupon-transfer", (req, res) => couponStockTransfer.approveDriverCouponTransfer(req, res));
+app.post("/api/approve-salesman-coupon-transfer", (req, res) => couponStockTransfer.approveSalesmanCouponTransfer(req, res));
 app.post("/api/increment-in-stock-executive", async (req, res) => {
   try {
     await incrementInStockExecutive(req.body);

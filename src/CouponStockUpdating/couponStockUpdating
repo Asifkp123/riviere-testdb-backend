@@ -1,0 +1,1163 @@
+const admin = require("../firebase");
+const db = admin.firestore();
+
+// ================= updateCashierStockForExecutive =================
+async function updateCashierStockForExecutive(batch, cashierId, regionId, coupons) {
+    console.log("╔══════════════════════════════════════════════════════════════╗");
+    console.log("║ updateCashierCouponStockForExecutive STARTED                         ║");
+    console.log("╚══════════════════════════════════════════════════════════════╝");
+    console.log("📌 PARAMS:");
+    console.log(`   cashierId      : ${cashierId}`);
+    console.log(`   regionId       : ${regionId}`);
+    console.log(`   couponsCount   : ${coupons.length}`);
+
+    console.log("────────────────────────────────────────────────────────────────");
+    console.log("🔎 QUERY 1 - receivedSnapshot (TRANSFER_TO_CASHIER_ID, Approved)");
+    const receivedSnapshot = await db.collection("STOCK_TRANSFER")
+        .where("TRANSFER_TO_CASHIER_ID", "==", cashierId)
+        .where("TRANSFER_TYPE", "==", "COUPON_TRANSFER")
+        .where("TRANSFER_STATUS", "==", "Approved")
+        .get();
+    console.log(`   ✅ docsFound : ${receivedSnapshot.size}`);
+
+    console.log("────────────────────────────────────────────────────────────────");
+    console.log("🔎 QUERY 2 - loadingSentSnapshot (ADDED_BY, LOADING, Approved)");
+    const loadingSentSnapshot = await db.collection("STOCK_TRANSFER")
+        .where("ADDED_BY", "==", cashierId)
+        .where("TRANSFER_TYPE", "==", "COUPON_TRANSFER")
+        .where("TRANSFER_STATUS", "==", "Approved")
+        .where("TYPE", "==", "LOADING")
+        .get();
+    console.log(`   ✅ docsFound : ${loadingSentSnapshot.size}`);
+
+    console.log("────────────────────────────────────────────────────────────────");
+    console.log("🔎 QUERY 3 - unloadingBackSnapshot (ADDED_BY, UNLOADING, Approved)");
+    const unloadingBackSnapshot = await db.collection("STOCK_TRANSFER")
+        .where("ADDED_BY", "==", cashierId)
+        .where("TRANSFER_TYPE", "==", "COUPON_TRANSFER")
+        .where("TRANSFER_STATUS", "==", "Approved")
+        .where("TYPE", "==", "UNLOADING")
+        .get();
+    console.log(`   ✅ docsFound : ${unloadingBackSnapshot.size}`);
+
+    const receivedTotals = {};
+    const loadingSentTotals = {};
+    const unloadingReceivedTotals = {};
+
+    console.log("────────────────────────────────────────────────────────────────");
+    //   console.log("🧮 BUILDING receivedTotals");
+    receivedSnapshot.forEach((doc) => {
+        const docCoupons = doc.data().COUPONS;
+        if (docCoupons) {
+            docCoupons.forEach((coupon) => {
+                const couponId = coupon.couponId || "";
+                const quantity = coupon.quantity || 0;
+                receivedTotals[couponId] = (receivedTotals[couponId] || 0) + quantity;
+                // console.log(`   doc=${doc.id} couponId=${couponId} qty=${quantity} runningTotal=${receivedTotals[couponId]}`);
+            });
+        }
+    });
+
+    console.log("────────────────────────────────────────────────────────────────");
+    //   console.log("🧮 BUILDING loadingSentTotals");
+    loadingSentSnapshot.forEach((doc) => {
+        const docCoupons = doc.data().COUPONS;
+        if (docCoupons) {
+            docCoupons.forEach((coupon) => {
+                const couponId = coupon.couponId || "";
+                const quantity = coupon.quantity || 0;
+                loadingSentTotals[couponId] = (loadingSentTotals[couponId] || 0) + quantity;
+                // console.log(`   doc=${doc.id} couponId=${couponId} qty=${quantity} runningTotal=${loadingSentTotals[couponId]}`);
+            });
+        }
+    });
+
+    console.log("────────────────────────────────────────────────────────────────");
+    //   console.log("🧮 BUILDING unloadingReceivedTotals");
+    unloadingBackSnapshot.forEach((doc) => {
+        const docCoupons = doc.data().COUPONS;
+        if (docCoupons) {
+            docCoupons.forEach((coupon) => {
+                const couponId = coupon.couponId || "";
+                const quantity = coupon.quantity || 0;
+                unloadingReceivedTotals[couponId] = (unloadingReceivedTotals[couponId] || 0) + quantity;
+                // console.log(`   doc=${doc.id} couponId=${couponId} qty=${quantity} runningTotal=${unloadingReceivedTotals[couponId]}`);
+            });
+        }
+    });
+
+    console.log("────────────────────────────────────────────────────────────────");
+    console.log("💰 CALCULATING final stock per coupon (cashier)");
+    for (const coupon of coupons) {
+        const couponId = coupon.couponId || "";
+        const couponName = coupon.couponName || coupon.name || "";
+        const totalReceived = receivedTotals[couponId] || 0;
+        const totalSent = loadingSentTotals[couponId] || 0;
+        const totalUnloadReceived = unloadingReceivedTotals[couponId] || 0;
+
+        const currentStock = totalReceived + totalUnloadReceived - totalSent;
+
+        console.log(`   couponId=${couponId} couponName=${couponName}`);
+        console.log(`      totalReceived       : ${totalReceived}`);
+        console.log(`      totalUnloadReceived : ${totalUnloadReceived}`);
+        console.log(`      totalSent           : ${totalSent}`);
+        console.log(`      => currentStock     : ${currentStock}`);
+
+        const stockDocRef = db.collection("STOCKS").doc(cashierId).collection("PRODUCTS").doc(couponId);
+
+        batch.set(
+            stockDocRef,
+            {
+                STOCK: currentStock,
+                LAST_UPDATE: admin.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+        );
+        console.log(`      ✅ batch.set queued -> STOCKS/${cashierId}/PRODUCTS/${couponId} STOCK=${currentStock}`);
+    }
+
+    console.log("╔══════════════════════════════════════════════════════════════╗");
+    console.log(`║ updateCashierStockForExecutive ENDED cashierId=${cashierId}`);
+    console.log("╚══════════════════════════════════════════════════════════════╝");
+}
+
+// ================= updateExecutiveStock =================
+async function updateExecutiveStock(batch, executiveId, regionId, coupons) {
+    console.log("╔══════════════════════════════════════════════════════════════╗");
+    console.log("║ updateExecutiveCouponStock STARTED                                    ║");
+    console.log("╚══════════════════════════════════════════════════════════════╝");
+    console.log("📌 PARAMS:");
+    console.log(`   executiveId    : ${executiveId}`);
+    console.log(`   regionId       : ${regionId}`);
+    console.log(`   couponsCount   : ${coupons.length}`);
+
+    console.log("────────────────────────────────────────────────────────────────");
+    console.log("🔎 QUERY 1 - loadingSnapshot (TRANSFER_TO_STAFF_ID, LOADING, Approved)");
+    const loadingSnapshot = await db.collection("STOCK_TRANSFER")
+        .where("TRANSFER_TO_STAFF_ID", "==", executiveId)
+        .where("TRANSFER_TYPE", "==", "COUPON_TRANSFER")
+        .where("TRANSFER_STATUS", "==", "Approved")
+        .where("TYPE", "==", "LOADING")
+        .get();
+    console.log(`   ✅ docsFound : ${loadingSnapshot.size}`);
+
+    console.log("────────────────────────────────────────────────────────────────");
+    console.log("🔎 QUERY 2 - unloadingSnapshot (TRANSFER_TO_STAFF_ID, UNLOADING, Approved)");
+    const unloadingSnapshot = await db.collection("STOCK_TRANSFER")
+        .where("TRANSFER_TO_STAFF_ID", "==", executiveId)
+        .where("TRANSFER_TYPE", "==", "COUPON_TRANSFER")
+        .where("TRANSFER_STATUS", "==", "Approved")
+        .where("TYPE", "==", "UNLOADING")
+        .get();
+    console.log(`   ✅ docsFound : ${unloadingSnapshot.size}`);
+
+    const receivedTotals = {};
+    const unloadingTotals = {};
+
+    console.log("────────────────────────────────────────────────────────────────");
+    //   console.log("🧮 BUILDING receivedTotals");
+    loadingSnapshot.forEach((doc) => {
+        const docCoupons = doc.data().COUPONS;
+        if (docCoupons) {
+            docCoupons.forEach((coupon) => {
+                const couponId = coupon.couponId || "";
+                const quantity = coupon.quantity || 0;
+                receivedTotals[couponId] = (receivedTotals[couponId] || 0) + quantity;
+                // console.log(`   doc=${doc.id} couponId=${couponId} qty=${quantity} runningTotal=${receivedTotals[couponId]}`);
+            });
+        }
+    });
+
+    console.log("────────────────────────────────────────────────────────────────");
+    //   console.log("🧮 BUILDING unloadingTotals");
+    unloadingSnapshot.forEach((doc) => {
+        const docCoupons = doc.data().COUPONS;
+        if (docCoupons) {
+            docCoupons.forEach((coupon) => {
+                const couponId = coupon.couponId || "";
+                const quantity = coupon.quantity || 0;
+                unloadingTotals[couponId] = (unloadingTotals[couponId] || 0) + quantity;
+                console.log(`   doc=${doc.id} couponId=${couponId} qty=${quantity} runningTotal=${unloadingTotals[couponId]}`);
+            });
+        }
+    });
+
+    console.log("────────────────────────────────────────────────────────────────");
+    console.log("🔎 QUERY 3 - billsSnapshot (ADDED_BY_ID, SALE, COUPON_BOOK=YES)");
+    const billsSnapshot = await db.collection("BILLS")
+        .where("ADDED_BY_ID", "==", executiveId)
+        .where("BILL_TYPE", "==", "SALE")
+        .where("COUPON_BOOK", "==", "YES")
+        .get();
+    console.log(`   ✅ docsFound : ${billsSnapshot.size}`);
+
+    const soldTotals = {};
+    console.log("────────────────────────────────────────────────────────────────");
+    //   console.log("🧮 BUILDING soldTotals from bills");
+    billsSnapshot.forEach((billDoc) => {
+        const billData = billDoc.data();
+        if (billData.COUPON_DATA) {
+            const couponData = billData.COUPON_DATA;
+            Object.keys(couponData).forEach((couponName) => {
+                const couponDetails = couponData[couponName];
+                if (couponDetails && typeof couponDetails === "object") {
+                    const couponId = couponDetails.COUPON_ID || couponDetails.PRODUCT_ID || "";
+                    const quantity = couponDetails.QUANTITY || 0;
+                    if (couponId !== "" && quantity > 0) {
+                        soldTotals[couponId] = (soldTotals[couponId] || 0) + quantity;
+                        // console.log(`   bill=${billDoc.id} couponName=${couponName} couponId=${couponId} qty=${quantity} runningTotal=${soldTotals[couponId]}`);
+                    }
+                }
+            });
+        }
+    });
+
+    console.log("────────────────────────────────────────────────────────────────");
+    console.log("💰 CALCULATING final stock per coupon (executive)");
+    for (const coupon of coupons) {
+        const couponId = coupon.couponId || "";
+        const couponName = coupon.couponName || coupon.name || "";
+        const totalReceived = receivedTotals[couponId] || 0;
+        const totalUnloaded = unloadingTotals[couponId] || 0;
+        const totalSold = soldTotals[couponId] || 0;
+
+        const finalStock = totalReceived - totalUnloaded - totalSold;
+
+        console.log(`   couponId=${couponId} couponName=${couponName}`);
+        console.log(`      totalReceived  : ${totalReceived}`);
+        console.log(`      totalUnloaded  : ${totalUnloaded}`);
+        console.log(`      totalSold      : ${totalSold}`);
+        console.log(`      => finalStock  : ${finalStock}`);
+
+        const stockDocRef = db.collection("STOCKS").doc(executiveId).collection("PRODUCTS").doc(couponId);
+
+        batch.set(
+            stockDocRef,
+            {
+                STOCK: finalStock,
+                LAST_UPDATE: admin.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+        );
+        console.log(`      ✅ batch.set queued -> STOCKS/${executiveId}/PRODUCTS/${couponId} STOCK=${finalStock}`);
+    }
+
+    console.log("╔══════════════════════════════════════════════════════════════╗");
+    console.log(`║ updateExecutiveStock ENDED executiveId=${executiveId}`);
+    console.log("╚══════════════════════════════════════════════════════════════╝");
+}
+
+// ================= approveExecutiveCouponTransfer =================
+async function approveExecutiveCouponTransfer(req, res) {
+    const { transferId, currentExecutiveId } = req.body;
+
+    console.log("╔══════════════════════════════════════════════════════════════╗");
+    console.log("║ approveExecutiveCouponTransfer STARTED                          ║");
+    console.log("╚══════════════════════════════════════════════════════════════╝");
+    console.log("📌 PARAMS:");
+    console.log(`   transferId         : ${transferId}`);
+    console.log(`   currentExecutiveId : ${currentExecutiveId}`);
+
+    try {
+        if (!transferId || !currentExecutiveId) {
+            console.log("────────────────────────────────────────────────────────────────");
+            console.error("❌ MISSING FIELDS");
+            console.error(`   body : ${JSON.stringify(req.body)}`);
+            return res.status(400).json({ success: false, message: "transferId and currentExecutiveId required" });
+        }
+
+        console.log("────────────────────────────────────────────────────────────────");
+        console.log(`🔎 FETCHING transfer doc transferId=${transferId}`);
+        const transferDoc = await db.collection("STOCK_TRANSFER").doc(transferId).get();
+        if (!transferDoc.exists) {
+            console.error(`❌ TRANSFER NOT FOUND transferId=${transferId}`);
+            return res.status(404).json({ success: false, message: "Transfer not found" });
+        }
+
+        const transfer = transferDoc.data();
+        const coupons = transfer.COUPONS;
+        const cashierId = transfer.ADDED_BY;
+        const regionId = transfer.REGION_ID;
+
+        console.log("   ✅ transfer doc fetched");
+        console.log(`   cashierId    : ${cashierId}`);
+        console.log(`   regionId     : ${regionId}`);
+        console.log(`   couponsCount : ${coupons ? coupons.length : 'null'}`);
+
+        if (!coupons) {
+            console.log("────────────────────────────────────────────────────────────────");
+            console.error(`❌ COUPONS LIST MISSING transferId=${transferId} cashierId=${cashierId}`);
+            return res.status(400).json({ success: false, message: "Coupons list is missing on this transfer." });
+        }
+
+        // ---- STEP A: status writes COMMIT SEPARATELY & FIRST ----
+        // (stock calculation queries il ee transfer 'Approved' aayi kaananam,
+        //  athukondu ee 3 writes uടane commit cheyyunnu, stockBatch il queue cheyyunnilla)
+        console.log("────────────────────────────────────────────────────────────────");
+        console.log("📝 COMMITTING 3 STATUS WRITES -> Approved (FIRST, separately)");
+        const statusBatch = db.batch();
+
+        statusBatch.set(
+            db.collection("STOCK_TRANSFER").doc(transferId),
+            {
+                TRANSFER_STATUS: "Approved",
+                APPROVED_BY: currentExecutiveId,
+                APPROVED_DATE: admin.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+        );
+        console.log(`   ✅ queued STOCK_TRANSFER/${transferId} status=Approved`);
+
+        statusBatch.set(
+            db.collection("STOCKS").doc(cashierId).collection("STOCK_TRANSFER").doc(transferId),
+            {
+                TRANSFER_STATUS: "Approved",
+                APPROVED_BY: currentExecutiveId,
+                APPROVED_DATE: admin.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+        );
+        console.log(`   ✅ queued STOCKS/${cashierId}/STOCK_TRANSFER/${transferId} status=Approved`);
+
+        statusBatch.set(
+            db.collection("STOCKS").doc(currentExecutiveId).collection("STOCK_TRANSFER").doc(transferId),
+            {
+                TRANSFER_STATUS: "Approved",
+                APPROVED_BY: currentExecutiveId,
+                APPROVED_DATE: admin.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+        );
+        console.log(`   ✅ queued STOCKS/${currentExecutiveId}/STOCK_TRANSFER/${transferId} status=Approved`);
+
+        await statusBatch.commit();
+        console.log(`   ✅ status COMMITTED transferId=${transferId} - ini stock queries il ee transfer 'Approved' aayi kaanum`);
+
+        // ---- STEP B: stock calculation batch (status already committed) ----
+        const stockBatch = db.batch();
+
+        try {
+            console.log("────────────────────────────────────────────────────────────────");
+            console.log(`➡️  CALLING updateCashierStockForExecutive cashierId=${cashierId}`);
+            await updateCashierStockForExecutive(stockBatch, cashierId, regionId, coupons);
+            console.log(`   ✅ updateCashierStockForExecutive DONE cashierId=${cashierId}`);
+
+            console.log("────────────────────────────────────────────────────────────────");
+            console.log(`➡️  CALLING updateExecutiveStock executiveId=${currentExecutiveId}`);
+            await updateExecutiveStock(stockBatch, currentExecutiveId, regionId, coupons);
+            console.log(`   ✅ updateExecutiveStock DONE executiveId=${currentExecutiveId}`);
+
+            console.log("────────────────────────────────────────────────────────────────");
+            console.log(`💾 COMMITTING stockBatch transferId=${transferId}`);
+            await stockBatch.commit();
+            console.log(`   ✅ stockBatch commit SUCCESS transferId=${transferId} cashierId=${cashierId} executiveId=${currentExecutiveId} status=Approved`);
+        } catch (stockError) {
+            console.log("────────────────────────────────────────────────────────────────");
+            console.error(`❌ STOCK UPDATE FAILED transferId=${transferId} cashierId=${cashierId} executiveId=${currentExecutiveId}`);
+            console.error(`   error : ${stockError.message}`);
+
+            // status already committed 'Approved' aayi poyi, athinal stock fail aayal
+            // 'Pending' aayi revert cheyyunnu (compensating write)
+            console.log(`🔄 REVERTING status to Pending transferId=${transferId}`);
+            const revertBatch = db.batch();
+
+            revertBatch.set(
+                db.collection("STOCK_TRANSFER").doc(transferId),
+                { TRANSFER_STATUS: "Pending", APPROVED_BY: null, APPROVED_DATE: null },
+                { merge: true }
+            );
+            revertBatch.set(
+                db.collection("STOCKS").doc(cashierId).collection("STOCK_TRANSFER").doc(transferId),
+                { TRANSFER_STATUS: "Pending", APPROVED_BY: null, APPROVED_DATE: null },
+                { merge: true }
+            );
+            revertBatch.set(
+                db.collection("STOCKS").doc(currentExecutiveId).collection("STOCK_TRANSFER").doc(transferId),
+                { TRANSFER_STATUS: "Pending", APPROVED_BY: null, APPROVED_DATE: null },
+                { merge: true }
+            );
+
+            await revertBatch.commit();
+            console.error(`   ✅ REVERTED transferId=${transferId} status back to Pending`);
+
+            return res.status(500).json({
+                success: false,
+                message: "Stock update failed, transfer reverted to Pending",
+                error: stockError.message,
+            });
+        }
+
+        console.log("╔══════════════════════════════════════════════════════════════╗");
+        console.log(`║ approveExecutiveCouponTransfer SUCCESS transferId=${transferId}`);
+        console.log("╚══════════════════════════════════════════════════════════════╝");
+        return res.status(200).json({ success: true, message: "Coupon transfer approved successfully" });
+    } catch (e) {
+        console.log("╔══════════════════════════════════════════════════════════════╗");
+        console.error(`║ approveExecutiveCouponTransfer UNEXPECTED ERROR transferId=${transferId}`);
+        console.error(`   error : ${e.message}`);
+        console.log("╚══════════════════════════════════════════════════════════════╝");
+        return res.status(500).json({ success: false, message: "Error", error: e.message });
+    }
+}
+
+
+// ================= updateCashierStockForDriver =================
+async function updateCashierStockForDriver(batch, cashierId, regionId, driverId, coupons) {
+    console.log("╔══════════════════════════════════════════════════════════════╗");
+    console.log("║ updateCashierCouponStockForDriver STARTED                    ║");
+    console.log("╚══════════════════════════════════════════════════════════════╝");
+    console.log("📌 PARAMS:");
+    console.log(`   cashierId      : ${cashierId}`);
+    console.log(`   regionId       : ${regionId}`);
+    console.log(`   driverId       : ${driverId}`);
+    console.log(`   couponsCount   : ${coupons.length}`);
+
+    console.log("────────────────────────────────────────────────────────────────");
+    console.log("🔎 QUERY 1 - receivedSnapshot (TRANSFER_TO_CASHIER_ID, Approved)");
+    const receivedSnapshot = await db.collection("STOCK_TRANSFER")
+        .where("TRANSFER_TO_CASHIER_ID", "==", cashierId)
+        .where("TRANSFER_TYPE", "==", "COUPON_TRANSFER")
+        .where("TRANSFER_STATUS", "==", "Approved")
+        .get();
+    console.log(`   ✅ docsFound : ${receivedSnapshot.size}`);
+
+    console.log("────────────────────────────────────────────────────────────────");
+    console.log("🔎 QUERY 2 - loadingSentSnapshot (ADDED_BY, LOADING, Approved)");
+    const loadingSentSnapshot = await db.collection("STOCK_TRANSFER")
+        .where("ADDED_BY", "==", cashierId)
+        .where("TRANSFER_TYPE", "==", "COUPON_TRANSFER")
+        .where("TRANSFER_STATUS", "==", "Approved")
+        .where("TYPE", "==", "LOADING")
+        .get();
+    console.log(`   ✅ docsFound : ${loadingSentSnapshot.size}`);
+
+    console.log("────────────────────────────────────────────────────────────────");
+    console.log("🔎 QUERY 3 - unloadingBackSnapshot (ADDED_BY, UNLOADING, Approved)");
+    const unloadingBackSnapshot = await db.collection("STOCK_TRANSFER")
+        .where("ADDED_BY", "==", cashierId)
+        .where("TRANSFER_TYPE", "==", "COUPON_TRANSFER")
+        .where("TRANSFER_STATUS", "==", "Approved")
+        .where("TYPE", "==", "UNLOADING")
+        .get();
+    console.log(`   ✅ docsFound : ${unloadingBackSnapshot.size}`);
+
+    const receivedTotals = {};
+    const loadingSentTotals = {};
+    const unloadingReceivedTotals = {};
+
+    receivedSnapshot.forEach((doc) => {
+        const docCoupons = doc.data().COUPONS;
+        if (docCoupons) {
+            docCoupons.forEach((coupon) => {
+                const couponId = coupon.couponId || "";
+                const quantity = coupon.quantity || 0;
+                receivedTotals[couponId] = (receivedTotals[couponId] || 0) + quantity;
+            });
+        }
+    });
+
+    loadingSentSnapshot.forEach((doc) => {
+        const docCoupons = doc.data().COUPONS;
+        if (docCoupons) {
+            docCoupons.forEach((coupon) => {
+                const couponId = coupon.couponId || "";
+                const quantity = coupon.quantity || 0;
+                loadingSentTotals[couponId] = (loadingSentTotals[couponId] || 0) + quantity;
+            });
+        }
+    });
+
+    unloadingBackSnapshot.forEach((doc) => {
+        const docCoupons = doc.data().COUPONS;
+        if (docCoupons) {
+            docCoupons.forEach((coupon) => {
+                const couponId = coupon.couponId || "";
+                const quantity = coupon.quantity || 0;
+                unloadingReceivedTotals[couponId] = (unloadingReceivedTotals[couponId] || 0) + quantity;
+            });
+        }
+    });
+
+    console.log("────────────────────────────────────────────────────────────────");
+    console.log("💰 CALCULATING final stock per coupon (cashier - driver flow)");
+    for (const coupon of coupons) {
+        const couponId = coupon.couponId || "";
+        const couponName = coupon.couponName || coupon.name || "";
+        const totalReceived = receivedTotals[couponId] || 0;
+        const totalSent = loadingSentTotals[couponId] || 0;
+        const totalUnloadReceived = unloadingReceivedTotals[couponId] || 0;
+
+        const currentStock = totalReceived + totalUnloadReceived - totalSent;
+
+        console.log(`   couponId=${couponId} couponName=${couponName}`);
+        console.log(`      totalReceived       : ${totalReceived}`);
+        console.log(`      totalUnloadReceived : ${totalUnloadReceived}`);
+        console.log(`      totalSent           : ${totalSent}`);
+        console.log(`      => currentStock     : ${currentStock}`);
+
+        const stockDocRef = db.collection("STOCKS").doc(cashierId).collection("PRODUCTS").doc(couponId);
+
+        batch.set(
+            stockDocRef,
+            {
+                STOCK: currentStock,
+                LAST_UPDATE: admin.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+        );
+        console.log(`      ✅ batch.set queued -> STOCKS/${cashierId}/PRODUCTS/${couponId} STOCK=${currentStock}`);
+    }
+
+    console.log("╔══════════════════════════════════════════════════════════════╗");
+    console.log(`║ updateCashierStockForDriver ENDED cashierId=${cashierId}`);
+    console.log("╚══════════════════════════════════════════════════════════════╝");
+}
+
+// ================= updateDriverStock =================
+async function updateDriverStock(batch, driverId, regionId, coupons) {
+    console.log("╔══════════════════════════════════════════════════════════════╗");
+    console.log("║ updateDriverStock STARTED                                       ║");
+    console.log("╚══════════════════════════════════════════════════════════════╝");
+    console.log("📌 PARAMS:");
+    console.log(`   driverId       : ${driverId}`);
+    console.log(`   regionId       : ${regionId}`);
+    console.log(`   couponsCount   : ${coupons.length}`);
+
+    console.log("────────────────────────────────────────────────────────────────");
+    console.log("🔎 QUERY 1 - loadingSnapshot (TRANSFER_TO_STAFF_ID, LOADING, Approved)");
+    const loadingSnapshot = await db.collection("STOCK_TRANSFER")
+        .where("TRANSFER_TO_STAFF_ID", "==", driverId)
+        .where("TRANSFER_TYPE", "==", "COUPON_TRANSFER")
+        .where("TRANSFER_STATUS", "==", "Approved")
+        .where("TYPE", "==", "LOADING")
+        .get();
+    console.log(`   ✅ docsFound : ${loadingSnapshot.size}`);
+
+    console.log("────────────────────────────────────────────────────────────────");
+    console.log("🔎 QUERY 2 - unloadingSnapshot (TRANSFER_TO_STAFF_ID, UNLOADING, Approved)");
+    const unloadingSnapshot = await db.collection("STOCK_TRANSFER")
+        .where("TRANSFER_TO_STAFF_ID", "==", driverId)
+        .where("TRANSFER_TYPE", "==", "COUPON_TRANSFER")
+        .where("TRANSFER_STATUS", "==", "Approved")
+        .where("TYPE", "==", "UNLOADING")
+        .get();
+    console.log(`   ✅ docsFound : ${unloadingSnapshot.size}`);
+
+    const receivedTotals = {};
+    const unloadingTotals = {};
+
+    loadingSnapshot.forEach((doc) => {
+        const docCoupons = doc.data().COUPONS;
+        if (docCoupons) {
+            docCoupons.forEach((coupon) => {
+                const couponId = coupon.couponId || "";
+                const quantity = coupon.quantity || 0;
+                receivedTotals[couponId] = (receivedTotals[couponId] || 0) + quantity;
+            });
+        }
+    });
+
+    unloadingSnapshot.forEach((doc) => {
+        const docCoupons = doc.data().COUPONS;
+        if (docCoupons) {
+            docCoupons.forEach((coupon) => {
+                const couponId = coupon.couponId || "";
+                const quantity = coupon.quantity || 0;
+                unloadingTotals[couponId] = (unloadingTotals[couponId] || 0) + quantity;
+            });
+        }
+    });
+
+    console.log("────────────────────────────────────────────────────────────────");
+    console.log("🔎 QUERY 3 - billsSnapshot (ADDED_BY_ID, COUPON_BOOK=YES, SALE)");
+    const billsSnapshot = await db.collection("BILLS")
+        .where("ADDED_BY_ID", "==", driverId)
+        .where("COUPON_BOOK", "==", "YES")
+        .where("BILL_TYPE", "==", "SALE")
+        .get();
+    console.log(`   ✅ docsFound : ${billsSnapshot.size}`);
+
+    const soldTotals = {};
+    billsSnapshot.forEach((billDoc) => {
+        const billData = billDoc.data();
+        if (billData.COUPON_DATA) {
+            const couponData = billData.COUPON_DATA;
+            Object.keys(couponData).forEach((couponName) => {
+                const couponDetails = couponData[couponName];
+                if (couponDetails && typeof couponDetails === "object") {
+                    const couponId = couponDetails.COUPON_ID || couponDetails.PRODUCT_ID || "";
+                    const quantity = couponDetails.QUANTITY || 0;
+                    if (couponId !== "" && quantity > 0) {
+                        soldTotals[couponId] = (soldTotals[couponId] || 0) + quantity;
+                    }
+                }
+            });
+        }
+    });
+
+    console.log("────────────────────────────────────────────────────────────────");
+    console.log("💰 CALCULATING final stock per coupon (driver)");
+    for (const coupon of coupons) {
+        const couponId = coupon.couponId || "";
+        const couponName = coupon.couponName || coupon.name || "";
+        const totalReceived = receivedTotals[couponId] || 0;
+        const totalUnloaded = unloadingTotals[couponId] || 0;
+        const totalSold = soldTotals[couponId] || 0;
+
+        // LOADING received - UNLOADING returned - SOLD
+        const finalStock = totalReceived - totalUnloaded - totalSold;
+
+        console.log(`   couponId=${couponId} couponName=${couponName}`);
+        console.log(`      totalReceived  : ${totalReceived}`);
+        console.log(`      totalUnloaded  : ${totalUnloaded}`);
+        console.log(`      totalSold      : ${totalSold}`);
+        console.log(`      => finalStock  : ${finalStock}`);
+
+        const stockDocRef = db.collection("STOCKS").doc(driverId).collection("PRODUCTS").doc(couponId);
+
+        batch.set(
+            stockDocRef,
+            {
+                STOCK: finalStock,
+                LAST_UPDATE: admin.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+        );
+        console.log(`      ✅ batch.set queued -> STOCKS/${driverId}/PRODUCTS/${couponId} STOCK=${finalStock}`);
+    }
+
+    console.log("╔══════════════════════════════════════════════════════════════╗");
+    console.log(`║ updateDriverStock ENDED driverId=${driverId}`);
+    console.log("╚══════════════════════════════════════════════════════════════╝");
+}
+
+// ================= approveDriverCouponTransfer =================
+async function approveDriverCouponTransfer(req, res) {
+    const { transferId, currentDriverId } = req.body;
+
+    console.log("╔══════════════════════════════════════════════════════════════╗");
+    console.log("║ approveDriverCouponTransfer STARTED                            ║");
+    console.log("╚══════════════════════════════════════════════════════════════╝");
+    console.log("📌 PARAMS:");
+    console.log(`   transferId      : ${transferId}`);
+    console.log(`   currentDriverId : ${currentDriverId}`);
+
+    try {
+        if (!transferId || !currentDriverId) {
+            console.log("────────────────────────────────────────────────────────────────");
+            console.error("❌ MISSING FIELDS");
+            console.error(`   body : ${JSON.stringify(req.body)}`);
+            return res.status(400).json({ success: false, message: "transferId and currentDriverId required" });
+        }
+
+        console.log("────────────────────────────────────────────────────────────────");
+        console.log(`🔎 FETCHING transfer doc transferId=${transferId}`);
+        const transferDoc = await db.collection("STOCK_TRANSFER").doc(transferId).get();
+        if (!transferDoc.exists) {
+            console.error(`❌ TRANSFER NOT FOUND transferId=${transferId}`);
+            return res.status(404).json({ success: false, message: "Transfer not found" });
+        }
+
+        const transfer = transferDoc.data();
+        const coupons = transfer.COUPONS;
+        const cashierId = transfer.ADDED_BY;
+        const regionId = transfer.REGION_ID;
+
+        console.log("   ✅ transfer doc fetched");
+        console.log(`   cashierId    : ${cashierId}`);
+        console.log(`   regionId     : ${regionId}`);
+        console.log(`   couponsCount : ${coupons ? coupons.length : 'null'}`);
+
+        if (!coupons) {
+            console.log("────────────────────────────────────────────────────────────────");
+            console.error(`❌ COUPONS LIST MISSING transferId=${transferId} cashierId=${cashierId}`);
+            return res.status(400).json({ success: false, message: "Coupons list is missing on this transfer." });
+        }
+
+        // ---- STEP A: status writes COMMIT SEPARATELY & FIRST ----
+        // (stock calculation queries il ee transfer 'Approved' aayi kaananam,
+        //  athukondu ee 3 writes uടane commit cheyyunnu, stockBatch il queue cheyyunnilla)
+        console.log("────────────────────────────────────────────────────────────────");
+        console.log("📝 COMMITTING 3 STATUS WRITES -> Approved (FIRST, separately)");
+        const statusBatch = db.batch();
+
+        statusBatch.set(
+            db.collection("STOCK_TRANSFER").doc(transferId),
+            {
+                TRANSFER_STATUS: "Approved",
+                APPROVED_BY: currentDriverId,
+                APPROVED_DATE: admin.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+        );
+        console.log(`   ✅ queued STOCK_TRANSFER/${transferId} status=Approved`);
+
+        statusBatch.set(
+            db.collection("STOCKS").doc(cashierId).collection("STOCK_TRANSFER").doc(transferId),
+            {
+                TRANSFER_STATUS: "Approved",
+                APPROVED_BY: currentDriverId,
+                APPROVED_DATE: admin.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+        );
+        console.log(`   ✅ queued STOCKS/${cashierId}/STOCK_TRANSFER/${transferId} status=Approved`);
+
+        statusBatch.set(
+            db.collection("STOCKS").doc(currentDriverId).collection("STOCK_TRANSFER").doc(transferId),
+            {
+                TRANSFER_STATUS: "Approved",
+                APPROVED_BY: currentDriverId,
+                APPROVED_DATE: admin.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+        );
+        console.log(`   ✅ queued STOCKS/${currentDriverId}/STOCK_TRANSFER/${transferId} status=Approved`);
+
+        await statusBatch.commit();
+        console.log(`   ✅ status COMMITTED transferId=${transferId} - ini stock queries il ee transfer 'Approved' aayi kaanum`);
+
+        // ---- STEP B: stock calculation batch (status already committed) ----
+        const stockBatch = db.batch();
+
+        try {
+            console.log("────────────────────────────────────────────────────────────────");
+            console.log(`➡️  CALLING updateCashierStockForDriver cashierId=${cashierId}`);
+            await updateCashierStockForDriver(stockBatch, cashierId, regionId, currentDriverId, coupons);
+            console.log(`   ✅ updateCashierStockForDriver DONE cashierId=${cashierId}`);
+
+            console.log("────────────────────────────────────────────────────────────────");
+            console.log(`➡️  CALLING updateDriverStock driverId=${currentDriverId}`);
+            await updateDriverStock(stockBatch, currentDriverId, regionId, coupons);
+            console.log(`   ✅ updateDriverStock DONE driverId=${currentDriverId}`);
+
+            console.log("────────────────────────────────────────────────────────────────");
+            console.log(`💾 COMMITTING stockBatch transferId=${transferId}`);
+            await stockBatch.commit();
+            console.log(`   ✅ stockBatch commit SUCCESS transferId=${transferId} cashierId=${cashierId} driverId=${currentDriverId} status=Approved`);
+        } catch (stockError) {
+            console.log("────────────────────────────────────────────────────────────────");
+            console.error(`❌ STOCK UPDATE FAILED transferId=${transferId} cashierId=${cashierId} driverId=${currentDriverId}`);
+            console.error(`   error : ${stockError.message}`);
+
+            // status already committed 'Approved' aayi poyi, athinal stock fail aayal
+            // 'Pending' aayi revert cheyyunnu (compensating write)
+            console.log(`🔄 REVERTING status to Pending transferId=${transferId}`);
+            const revertBatch = db.batch();
+
+            revertBatch.set(
+                db.collection("STOCK_TRANSFER").doc(transferId),
+                { TRANSFER_STATUS: "Pending", APPROVED_BY: null, APPROVED_DATE: null },
+                { merge: true }
+            );
+            revertBatch.set(
+                db.collection("STOCKS").doc(cashierId).collection("STOCK_TRANSFER").doc(transferId),
+                { TRANSFER_STATUS: "Pending", APPROVED_BY: null, APPROVED_DATE: null },
+                { merge: true }
+            );
+            revertBatch.set(
+                db.collection("STOCKS").doc(currentDriverId).collection("STOCK_TRANSFER").doc(transferId),
+                { TRANSFER_STATUS: "Pending", APPROVED_BY: null, APPROVED_DATE: null },
+                { merge: true }
+            );
+
+            await revertBatch.commit();
+            console.error(`   ✅ REVERTED transferId=${transferId} status back to Pending`);
+
+            return res.status(500).json({
+                success: false,
+                message: "Stock update failed, transfer reverted to Pending",
+                error: stockError.message,
+            });
+        }
+
+        console.log("╔══════════════════════════════════════════════════════════════╗");
+        console.log(`║ approveDriverCouponTransfer SUCCESS transferId=${transferId}`);
+        console.log("╚══════════════════════════════════════════════════════════════╝");
+        return res.status(200).json({ success: true, message: "Coupon transfer approved successfully" });
+    } catch (e) {
+        console.log("╔══════════════════════════════════════════════════════════════╗");
+        console.error(`║ approveDriverCouponTransfer UNEXPECTED ERROR transferId=${transferId}`);
+        console.error(`   error : ${e.message}`);
+        console.log("╚══════════════════════════════════════════════════════════════╝");
+        return res.status(500).json({ success: false, message: "Error", error: e.message });
+    }
+}
+
+
+
+// ================= updateCashierStockForSalesman =================
+async function updateCashierStockForSalesman(batch, cashierId, regionId, salesmanId, coupons) {
+  console.log("╔══════════════════════════════════════════════════════════════╗");
+  console.log("║ updateCashierStockForSalesman STARTED                           ║");
+  console.log("╚══════════════════════════════════════════════════════════════╝");
+  console.log("📌 PARAMS:");
+  console.log(`   cashierId      : ${cashierId}`);
+  console.log(`   regionId       : ${regionId}`);
+  console.log(`   salesmanId     : ${salesmanId}`);
+  console.log(`   couponsCount   : ${coupons.length}`);
+
+  console.log("────────────────────────────────────────────────────────────────");
+  console.log("🔎 QUERY 1 - receivedSnapshot (TRANSFER_TO_CASHIER_ID, Approved)");
+  const receivedSnapshot = await db.collection("STOCK_TRANSFER")
+    .where("TRANSFER_TO_CASHIER_ID", "==", cashierId)
+    .where("TRANSFER_TYPE", "==", "COUPON_TRANSFER")
+    .where("TRANSFER_STATUS", "==", "Approved")
+    .get();
+  console.log(`   ✅ docsFound : ${receivedSnapshot.size}`);
+
+  console.log("────────────────────────────────────────────────────────────────");
+  console.log("🔎 QUERY 2 - loadingSentSnapshot (ADDED_BY, LOADING, Approved) - Cashier SENT to Salesman");
+  const loadingSentSnapshot = await db.collection("STOCK_TRANSFER")
+    .where("ADDED_BY", "==", cashierId)
+    .where("TRANSFER_TYPE", "==", "COUPON_TRANSFER")
+    .where("TRANSFER_STATUS", "==", "Approved")
+    .where("TYPE", "==", "LOADING")
+    .get();
+  console.log(`   ✅ docsFound : ${loadingSentSnapshot.size}`);
+
+  console.log("────────────────────────────────────────────────────────────────");
+  console.log("🔎 QUERY 3 - unloadingBackSnapshot (ADDED_BY, UNLOADING, Approved)");
+  const unloadingBackSnapshot = await db.collection("STOCK_TRANSFER")
+    .where("ADDED_BY", "==", cashierId)
+    .where("TRANSFER_TYPE", "==", "COUPON_TRANSFER")
+    .where("TRANSFER_STATUS", "==", "Approved")
+    .where("TYPE", "==", "UNLOADING")
+    .get();
+  console.log(`   ✅ docsFound : ${unloadingBackSnapshot.size}`);
+
+  const receivedTotals = {};
+  const loadingSentTotals = {};
+  const unloadingReceivedTotals = {};
+
+  receivedSnapshot.forEach((doc) => {
+    const docCoupons = doc.data().COUPONS;
+    if (docCoupons) {
+      docCoupons.forEach((coupon) => {
+        const couponId = coupon.couponId || "";
+        const quantity = coupon.quantity || 0;
+        receivedTotals[couponId] = (receivedTotals[couponId] || 0) + quantity;
+      });
+    }
+  });
+
+  loadingSentSnapshot.forEach((doc) => {
+    const docCoupons = doc.data().COUPONS;
+    if (docCoupons) {
+      docCoupons.forEach((coupon) => {
+        const couponId = coupon.couponId || "";
+        const quantity = coupon.quantity || 0;
+        loadingSentTotals[couponId] = (loadingSentTotals[couponId] || 0) + quantity;
+      });
+    }
+  });
+
+  unloadingBackSnapshot.forEach((doc) => {
+    const docCoupons = doc.data().COUPONS;
+    if (docCoupons) {
+      docCoupons.forEach((coupon) => {
+        const couponId = coupon.couponId || "";
+        const quantity = coupon.quantity || 0;
+        unloadingReceivedTotals[couponId] = (unloadingReceivedTotals[couponId] || 0) + quantity;
+      });
+    }
+  });
+
+  console.log("────────────────────────────────────────────────────────────────");
+  console.log("💰 CALCULATING final stock per coupon (cashier - salesman flow)");
+  for (const coupon of coupons) {
+    const couponId = coupon.couponId || "";
+    const couponName = coupon.couponName || coupon.name || "";
+    const totalReceived = receivedTotals[couponId] || 0;
+    const totalSent = loadingSentTotals[couponId] || 0;
+    const totalUnloadReceived = unloadingReceivedTotals[couponId] || 0;
+
+    const currentStock = totalReceived + totalUnloadReceived - totalSent;
+
+    console.log(`   couponId=${couponId} couponName=${couponName}`);
+    console.log(`      totalReceived       : ${totalReceived}`);
+    console.log(`      totalUnloadReceived : ${totalUnloadReceived}`);
+    console.log(`      totalSent           : ${totalSent}`);
+    console.log(`      => currentStock     : ${currentStock}`);
+
+    const stockDocRef = db.collection("STOCKS").doc(cashierId).collection("PRODUCTS").doc(couponId);
+
+    batch.set(
+      stockDocRef,
+      {
+        STOCK: currentStock,
+        LAST_UPDATE: admin.firestore.FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+    console.log(`      ✅ batch.set queued -> STOCKS/${cashierId}/PRODUCTS/${couponId} STOCK=${currentStock}`);
+  }
+
+  console.log("╔══════════════════════════════════════════════════════════════╗");
+  console.log(`║ updateCashierStockForSalesman ENDED cashierId=${cashierId}`);
+  console.log("╚══════════════════════════════════════════════════════════════╝");
+}
+
+// ================= updateSalesmanStock =================
+async function updateSalesmanStock(batch, salesmanId, regionId, coupons) {
+  console.log("╔══════════════════════════════════════════════════════════════╗");
+  console.log("║ updateSalesmanStock STARTED                                     ║");
+  console.log("╚══════════════════════════════════════════════════════════════╝");
+  console.log("📌 PARAMS:");
+  console.log(`   salesmanId     : ${salesmanId}`);
+  console.log(`   regionId       : ${regionId}`);
+  console.log(`   couponsCount   : ${coupons.length}`);
+
+  console.log("────────────────────────────────────────────────────────────────");
+  console.log("🔎 QUERY 1 - loadingSnapshot (TRANSFER_TO_STAFF_ID, LOADING, Approved)");
+  const loadingSnapshot = await db.collection("STOCK_TRANSFER")
+    .where("TRANSFER_TO_STAFF_ID", "==", salesmanId)
+    .where("TRANSFER_TYPE", "==", "COUPON_TRANSFER")
+    .where("TRANSFER_STATUS", "==", "Approved")
+    .where("TYPE", "==", "LOADING")
+    .get();
+  console.log(`   ✅ docsFound : ${loadingSnapshot.size}`);
+
+  console.log("────────────────────────────────────────────────────────────────");
+  console.log("🔎 QUERY 2 - unloadingSnapshot (TRANSFER_TO_STAFF_ID, UNLOADING, Approved)");
+  const unloadingSnapshot = await db.collection("STOCK_TRANSFER")
+    .where("TRANSFER_TO_STAFF_ID", "==", salesmanId)
+    .where("TRANSFER_TYPE", "==", "COUPON_TRANSFER")
+    .where("TRANSFER_STATUS", "==", "Approved")
+    .where("TYPE", "==", "UNLOADING")
+    .get();
+  console.log(`   ✅ docsFound : ${unloadingSnapshot.size}`);
+
+  const receivedTotals = {};
+  const unloadingTotals = {};
+
+  loadingSnapshot.forEach((doc) => {
+    const docCoupons = doc.data().COUPONS;
+    if (docCoupons) {
+      docCoupons.forEach((coupon) => {
+        const couponId = coupon.couponId || "";
+        const quantity = coupon.quantity || 0;
+        receivedTotals[couponId] = (receivedTotals[couponId] || 0) + quantity;
+      });
+    }
+  });
+
+  unloadingSnapshot.forEach((doc) => {
+    const docCoupons = doc.data().COUPONS;
+    if (docCoupons) {
+      docCoupons.forEach((coupon) => {
+        const couponId = coupon.couponId || "";
+        const quantity = coupon.quantity || 0;
+        unloadingTotals[couponId] = (unloadingTotals[couponId] || 0) + quantity;
+      });
+    }
+  });
+
+  console.log("────────────────────────────────────────────────────────────────");
+  console.log("🔎 QUERY 3 - billsSnapshot (ADDED_BY_ID, COUPON_BOOK=YES, SALE)");
+  const billsSnapshot = await db.collection("BILLS")
+    .where("ADDED_BY_ID", "==", salesmanId)
+    .where("COUPON_BOOK", "==", "YES")
+    .where("BILL_TYPE", "==", "SALE")
+    .get();
+  console.log(`   ✅ docsFound : ${billsSnapshot.size}`);
+
+  const soldTotals = {};
+  billsSnapshot.forEach((billDoc) => {
+    const billData = billDoc.data();
+    if (billData.COUPON_DATA) {
+      const couponData = billData.COUPON_DATA;
+      Object.keys(couponData).forEach((couponName) => {
+        const couponDetails = couponData[couponName];
+        if (couponDetails && typeof couponDetails === "object") {
+          const couponId = couponDetails.COUPON_ID || couponDetails.PRODUCT_ID || "";
+          const quantity = couponDetails.QUANTITY || 0;
+          if (couponId !== "" && quantity > 0) {
+            soldTotals[couponId] = (soldTotals[couponId] || 0) + quantity;
+          }
+        }
+      });
+    }
+  });
+
+  console.log("────────────────────────────────────────────────────────────────");
+  console.log("💰 CALCULATING final stock per coupon (salesman)");
+  for (const coupon of coupons) {
+    const couponId = coupon.couponId || "";
+    const couponName = coupon.couponName || coupon.name || "";
+    const totalReceived = receivedTotals[couponId] || 0;
+    const totalUnloaded = unloadingTotals[couponId] || 0;
+    const totalSold = soldTotals[couponId] || 0;
+
+    const finalStock = totalReceived - totalUnloaded - totalSold;
+
+     console.log(`   couponId=${couponId} couponName=${couponName}`);
+    console.log(`      totalReceived  : ${totalReceived}`);
+    console.log(`      totalUnloaded  : ${totalUnloaded}`);
+    console.log(`      totalSold      : ${totalSold}`);
+    console.log(`      => finalStock  : ${finalStock}`);
+
+    const stockDocRef = db.collection("STOCKS").doc(salesmanId).collection("PRODUCTS").doc(couponId);
+
+    batch.set(
+      stockDocRef,
+      {
+        STOCK: finalStock,
+        LAST_UPDATE: admin.firestore.FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+    console.log(`      ✅ batch.set queued -> STOCKS/${salesmanId}/PRODUCTS/${couponId} STOCK=${finalStock}`);
+  }
+
+  console.log("╔══════════════════════════════════════════════════════════════╗");
+  console.log(`║ updateSalesmanStock ENDED salesmanId=${salesmanId}`);
+  console.log("╚══════════════════════════════════════════════════════════════╝");
+}
+
+// ================= approveSalesmanCouponTransfer =================
+async function approveSalesmanCouponTransfer(req, res) {
+  const { transferId, currentSalesmanId } = req.body;
+
+  console.log("╔══════════════════════════════════════════════════════════════╗");
+  console.log("║ approveSalesmanCouponTransfer STARTED                           ║");
+  console.log("╚══════════════════════════════════════════════════════════════╝");
+  console.log("📌 PARAMS:");
+  console.log(`   transferId        : ${transferId}`);
+  console.log(`   currentSalesmanId : ${currentSalesmanId}`);
+
+  try {
+    if (!transferId || !currentSalesmanId) {
+      console.error(`❌ MISSING FIELDS body=${JSON.stringify(req.body)}`);
+      return res.status(400).json({ success: false, message: "transferId and currentSalesmanId required" });
+    }
+
+    console.log(`🔎 FETCHING transfer doc transferId=${transferId}`);
+    const transferDoc = await db.collection("STOCK_TRANSFER").doc(transferId).get();
+    if (!transferDoc.exists) {
+      console.error(`❌ TRANSFER NOT FOUND transferId=${transferId}`);
+      return res.status(404).json({ success: false, message: "Transfer not found" });
+    }
+
+    const transfer = transferDoc.data();
+    const coupons = transfer.COUPONS;
+    const cashierId = transfer.ADDED_BY;
+    const regionId = transfer.REGION_ID;
+
+    console.log(`   cashierId=${cashierId} regionId=${regionId} couponsCount=${coupons ? coupons.length : 'null'}`);
+
+    if (!coupons) {
+      console.error(`❌ COUPONS LIST MISSING transferId=${transferId}`);
+      return res.status(400).json({ success: false, message: "Coupons list is missing on this transfer." });
+    }
+
+    // ---- STEP A: status writes NOW COMMIT SEPARATELY & FIRST ----
+    // (queries stock calculation il ee transfer 'Approved' aayi kaananam,
+    //  athukondu ee 3 writes uടanെ commit cheyyunnu, batch il queue cheyyunnilla)
+    console.log("📝 COMMITTING 3 STATUS WRITES -> Approved (FIRST, separately)");
+    const statusBatch = db.batch();
+
+    statusBatch.set(
+      db.collection("STOCK_TRANSFER").doc(transferId),
+      {
+        TRANSFER_STATUS: "Approved",
+        APPROVED_BY: currentSalesmanId,
+        APPROVED_DATE: admin.firestore.FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    statusBatch.set(
+      db.collection("STOCKS").doc(cashierId).collection("STOCK_TRANSFER").doc(transferId),
+      {
+        TRANSFER_STATUS: "Approved",
+        APPROVED_BY: currentSalesmanId,
+        APPROVED_DATE: admin.firestore.FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    statusBatch.set(
+      db.collection("STOCKS").doc(currentSalesmanId).collection("STOCK_TRANSFER").doc(transferId),
+      {
+        TRANSFER_STATUS: "Approved",
+        APPROVED_BY: currentSalesmanId,
+        APPROVED_DATE: admin.firestore.FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    await statusBatch.commit();
+    console.log(`   ✅ status COMMITTED transferId=${transferId} - ini stock queries il ee transfer 'Approved' aayi kaanum`);
+
+    // ---- STEP B: stock calculation batch (ippol status already committed) ----
+    const stockBatch = db.batch();
+
+    try {
+      console.log(`➡️  CALLING updateCashierStockForSalesman cashierId=${cashierId}`);
+      await updateCashierStockForSalesman(stockBatch, cashierId, regionId, currentSalesmanId, coupons);
+      console.log(`   ✅ updateCashierStockForSalesman DONE cashierId=${cashierId}`);
+
+      console.log(`➡️  CALLING updateSalesmanStock salesmanId=${currentSalesmanId}`);
+      await updateSalesmanStock(stockBatch, currentSalesmanId, regionId, coupons);
+      console.log(`   ✅ updateSalesmanStock DONE salesmanId=${currentSalesmanId}`);
+
+      console.log(`💾 COMMITTING stockBatch transferId=${transferId}`);
+      await stockBatch.commit();
+      console.log(`   ✅ stockBatch commit SUCCESS transferId=${transferId}`);
+    } catch (stockError) {
+      console.error(`❌ STOCK UPDATE FAILED transferId=${transferId} error=${stockError.message}`);
+
+      // status already committed 'Approved' aayi poyi, athinal stock fail aayal
+      // 'Pending' aayi revert cheyyunnu (compensating write)
+      console.log(`🔄 REVERTING status to Pending transferId=${transferId}`);
+      const revertBatch = db.batch();
+
+      revertBatch.set(
+        db.collection("STOCK_TRANSFER").doc(transferId),
+        { TRANSFER_STATUS: "Pending", APPROVED_BY: null, APPROVED_DATE: null },
+        { merge: true }
+      );
+      revertBatch.set(
+        db.collection("STOCKS").doc(cashierId).collection("STOCK_TRANSFER").doc(transferId),
+        { TRANSFER_STATUS: "Pending", APPROVED_BY: null, APPROVED_DATE: null },
+        { merge: true }
+      );
+      revertBatch.set(
+        db.collection("STOCKS").doc(currentSalesmanId).collection("STOCK_TRANSFER").doc(transferId),
+        { TRANSFER_STATUS: "Pending", APPROVED_BY: null, APPROVED_DATE: null },
+        { merge: true }
+      );
+
+      await revertBatch.commit();
+      console.error(`   ✅ REVERTED transferId=${transferId} status back to Pending`);
+
+      return res.status(500).json({
+        success: false,
+        message: "Stock update failed, transfer reverted to Pending",
+        error: stockError.message,
+      });
+    }
+
+    console.log(`║ approveSalesmanCouponTransfer SUCCESS transferId=${transferId}`);
+    return res.status(200).json({ success: true, message: "Coupon transfer approved successfully" });
+  } catch (e) {
+    console.error(`║ approveSalesmanCouponTransfer UNEXPECTED ERROR error=${e.message}`);
+    return res.status(500).json({ success: false, message: "Error", error: e.message });
+  }
+}
+
+
+
+
+module.exports = {
+  approveExecutiveCouponTransfer,
+  updateCashierStockForExecutive,
+  updateExecutiveStock,
+  approveDriverCouponTransfer,
+  updateCashierStockForDriver,
+  updateDriverStock,
+  approveSalesmanCouponTransfer,
+  updateCashierStockForSalesman,
+  updateSalesmanStock,
+};
