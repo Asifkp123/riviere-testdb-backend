@@ -74,7 +74,7 @@ async function fetchTotalProductsFromTotalSalesForBM({ startDate, endDate, regio
             .where("ADDED_BY_DATE", "<=", endOfDay)
             .get();
 
-        billsSnapshot.docs.forEach((doc) => {
+        for (const doc of billsSnapshot.docs) {
             const data = doc.data();
             const billId = doc.id;
 
@@ -296,6 +296,7 @@ async function fetchTotalProductsFromTotalSalesForBM({ startDate, endDate, regio
                                         count: 0.0,
                                         totalAmount: 0.0,
                                         category,
+                                        isFacility: false,
                                         details: []
                                     };
                                 }
@@ -371,7 +372,7 @@ async function fetchTotalProductsFromTotalSalesForBM({ startDate, endDate, regio
                     }
                 });
             }
-        });
+        }
 
         console.log("🔴 totalVatAmount: " + totalVatAmount);
 
