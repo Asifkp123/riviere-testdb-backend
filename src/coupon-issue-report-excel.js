@@ -1,6 +1,7 @@
 const express = require('express');
 const ExcelJS = require('exceljs');
 const admin = require('firebase-admin'); // assumes already initialized elsewhere
+const { Filter } = require('firebase-admin/firestore');
 
 const router = express.Router();
 
@@ -10,8 +11,22 @@ const db = admin.firestore();
 // Replaces the Dart `while (hasMore) { ... startAfterDocument(lastDoc) }` loop.
 // The Firestore Admin SDK returns every matching document for a query in a
 // single `.get()` call — there is no per-request hit cap like Algolia, so no
-// cursor/batch loop is needed at all. All remaining filters that were applied
-// in-memory in the Dart code are applied the same way here, in one pass.
+// cursor/batch loop is needed at all.
+//
+// Filters moved from in-memory to the Firestore query itself:
+//   - regionQuery   -> REGION_NAME
+//   - staffType     -> TRANSFER_TO_STAFF_TYPE OR STAFF_TYPE (Filter.or)
+//   - staffQuery    -> TRANSFER_TO_STAFF_NAME OR TRANSFER_TO_CASHIER_NAME (Filter.or)
+//
+// Filters that CANNOT become query filters (kept in-memory, see comments below):
+//   - couponName    -> matches inside an array of objects (COUPONS[].couponName)
+//   - queryText     -> free-text substring search across multiple fields
+//   - totalQuantity -> derived/computed value, not a stored field
+//
+// NOTE: Firestore `==` is case-sensitive/exact, unlike the original
+// `.toLowerCase()` in-memory comparisons. Make sure regionQuery/staffType/
+// staffQuery are passed in with the same casing as the stored values,
+// otherwise these filters will silently return 0 matches.
 async function fetchAllCouponIssueForExcel(params) {
   const {
     regionQuery,
@@ -31,25 +46,53 @@ async function fetchAllCouponIssueForExcel(params) {
     .where('TRANSFER_TYPE', '==', 'COUPON_TRANSFER');
 
   if (fromDate && toDate) {
-  const fromMillis = new Date(fromDate).getTime();
-  const toMillis = new Date(toDate).getTime();
+    const fromMillis = new Date(fromDate).getTime();
+    const toMillis = new Date(toDate).getTime();
 
-  query = query
-    .where("ADDED_DATE_MILLIS", ">=", fromMillis)
-    .where("ADDED_DATE_MILLIS", "<=", toMillis);
-}
+    query = query
+      .where('ADDED_DATE_MILLIS', '>=', fromMillis)
+      .where('ADDED_DATE_MILLIS', '<=', toMillis);
+  }
+
+  // ---- Region filter: moved into the query ----
+  if (regionQuery && regionQuery !== 'Region' && regionQuery !== 'All' && regionQuery !== '') {
+    query = query.where('REGION_NAME', '==', regionQuery);
+  }
+
+  // ---- Staff type filter: original code fell back between two fields
+  // (TRANSFER_TO_STAFF_TYPE ?? STAFF_TYPE), so this needs an OR query.
+  // Requires firebase-admin >= 11.7 for Filter.or. ----
+  if (staffType && staffType !== 'Staff Type' && staffType !== 'All' && staffType !== '') {
+    query = query.where(
+      Filter.or(
+        Filter.where('TRANSFER_TO_STAFF_TYPE', '==', staffType),
+        Filter.where('STAFF_TYPE', '==', staffType)
+      )
+    );
+  }
+
+  // ---- Staff name filter: original code fell back between two fields
+  // (TRANSFER_TO_STAFF_NAME ?? TRANSFER_TO_CASHIER_NAME), same OR situation ----
+  if (staffQuery && staffQuery !== 'Staff' && staffQuery !== 'All' && staffQuery !== '') {
+    query = query.where(
+      Filter.or(
+        Filter.where('TRANSFER_TO_STAFF_NAME', '==', staffQuery),
+        Filter.where('TRANSFER_TO_CASHIER_NAME', '==', staffQuery)
+      )
+    );
+  }
 
   query = query.orderBy('ADDED_DATE', 'desc');
 
-  console.log('📥 Fetching all matching coupon transfers in one query...');
+  console.log('📥 Fetching matching coupon transfers (region/staffType/staffName now filtered in query)...');
   const snapshot = await query.get();
   console.log(`✅ Firestore fetch completed. Total docs matching query filters: ${snapshot.size}`);
 
   // ---- DIAGNOSTIC: if the query itself returns 0, the WHERE clauses don't
   // match your real field names/values. Log the shape of a raw doc from an
-  // unfiltered read so we can compare against TRANSFER_STATUS/TRANSFER_TYPE.
+  // unfiltered read so we can compare against the fields used above.
   if (snapshot.size === 0) {
-    console.log('⚠️ 0 docs matched TRANSFER_STATUS/TRANSFER_TYPE/date filters.');
+    console.log('⚠️ 0 docs matched query-level filters (status/type/date/region/staffType/staffName).');
     console.log('⚠️ Checking a raw unfiltered sample from STOCK_TRANSFER to compare field names...');
     try {
       const rawSample = await db.collection('STOCK_TRANSFER').limit(3).get();
@@ -75,12 +118,11 @@ async function fetchAllCouponIssueForExcel(params) {
 
   const allResults = [];
 
-  // ---- DIAGNOSTIC: count how many docs get dropped at each filter stage ----
+  // ---- DIAGNOSTIC: count how many docs get dropped at each remaining
+  // in-memory filter stage (region/staffType/staffName no longer appear here
+  // since they're now handled by the Firestore query above). ----
   const dropCounts = {
     zeroQuantity: 0,
-    region: 0,
-    staffType: 0,
-    staffName: 0,
     couponName: 0,
     queryText: 0,
   };
@@ -95,31 +137,9 @@ async function fetchAllCouponIssueForExcel(params) {
       return;
     }
 
-    // Region filter (in-memory)
-    if (regionQuery && regionQuery !== 'Region' && regionQuery !== 'All' && regionQuery !== '') {
-      if (model.regionName.toLowerCase() !== regionQuery.toLowerCase()) {
-        dropCounts.region++;
-        return;
-      }
-    }
-
-    // Staff type filter (in-memory)
-    if (staffType && staffType !== 'Staff Type' && staffType !== 'All' && staffType !== '') {
-      if (model.staffType.toLowerCase() !== staffType.toLowerCase()) {
-        dropCounts.staffType++;
-        return;
-      }
-    }
-
-    // Staff name filter (in-memory)
-    if (staffQuery && staffQuery !== 'Staff' && staffQuery !== 'All' && staffQuery !== '') {
-      if (model.staff.toLowerCase() !== staffQuery.toLowerCase()) {
-        dropCounts.staffName++;
-        return;
-      }
-    }
-
-    // Coupon name filter (in-memory)
+    // Coupon name filter (in-memory — COUPONS is an array of objects;
+    // Firestore array-contains can't match "any element where couponName == X",
+    // only an exact whole-element match, so this stays in-memory).
     if (normalizedCouponName && normalizedCouponName !== 'coupon name') {
       const hasCoupon = model.coupons.some(
         (c) => c.couponName.trim().toLowerCase() === normalizedCouponName
@@ -130,7 +150,8 @@ async function fetchAllCouponIssueForExcel(params) {
       }
     }
 
-    // Free-text query filter (in-memory)
+    // Free-text query filter (in-memory — substring search across multiple
+    // fields has no Firestore equivalent).
     if (normalizedQueryText) {
       const route = model.route.toLowerCase();
       const staff = model.staff.toLowerCase();
@@ -164,7 +185,7 @@ async function fetchAllCouponIssueForExcel(params) {
 
   assignCouponIssueSerialNumbers(allResults, 1);
 
-  console.log('📊 Drop counts by filter stage:', dropCounts);
+  console.log('📊 Drop counts by in-memory filter stage:', dropCounts);
   console.log(`✅ fetchAllCouponIssueForExcel processed. Total models: ${allResults.length}`);
   return allResults;
 }

@@ -91,7 +91,7 @@ function buildFirestoreQuery(params) {
     ref = ref.where('CUSTOMER_CATEGORY', '==', customerTypeQuery);
   }
   if (serviceDayQuery && serviceDayQuery !== 'Service Day' && serviceDayQuery.trim()) {
-    ref = ref.where('DELIVERY_DAY', '==', serviceDayQuery);
+     ref = ref.where('DELIVERY_DAY', 'array-contains', serviceDayQuery);
   }
   if (staffType && staffType !== 'Staff Type' && staffType.trim()) {
     ref = ref.where('ADDED_ADMIN_TYPE', '==', staffType);
@@ -292,7 +292,7 @@ function buildCsvContent({
       pickStr(settlement, ['customerName', 'CUSTOMER_NAME']),
       pickStr(settlement, ['customerId', 'CUSTOMER_ID', 'objectID']),
       pickStr(settlement, ['customerPhone', 'CUSTOMER_PHONE']),
-      pickStr(settlement, ['customerEmail', 'CUSTOMER_EMAIL']),
+      pickStr(settlement, ['customerEmail', 'EMAIL_ID']),
       pickStr(settlement, ['serviceDay', 'DELIVERY_DAY']),
       pickStr(settlement, ['dsrBottle', 'DSR_BOTTLES']),
       pickStr(settlement, ['streetName', 'ADDRESS']),

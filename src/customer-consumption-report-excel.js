@@ -1,30 +1,25 @@
 const express = require('express');
-const algoliasearch = require('algoliasearch');
 const ExcelJS = require('exceljs');
+const admin = require('firebase-admin');
 
 const router = express.Router();
 
-// ---------------- ALGOLIA CLIENT ----------------
-const client = algoliasearch(
-  process.env.ALGOLIA_APP_ID,
-  process.env.ALGOLIA_API_KEY
-);
-
-const index = client.initIndex('bills filter');
+// ---------------- FIRESTORE ----------------
+// Assumes admin.initializeApp() has already been called elsewhere in your
+// app bootstrap. If not, initialize it once at startup, not per-request.
+const db = admin.firestore();
+const BILLS_COLLECTION = 'BILLS';
 
 // ---------------- STAFF NAME LOOKUP ----------------
-// Mirrors staffName resolution used for ADDED_ADMIN_TYPE / CUSTOMER_NAME in
-// the Dart code. Replace with real DB/lookup logic if staffName needs to
-// resolve an ID to a display name rather than pass through as-is.
 async function staffNameForCustomerReportFilter(staffIdOrName) {
   // TODO: implement real lookup
   return staffIdOrName;
 }
 
-// ---------------- BUILD ALGOLIA FILTER STRING ----------------
-// Direct port of the filter-building logic inside
-// searchAllCustomerConsumptionReport().
-async function buildFilters(params) {
+// ---------------- BUILD FIRESTORE QUERY ----------------
+// Only ONE inequality field and ONE array-contains are allowed per Firestore
+// query. Anything beyond that is applied client-side in applyPostFilters().
+async function buildBillsQuery(params) {
   const {
     routeQuery,
     regionQuery,
@@ -34,107 +29,186 @@ async function buildFilters(params) {
     staffType,
     staffName,
     fromPetBottle,
-    fromPetBottleFoc,
-    foc,
-    mFoc,
     productCategory,
     fromDate,
     toDate,
-    queryText,
   } = params;
 
-  const resolvedStaffName =
-    staffName && String(staffName).trim()
-      ? await staffNameForCustomerReportFilter(staffName)
-      : null;
+  let ref = db.collection(BILLS_COLLECTION);
 
-  const filterableFields = {
-    ROUTE_NUMBER: (!routeQuery || routeQuery === 'Route') ? null : routeQuery,
-    REGION: (!regionQuery || regionQuery === 'Region') ? null : regionQuery,
-    CUSTOMER_CATEGORY: (!customerTypeQuery || customerTypeQuery === 'Customer Type') ? null : customerTypeQuery,
-    DELIVERY_DAY: (!serviceDay || serviceDay === 'Service Day') ? null : serviceDay,
-    CONSUMPTION_STATUS: consumptionStatus === true || consumptionStatus === 'true' ? 'LOW' : null,
-    ADDED_ADMIN_TYPE: (!staffType || staffType === 'Staff Type' || !String(staffType).trim()) ? null : staffType,
-    CUSTOMER_NAME: resolvedStaffName,
-  };
+  ref = ref.where('STATUS', '==', 'COMPLETED');
 
-  const filtersList = [];
-
-  Object.entries(filterableFields).forEach(([key, value]) => {
-    if (value !== null && String(value).trim() !== '') {
-      filtersList.push(`${key}:"${value}"`);
-    }
-  });
-
+  if (routeQuery && routeQuery !== 'Route') {
+    ref = ref.where('ROUTE_NUMBER', '==', routeQuery);
+  }
+  if (regionQuery && regionQuery !== 'Region') {
+    ref = ref.where('REGION', '==', regionQuery);
+  }
+  if (customerTypeQuery && customerTypeQuery !== 'Customer Type') {
+    ref = ref.where('CUSTOMER_CATEGORY', '==', customerTypeQuery);
+  }
+  if (consumptionStatus === true || consumptionStatus === 'true') {
+    ref = ref.where('CONSUMPTION_STATUS', '==', 'LOW');
+  }
+  if (staffType && staffType !== 'Staff Type' && String(staffType).trim()) {
+    ref = ref.where('ADDED_ADMIN_TYPE', '==', staffType);
+  }
+  if (staffName && String(staffName).trim()) {
+    const resolvedStaffName = await staffNameForCustomerReportFilter(staffName);
+    ref = ref.where('CUSTOMER_NAME', '==', resolvedStaffName);
+  }
   if (fromPetBottle === 'Yes') {
-    filtersList.push('PET_BOTTLE_CUSTOMER:"YES"');
+    ref = ref.where('PET_BOTTLE_CUSTOMER', '==', 'YES');
   }
 
-  // ---- FOC filter ----
-  if (foc && foc !== 'FOC') {
-    if (foc === 'All') filtersList.push('FOC_BOTTLES > 0');
-    else filtersList.push(`FOC_BOTTLES:"${foc}"`);
+  // ---- Only ONE array-contains allowed. serviceDay takes priority; ----
+  // ---- productCategory (array form) falls back to post-filtering.   ----
+  if (serviceDay && serviceDay !== 'Service Day') {
+    ref = ref.where('DELIVERY_DAY', 'array-contains', serviceDay);
+  } else if (
+    productCategory &&
+    productCategory !== 'Product' &&
+    productCategory !== 'All' &&
+    productCategory !== 'Coupon'
+  ) {
+    ref = ref.where('PRODUCT_CATEGORIES', 'array-contains', productCategory);
   }
 
-  if (fromPetBottleFoc && fromPetBottleFoc !== '') {
-    if (fromPetBottleFoc === 'All') filtersList.push('PET_BOTTLE_FOC_COUNT > 0');
-  }
-
-  // ---- MFOC filter ----
-  if (mFoc && mFoc !== 'MFOC') {
-    if (mFoc === 'All') filtersList.push('M_FOC_BOTTLES > 0');
-    else filtersList.push(`M_FOC_BOTTLES:"${mFoc}"`);
-  }
-
-  // ---- Product category filter ----
-  if (productCategory && productCategory !== 'Product') {
-    if (productCategory === 'All') filtersList.push('PRODUCT_COUNT > 0');
-    else if (productCategory === 'Coupon') filtersList.push('COUPON_COUNT > 0');
-    else filtersList.push(`PRODUCT_CATEGORIES:"${productCategory}"`);
-  }
-
-  // ---- Date filter ----
+  // ---- Only ONE inequality field allowed. Date range takes priority; ----
+  // ---- FOC_BOTTLES / M_FOC_BOTTLES / PRODUCT_COUNT / COUPON_COUNT /   ----
+  // ---- PET_BOTTLE_FOC_COUNT ">0" checks are done post-fetch.         ----
   if (fromDate && toDate) {
     const from = new Date(fromDate);
     const to = new Date(toDate);
-    filtersList.push(
-      `ADDED_BY_DATE_MILLIS >= ${from.getTime()} AND ADDED_BY_DATE_MILLIS <= ${to.getTime()}`
-    );
+    const start = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+    const end = new Date(to.getFullYear(), to.getMonth(), to.getDate(), 23, 59, 59, 999);
+
+    ref = ref
+      .where('ADDED_BY_DATE_MILLIS', '>=', start.getTime())
+      .where('ADDED_BY_DATE_MILLIS', '<=', end.getTime());
   }
 
-  // ---- Always require COMPLETED status if any filter or query text applied ----
-  if (filtersList.length > 0 || (queryText && queryText.trim() !== '')) {
-    filtersList.unshift('STATUS:"COMPLETED"');
-  }
-
-  return filtersList.length ? filtersList.join(' AND ') : undefined;
+  return ref.orderBy('ADDED_BY_DATE_MILLIS', 'desc');
 }
 
-// ---------------- FETCH ALL ROWS (NO MANUAL PAGE LOOP) ----------------
-// Replaces the Dart `do { ... currentPage++ } while (currentPage < totalPages)`
-// loop entirely. browseObjects streams every matching record internally.
-async function fetchAllConsumptionReportForExcel(params) {
-  const filters = await buildFilters(params);
-  const queryText = (params.queryText || '').trim();
+// ---------------- CLIENT-SIDE POST FILTERS ----------------
+// Handles everything that couldn't be expressed as a single Firestore
+// inequality / array-contains clause above.
+//
+// FIXED SEMANTICS (previous version had these inverted, which zeroed out
+// results whenever the UI's default filter value was "All"):
+//   - productCategory: "All" (or unset) => no category-based filter at all.
+//     "Product" => require PRODUCT_COUNT > 0. "Coupon" => require
+//     COUPON_COUNT > 0. Any other specific value is already handled via
+//     array-contains in buildBillsQuery, not here.
+//   - foc: "All" (or unset) => no foc filter. "FOC" => require
+//     FOC_BOTTLES > 0. Any other specific value => exact match against
+//     FOC_BOTTLES.
+//   - mFoc: same pattern as foc, against M_FOC_BOTTLES / "MFOC".
+function applyPostFilters(docs, params) {
+  const { serviceDay, productCategory, foc, mFoc, fromPetBottleFoc } = params;
 
-  if (!filters && !queryText) {
-    console.log('No filters and no queryText — skipping Algolia request.');
-    return [];
+  return docs.filter((doc) => {
+    const data = doc.data();
+
+    // If serviceDay used the one allowed array-contains slot, still apply
+    // productCategory (array form) here.
+    if (serviceDay && serviceDay !== 'Service Day') {
+      if (
+        productCategory &&
+        productCategory !== 'Product' &&
+        productCategory !== 'All' &&
+        productCategory !== 'Coupon'
+      ) {
+        const cats = Array.isArray(data.PRODUCT_CATEGORIES) ? data.PRODUCT_CATEGORIES : [];
+        if (!cats.includes(productCategory)) return false;
+      }
+    }
+
+    // "All" (or unset) => no product-category-based filter at all.
+    if (productCategory === 'Product') {
+      const count = Number(data.PRODUCT_COUNT || 0);
+      if (!(count > 0)) return false;
+    } else if (productCategory === 'Coupon') {
+      const count = Number(data.COUPON_COUNT || 0);
+      if (!(count > 0)) return false;
+    }
+
+    // "All" (or unset) => no foc filter. "FOC" => require FOC_BOTTLES > 0.
+    // Any other specific value => exact match against FOC_BOTTLES.
+    if (foc && foc !== 'All') {
+      if (foc === 'FOC') {
+        const count = Number(data.FOC_BOTTLES || 0);
+        if (!(count > 0)) return false;
+      } else if (String(data.FOC_BOTTLES) !== String(foc)) {
+        return false;
+      }
+    }
+
+    // Same pattern for mFoc.
+    if (mFoc && mFoc !== 'All') {
+      if (mFoc === 'MFOC') {
+        const count = Number(data.M_FOC_BOTTLES || 0);
+        if (!(count > 0)) return false;
+      } else if (String(data.M_FOC_BOTTLES) !== String(mFoc)) {
+        return false;
+      }
+    }
+
+    if (fromPetBottleFoc && fromPetBottleFoc === 'All') {
+      const count = Number(data.PET_BOTTLE_FOC_COUNT || 0);
+      if (!(count > 0)) return false;
+    }
+
+    return true;
+  });
+}
+
+// ---------------- FETCH ALL ROWS (PAGINATED, FILTERED PER PAGE) ----------------
+// Firestore has no "browse all" helper like Algolia's browseObjects, so we
+// page through with startAfter() using a reasonably large page size.
+//
+// IMPORTANT: each page is filtered and converted to plain data immediately,
+// then the raw QueryDocumentSnapshot references for that page are dropped.
+// The previous version accumulated every page's raw snapshots into one big
+// array before filtering anything, which held far more in memory than
+// necessary for large exports (raw snapshots carry more overhead than plain
+// objects, and nothing was released until the very end).
+async function fetchAllConsumptionReportForExcel(params) {
+  const baseQuery = await buildBillsQuery(params);
+
+  const PAGE_SIZE = 1000;
+  const results = [];
+  let lastDoc = null;
+  let totalScanned = 0;
+
+  while (true) {
+    let pageQuery = baseQuery.limit(PAGE_SIZE);
+    if (lastDoc) {
+      pageQuery = pageQuery.startAfter(lastDoc);
+    }
+
+    const snapshot = await pageQuery.get();
+    if (snapshot.empty) break;
+
+    totalScanned += snapshot.docs.length;
+
+    // Filter THIS page immediately and keep only plain data objects.
+    const filteredPage = applyPostFilters(snapshot.docs, params);
+    for (const doc of filteredPage) {
+      const data = doc.data();
+      results.push({ ...data, CUSTOMER_ID: data.CUSTOMER_ID ?? doc.id });
+    }
+
+    lastDoc = snapshot.docs[snapshot.docs.length - 1];
+
+    if (snapshot.docs.length < PAGE_SIZE) break;
   }
 
-  console.log('Algolia Filters Sent:', filters);
+  console.log(`Total docs scanned from Firestore: ${totalScanned}`);
+  console.log(`Total docs after post-filtering: ${results.length}`);
 
-  const hits = [];
-  await index.browseObjects({
-    query: queryText,
-    filters,
-    batch: (batchHits) => {
-      hits.push(...batchHits);
-    },
-  });
-
-  console.log(`Total hits fetched: ${hits.length}`);
-  return hits;
+  return results;
 }
 
 // ---------------- DEFENSIVE FIELD PICKER ----------------
@@ -158,11 +232,6 @@ function pickNum(obj, keys) {
   return Number.isFinite(n) ? n : 0;
 }
 
-// FIX: `pick(...) || []` only falls back to [] for null/undefined/''.
-// If a record's PRODUCTS/COUPONS field is truthy but not actually an array
-// (an object, a string, a number — common with inconsistent Firestore
-// documents), `for (const p of products)` throws "products is not iterable"
-// and kills the whole export. pickArray guarantees a real array either way.
 function pickArray(obj, keys) {
   const v = pick(obj, keys);
   return Array.isArray(v) ? v : [];
@@ -183,7 +252,12 @@ function getExcelColumnName(index) {
 // ---------------- DATE FORMAT HELPER ----------------
 function fmt(dateLike) {
   if (!dateLike) return '';
-  const d = new Date(dateLike);
+  // Firestore Timestamp objects have a toDate() method; handle both that
+  // and raw millis/date strings.
+  const d =
+    dateLike && typeof dateLike.toDate === 'function'
+      ? dateLike.toDate()
+      : new Date(dateLike);
   if (Number.isNaN(d.getTime())) return '';
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
@@ -325,14 +399,25 @@ router.get('/customer-consumption-report/excel-direct', async (req, res) => {
       }
     }
 
-    // ---- Auto fit-ish column widths ----
-    sheet.columns.forEach((col) => {
-      let maxLen = 10;
-      col.eachCell({ includeEmpty: true }, (cell) => {
-        const len = cell.value ? String(cell.value).length : 0;
+    // ---- Column widths computed from in-memory data, not by scanning sheet
+    // cells. The previous eachCell({ includeEmpty: true }) approach forced
+    // ExcelJS to materialize every cell in every column across the whole
+    // used range — for a sheet with many rows and many dynamic product
+    // columns this was a major memory/CPU cost. This achieves the same
+    // visual result from data already held in `rows`/`headers`/`productColumns`. ----
+    const allHeaderLabels = [...headers, ...productColumns];
+    const colWidths = allHeaderLabels.map((label, colIdx) => {
+      let maxLen = String(label || '').length;
+      for (const row of rows) {
+        const val = row[colIdx];
+        const len = val ? String(val).length : 0;
         if (len > maxLen) maxLen = len;
-      });
-      col.width = maxLen + 2;
+      }
+      return Math.max(maxLen + 2, 10);
+    });
+
+    allHeaderLabels.forEach((_, i) => {
+      sheet.getColumn(i + 1).width = colWidths[i];
     });
 
     const fileName = `customer_consumption_report_${fmt(new Date()).replace(/\//g, '-')}.xlsx`;

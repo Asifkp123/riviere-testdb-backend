@@ -1,22 +1,18 @@
 const express = require('express');
-const algoliasearch = require('algoliasearch');
 const ExcelJS = require('exceljs');
+const admin = require('firebase-admin'); // assumes already initialized elsewhere
 
 const router = express.Router();
 
-// ---------------- ALGOLIA CLIENT ----------------
-const client = algoliasearch(
-  process.env.ALGOLIA_APP_ID,
-  process.env.ALGOLIA_API_KEY
-);
+const db = admin.firestore();
+const BILLS_COLLECTION = 'BILLS';
 
-// Index name confirmed from fetchAllCouponCustomersDataForExport(): 'bills filter'
-const index = client.initIndex('bills filter');
-
-// ---------------- BUILD ALGOLIA FILTER STRING ----------------
-// Direct 1:1 port of the filter-building logic inside
-// fetchAllCouponCustomersDataForExport() (Dart). Preserves its exact behavior.
-function buildFilters(params) {
+// ---------------- BUILD FIRESTORE QUERY ----------------
+// Only ONE inequality field and ONE array-contains are allowed per Firestore
+// query. Date range takes the inequality slot; DELIVERY_DAY takes the
+// array-contains slot; COUPON_COUNT > 0 is applied client-side since the
+// date range already used up the inequality slot.
+function buildBillsQuery(params) {
   const {
     regionQuery,
     routeQuery,
@@ -28,50 +24,41 @@ function buildFilters(params) {
     toDate,
   } = params;
 
-  const filtersList = [];
+  let ref = db.collection(BILLS_COLLECTION);
 
-  // Region filter
+  ref = ref.where('STATUS', '==', 'COMPLETED');
+
   if (regionQuery && regionQuery !== 'Region' && regionQuery !== 'All') {
-    filtersList.push(`REGION:"${regionQuery}"`);
+    ref = ref.where('REGION', '==', regionQuery);
   }
-
-  // Route filter
   if (routeQuery && routeQuery !== 'Route' && routeQuery !== 'All') {
-    filtersList.push(`ROUTE_NUMBER:"${routeQuery}"`);
+    ref = ref.where('ROUTE_NUMBER', '==', routeQuery);
   }
-
-  // Customer category filter
   if (customerCategory && customerCategory !== 'Customer Type' && customerCategory !== 'All') {
-    filtersList.push(`CUSTOMER_CATEGORY:"${customerCategory}"`);
+    ref = ref.where('CUSTOMER_CATEGORY', '==', customerCategory);
   }
-
-  // Delivery day filter
-  if (serviceDayQuery && serviceDayQuery !== 'Service Day' && serviceDayQuery !== 'All') {
-    filtersList.push(`DELIVERY_DAY:"${serviceDayQuery}"`);
-  }
-
-  // Staff Type filter
   if (staffType && staffType !== 'Staff Type' && staffType !== 'All') {
-    filtersList.push(`ADDED_ADMIN_TYPE:"${staffType}"`);
+    ref = ref.where('ADDED_ADMIN_TYPE', '==', staffType);
   }
-
-  // Customer Name filter
   if (customerName && String(customerName).trim() !== '') {
-    filtersList.push(`CUSTOMER_NAME:"${customerName}"`);
+    ref = ref.where('CUSTOMER_NAME', '==', customerName);
   }
 
-  // Date range filter
+  // Only ONE array-contains allowed per query.
+  if (serviceDayQuery && serviceDayQuery !== 'Service Day' && serviceDayQuery !== 'All') {
+    ref = ref.where('DELIVERY_DAY', 'array-contains', serviceDayQuery);
+  }
+
+  // Only ONE inequality field allowed per query — date range takes it.
   if (fromDate && toDate) {
     const fromMs = new Date(fromDate).getTime();
     const toMs = new Date(toDate).getTime();
-    filtersList.push(`ADDED_BY_DATE_MILLIS >= ${fromMs} AND ADDED_BY_DATE_MILLIS <= ${toMs}`);
+    ref = ref
+      .where('ADDED_BY_DATE_MILLIS', '>=', fromMs)
+      .where('ADDED_BY_DATE_MILLIS', '<=', toMs);
   }
 
-  // Always-on filters (kept exactly as in Dart)
-  filtersList.push('STATUS:"COMPLETED"');
-  filtersList.push('COUPON_COUNT > 0');
-
-  return filtersList.join(' AND ');
+  return ref.orderBy('ADDED_BY_DATE_MILLIS', 'desc');
 }
 
 // ---------------- DEFENSIVE FIELD PICKERS ----------------
@@ -91,7 +78,10 @@ function pickStr(obj, keys) {
 
 function toDateSafe(dateLike) {
   if (!dateLike) return null;
-  const d = new Date(dateLike);
+  const d =
+    dateLike && typeof dateLike.toDate === 'function'
+      ? dateLike.toDate()
+      : new Date(dateLike);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
@@ -100,16 +90,16 @@ function fmtDate(dateLike) {
   if (!d) return '';
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const yyyy = d.getFullYear(); 
+  const yyyy = d.getFullYear();
   return `${dd}/${mm}/${yyyy}`;
 }
 
-// ---------------- EXPAND ONE HIT'S COUPON_DATA INTO ROW MODELS ----------------
-// Mirrors CouponCustomersModel.fromMap(mapped) — one bill hit can contain
+// ---------------- EXPAND ONE DOC'S COUPON_DATA INTO ROW MODELS ----------------
+// Mirrors CouponCustomersModel.fromMap(mapped) — one bill doc can contain
 // multiple coupons, each becoming its own row.
-function expandHitToModels(hit) {
+function expandDocToModels(data, docId) {
   const models = [];
-  const couponData = hit.COUPON_DATA || hit.couponData;
+  const couponData = data.COUPON_DATA || data.couponData;
 
   // COUPON_DATA is an OBJECT keyed by coupon name, e.g.
   // { "A Coupon 10+1": { NAME: "A Coupon 10+1", ... } }
@@ -123,20 +113,19 @@ function expandHitToModels(hit) {
     return models;
   }
 
-  // Use PHONE_ORDER add time if present, else ADDED_BY_DATE_MILLIS/ADDED_DATE
   const addedDate =
-    toDateSafe(pick(hit, ['ADDED_BY_DATE_MILLIS', 'ADDED_DATE', 'addedDate'])) ||
+    toDateSafe(pick(data, ['ADDED_BY_DATE_MILLIS', 'ADDED_DATE', 'addedDate'])) ||
     new Date();
 
-  const regionName = pickStr(hit, ['REGION', 'regionName']);
-  const route = pickStr(hit, ['ROUTE_NUMBER', 'route']);
-  const customerCategory = pickStr(hit, ['CUSTOMER_CATEGORY', 'customerCategory']);
-  const customerName = pickStr(hit, ['CUSTOMER_NAME', 'customerName']);
-  const customerId = pickStr(hit, ['CUSTOMER_ID', 'customerId', 'objectID']);
-  const customerPhone = pickStr(hit, ['CUSTOMER_PHONE', 'PHONE_NUMBER', 'customerPhone']);
-  const dsrBottles = pickStr(hit, ['DSR_BOTTLES', 'dsrBottles']);
+  const regionName = pickStr(data, ['REGION', 'regionName']);
+  const route = pickStr(data, ['ROUTE_NUMBER', 'route']);
+  const customerCategory = pickStr(data, ['CUSTOMER_CATEGORY', 'customerCategory']);
+  const customerName = pickStr(data, ['CUSTOMER_NAME', 'customerName']);
+  const customerId = pickStr(data, ['CUSTOMER_ID', 'customerId']) || docId;
+  const customerPhone = pickStr(data, ['CUSTOMER_PHONE', 'PHONE_NUMBER', 'customerPhone']);
+  const dsrBottles = pickStr(data, ['DSR_BOTTLES', 'dsrBottles']);
 
-  const deliveryDayRaw = pick(hit, ['DELIVERY_DAY', 'deliveryDay']);
+  const deliveryDayRaw = pick(data, ['DELIVERY_DAY', 'deliveryDay']);
   const deliveryDay = Array.isArray(deliveryDayRaw)
     ? deliveryDayRaw.filter(Boolean)
     : (deliveryDayRaw ? [deliveryDayRaw] : []);
@@ -161,41 +150,66 @@ function expandHitToModels(hit) {
   return models;
 }
 
-// ---------------- FETCH ALL ROWS (NO MANUAL PAGE LOOP) ----------------
-// Replaces the Dart page/hitsPerPage while-loop entirely — browseObjects
-// streams every matching record internally in one call.
+// ---------------- FETCH ALL ROWS (PAGINATED CURSOR LOOP) ----------------
+// Firestore has no "browse all" helper like Algolia's browseObjects, so we
+// page through with startAfter(). COUPON_COUNT > 0, coupon-name filter, and
+// free-text queryText are all applied client-side after expansion.
 async function fetchAllCouponCustomersForExcel(params) {
-  const filters = buildFilters(params);
-  const queryText = (params.queryText || '').trim();
-  const couponNameQuery = params.couponNameQuery;
+  const { queryText, couponNameQuery } = params;
+  const trimmedQueryText = (queryText || '').trim().toLowerCase();
 
-  console.log('[customer-consumption-report] queryText:', JSON.stringify(queryText));
-  console.log('[customer-consumption-report] filters:', filters);
+  const baseQuery = buildBillsQuery(params);
+  const PAGE_SIZE = 1000;
+  const allDocs = [];
+  let lastDoc = null;
+
+  while (true) {
+    let pageQuery = baseQuery.limit(PAGE_SIZE);
+    if (lastDoc) {
+      pageQuery = pageQuery.startAfter(lastDoc);
+    }
+
+    const snapshot = await pageQuery.get();
+    if (snapshot.empty) break;
+
+    allDocs.push(...snapshot.docs);
+    lastDoc = snapshot.docs[snapshot.docs.length - 1];
+
+    if (snapshot.docs.length < PAGE_SIZE) break;
+  }
+
+  console.log('[customer-consumption-report] total docs fetched from Firestore:', allDocs.length);
 
   let rawList = [];
-  let rawHitCount = 0;
-  await index.browseObjects({
-    query: queryText,
-    filters,
-    batch: (batchHits) => {
-      rawHitCount += batchHits.length;
 
-      batchHits.forEach((hit) => {
-        const models = expandHitToModels(hit);
-        models.forEach((model) => {
-          // Apply in-memory coupon name filter (matches Dart behavior)
-          if (couponNameQuery && couponNameQuery !== 'Coupon Name' && couponNameQuery.trim() !== '') {
-            if (model.couponName.trim().toLowerCase() !== couponNameQuery.trim().toLowerCase()) {
-              return;
-            }
-          }
-          rawList.push(model);
-        });
-      });
-    },
+  allDocs.forEach((doc) => {
+    const data = doc.data();
+
+    // Must have coupons redeemed (COUPON_COUNT > 0), matching the original
+    // always-on Algolia filter.
+    if (!(Number(data.COUPON_COUNT ?? 0) > 0)) return;
+
+    const models = expandDocToModels(data, doc.id);
+    models.forEach((model) => {
+      // In-memory coupon name filter
+      if (couponNameQuery && couponNameQuery !== 'Coupon Name' && couponNameQuery.trim() !== '') {
+        if (model.couponName.trim().toLowerCase() !== couponNameQuery.trim().toLowerCase()) {
+          return;
+        }
+      }
+
+      // In-memory free-text filter (matches customer name / id / phone)
+      if (trimmedQueryText) {
+        const nameMatch = model.customerName.toLowerCase().includes(trimmedQueryText);
+        const idMatch = model.customerId.toLowerCase().includes(trimmedQueryText);
+        const phoneMatch = model.customerPhone.toLowerCase().includes(trimmedQueryText);
+        if (!nameMatch && !idMatch && !phoneMatch) return;
+      }
+
+      rawList.push(model);
+    });
   });
 
-  console.log('[customer-consumption-report] raw hits from Algolia:', rawHitCount);
   console.log('[customer-consumption-report] total rows fetched after expand+filter:', rawList.length);
 
   // Sort by addedDate descending
@@ -285,7 +299,8 @@ router.get('/customer-consumption-report/excel-direct', async (req, res) => {
     ]);
 
     sheet.addRows(rows, 'i');
- const dataStartRow = 5;
+
+    const dataStartRow = 5;
     const dataEndRow = dataStartRow + rows.length - 1;
     for (let r = dataStartRow; r <= dataEndRow; r++) {
       const row = sheet.getRow(r);
@@ -293,6 +308,7 @@ router.get('/customer-consumption-report/excel-direct', async (req, res) => {
         row.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
       }
     }
+
     // ---- Column widths ----
     headers.forEach((_, i) => {
       sheet.getColumn(i + 1).width = 20;

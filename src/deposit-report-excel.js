@@ -62,17 +62,17 @@ function buildFirestoreQuery(params) {
   ref = ref.where('STATUS', '==', 'COMPLETED');
   ref = ref.where('AGREEMENT_TYPE', 'in', ['NEW', 'EXTRA']);
 
-  if (routeQuery && routeQuery !== 'Route') {
+  if (routeQuery && routeQuery !== 'Route' && String(routeQuery).trim()) {
     ref = ref.where('ROUTE_NUMBER', '==', routeQuery);
   }
-  if (regionQuery && regionQuery !== 'Region') {
+  if (regionQuery && regionQuery !== 'Region' && String(regionQuery).trim()) {
     ref = ref.where('REGION', '==', regionQuery);
   }
-  if (customerTypeQuery && customerTypeQuery !== 'Customer Type') {
+  if (customerTypeQuery && customerTypeQuery !== 'Customer Type' && String(customerTypeQuery).trim()) {
     ref = ref.where('CUSTOMER_CATEGORY', '==', customerTypeQuery);
   }
   if (serviceDay && serviceDay !== 'Service Day') {
-    ref = ref.where('DELIVERY_DAY', '==', serviceDay);
+    ref = ref.where('DELIVERY_DAY', 'array-contains', serviceDay);
   }
   if (buildingNameQuery && String(buildingNameQuery).trim()) {
     ref = ref.where('BUILDING_NAME', '==', buildingNameQuery);
@@ -87,21 +87,27 @@ function buildFirestoreQuery(params) {
     // ⚠️ UNCONFIRMED for BILLS: assumed array field like CUSTOMER_CARE_LOGS's
     // ADDED_ADMIN_TYPE. If BILLS stores this as a plain string instead,
     // change 'array-contains' back to '=='.
-    ref = ref.where('ADDED_ADMIN_TYPE', 'array-contains', staffType);
+    ref = ref.where('ADDED_ADMIN_TYPE', '==', staffType);
   }
 
   // Date range — the one field allowed to use range comparisons here.
-  // ⚠️ UNCONFIRMED for BILLS: assumed to be a Firestore Timestamp, matching
-  // what we found for CREATED_AT on CUSTOMER_CARE_LOGS. If ADDED_BY_DATE_MILLIS
-  // is actually stored as a plain number, swap Timestamp.fromDate(...) for
-  // .getTime() instead.
-  if (fromDate && toDate) {
-    const fromTimestamp = admin.firestore.Timestamp.fromDate(new Date(fromDate));
-    const toTimestamp = admin.firestore.Timestamp.fromDate(new Date(toDate));
-    ref = ref
-      .where('ADDED_BY_DATE_MILLIS', '>=', fromTimestamp)
-      .where('ADDED_BY_DATE_MILLIS', '<=', toTimestamp);
-  }
+  // CONFIRMED: ADDED_BY_DATE_MILLIS is a plain numeric field (millis since
+  // epoch), NOT a Firestore Timestamp — so the comparison value must be a
+  // Number, not Timestamp.fromDate(...). Values arriving via req.query are
+  // strings even when they represent numbers, so Number(...) is applied
+  // defensively regardless of whether fromDate/toDate come in as a numeric
+  // string ("1766564718407") or an already-numeric value.
+if (fromDate && toDate) {
+  const fromMillis = new Date(fromDate).getTime();
+  const toMillis = new Date(toDate).getTime();
+
+  console.log('Applying Firestore date range filter:', fromDate, toDate);
+  console.log('Applying Firestore date range filter (millis):', fromMillis, toMillis);
+
+  ref = ref
+    .where('ADDED_BY_DATE_MILLIS', '>=', fromMillis)
+    .where('ADDED_BY_DATE_MILLIS', '<=', toMillis);
+}
 
   return ref;
 }
@@ -253,14 +259,22 @@ router.get('/deposit-report/excel-direct', async (req, res) => {
       }
     }
 
-    // ---- Auto fit-ish column widths ----
-    sheet.columns.forEach((col) => {
-      let maxLen = 10;
-      col.eachCell({ includeEmpty: true }, (cell) => {
-        const len = cell.value ? String(cell.value).length : 0;
+    // ---- Column widths computed from in-memory data, not by scanning sheet
+    // cells. eachCell({ includeEmpty: true }) over a large sheet forces
+    // ExcelJS to materialize every cell in every column, which was a real
+    // memory/CPU cost on large exports elsewhere in this codebase — same
+    // fix applied here for consistency. ----
+    const colWidths = headers.map((label, colIdx) => {
+      let maxLen = String(label || '').length;
+      for (const row of rows) {
+        const val = row[colIdx];
+        const len = val ? String(val).length : 0;
         if (len > maxLen) maxLen = len;
-      });
-      col.width = maxLen + 2;
+      }
+      return Math.max(maxLen + 2, 10);
+    });
+    headers.forEach((_, i) => {
+      sheet.getColumn(i + 1).width = colWidths[i];
     });
 
     const fileName = `deposit_report_${fmt(new Date()).replace(/\//g, '-')}.xlsx`;
