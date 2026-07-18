@@ -71,7 +71,7 @@ async function fetchTotalProductsFromTotalSalesForHC({ startDate, endDate }) {
             .where("ADDED_BY_DATE", "<=", endOfDay)
             .get();
 
-        billsSnapshot.docs.forEach((doc) => {
+        for (const doc of billsSnapshot.docs) {
             const data = doc.data();
             const billId = doc.id;
 
@@ -307,6 +307,7 @@ async function fetchTotalProductsFromTotalSalesForHC({ startDate, endDate }) {
                                         count: 0.0,
                                         totalAmount: 0.0,
                                         category,
+                                        isFacility: false,
                                         details: []
                                     };
                                 }
@@ -384,7 +385,7 @@ async function fetchTotalProductsFromTotalSalesForHC({ startDate, endDate }) {
                     }
                 });
             }
-        });
+        }
 
         console.log("🔴 totalVatAmount: " + totalVatAmount);
 

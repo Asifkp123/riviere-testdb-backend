@@ -81,7 +81,7 @@ async function fetchTotalProductsFromTotalSalesForHC({
     const billsSnapshot = await query.get();
     console.log(`[Firestore] Successfully fetched ${billsSnapshot.size} BILLS documents.`);
 
-    billsSnapshot.forEach((doc) => {
+    for (const doc of billsSnapshot.docs) {
         const data = doc.data();
         const billId = doc.id;
 
@@ -421,7 +421,7 @@ async function fetchTotalProductsFromTotalSalesForHC({
                 productMap[focKey].count += focCount;
             }
         }
-    });
+    }
 
     console.log(`🔴 totalVatAmount: ${totalVatAmount}`);
 
