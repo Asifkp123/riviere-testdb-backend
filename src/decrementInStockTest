@@ -10,25 +10,26 @@ module.exports = async function decrementInStockTest(req, res) {
             routeNumber,
             billId,
             userId,
-            customerData
+            customerData,
+            billDate
         } = req.body;
 
+        const pad = (n) => String(n).padStart(2, '0');
+        const uaeNow = billDate
+            ? new Date(billDate)
+            : new Date(new Date().getTime() + (4 * 60 * 60 * 1000));
+        const startDate = `${uaeNow.getUTCFullYear()}-${pad(uaeNow.getUTCMonth() + 1)}-${pad(uaeNow.getUTCDate())} 00:00:00`;
+        const endDate = `${uaeNow.getUTCFullYear()}-${pad(uaeNow.getUTCMonth() + 1)}-${pad(uaeNow.getUTCDate())} 23:59:59`;
+         console.log("startedddddddddddddddddddddddddddddddddddddd");
+        console.log("====== TIME DEBUG ======");
+        console.log("billDate received : " + billDate);
+        console.log("startDate         : " + startDate);
+        console.log("endDate           : " + endDate);
+        console.log("========================");
         if (!routeId || !regionId || !routeNumber || !billId || !userId) {
             return res.status(400).json({ error: "Missing required fields" });
         }
-        const now = new Date();
-        const uaeNow = new Date(now.getTime() + (4 * 60 * 60 * 1000));
-        const indiaNow = new Date(now.getTime() + (5.5 * 60 * 60 * 1000));
-        const pad = (n) => String(n).padStart(2, '0');
-        const startDate = `${uaeNow.getUTCFullYear()}-${pad(uaeNow.getUTCMonth() + 1)}-${pad(uaeNow.getUTCDate())} 00:00:00`;
-        const endDate = `${uaeNow.getUTCFullYear()}-${pad(uaeNow.getUTCMonth() + 1)}-${pad(uaeNow.getUTCDate())} 23:59:59`;
-   console.log("====== TIME DEBUG ======");
-console.log("UTC Time    : " + now.toISOString());
-console.log("UAE Time    : " + uaeNow.toUTCString());
-console.log("India Time  : " + indiaNow.toUTCString());
-console.log("startDate   : " + startDate);
-console.log("endDate     : " + endDate);
-console.log("========================");
+
         console.log(`--- DEBUG: decrementInStocks | Route: ${routeNumber} | User: ${userId} ---`);
 
         // Execute all queries in parallel - exact same order as your Flutter code
@@ -79,7 +80,8 @@ console.log("========================");
                 .where('ADDED_BY_DATE', '<', endDate)
                 .get(),
 
-            // Query 5: Aggregate filled bottle sales
+            // Query 5 (MERGED with old Query 6): filledSum + returnSum in ONE call
+            // Same filter as old Query 6 (returnSum) -> merged, saves 1 full re-scan
             db
                 .collection('STOCK_TRANSFER')
                 .where('REGION_ID', '==', regionId)
@@ -87,20 +89,15 @@ console.log("========================");
                 .where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER'])
                 .where('ADDED_BY_DATE', '>=', startDate)
                 .where('ADDED_BY_DATE', '<', endDate)
-                .aggregate({ filledSum: admin.firestore.AggregateField.sum('FILLED_FIVE_GALLON_BOTTLE') })
+                .aggregate({
+                    filledSum: admin.firestore.AggregateField.sum('FILLED_FIVE_GALLON_BOTTLE'),
+                    returnSum: admin.firestore.AggregateField.sum('RETURN_BOTTLES'),
+                    focSum: admin.firestore.AggregateField.sum('FOC_BOTTLES'),
+                    mfocSum: admin.firestore.AggregateField.sum('M_FOC_BOTTLES'),
+                })
                 .get(),
 
-            // Query 6: Aggregate return bottles
-            db
-                .collection('STOCK_TRANSFER')
-                .where('REGION_ID', '==', regionId)
-                .where('ROUTE_NUMBER', '==', routeNumber)
-                .where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER'])
-                .where('ADDED_BY_DATE', '>=', startDate)
-                .where('ADDED_BY_DATE', '<', endDate)
-                .aggregate({ returnSum: admin.firestore.AggregateField.sum('RETURN_BOTTLES') })
-                .get(),
-
+            // Query 7 (MERGED with old Query 8/9): damage filledSum + emptySum in ONE call
             db
                 .collection('MARK_DAMAGE')
                 .where('REGION_ID', '==', regionId)
@@ -108,37 +105,10 @@ console.log("========================");
                 .where('ROUTE_NUMBER', 'array-contains', routeNumber)
                 .where('ADDED_DATE', '>=', startDate) // ✅
                 .where('ADDED_DATE', '<', endDate) // ✅
-                .aggregate({ filledSum: admin.firestore.AggregateField.sum('FILLED_FIVE_GALLON_BOTTLE') })
-                .get(),
-
-            db
-                .collection('MARK_DAMAGE')
-                .where('REGION_ID', '==', regionId)
-                .where('ADDED_BY_TYPE', '==', "Driver")
-                .where('ROUTE_NUMBER', 'array-contains', routeNumber)
-                .where('ADDED_DATE', '>=', startDate) // ✅
-                .where('ADDED_DATE', '<', endDate) // ✅
-                .aggregate({ emptySum: admin.firestore.AggregateField.sum('EMPTY_FIVE_GALLON_BOTTLE') })
-                .get(),
-
-            db
-                .collection('STOCK_TRANSFER')
-                .where('REGION_ID', '==', regionId)
-                .where('ROUTE_NUMBER', '==', routeNumber)
-                .where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER'])
-                .where('ADDED_BY_DATE', '>=', startDate)
-                .where('ADDED_BY_DATE', '<', endDate)
-                .aggregate({ focSum: admin.firestore.AggregateField.sum('FOC_BOTTLES') })
-                .get(),
-
-            db
-                .collection('STOCK_TRANSFER')
-                .where('REGION_ID', '==', regionId)
-                .where('ROUTE_NUMBER', '==', routeNumber)
-                .where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER'])
-                .where('ADDED_BY_DATE', '>=', startDate)
-                .where('ADDED_BY_DATE', '<', endDate)
-                .aggregate({ mfocSum: admin.firestore.AggregateField.sum('M_FOC_BOTTLES') })
+                .aggregate({
+                    filledSum: admin.firestore.AggregateField.sum('FILLED_FIVE_GALLON_BOTTLE'),
+                    emptySum: admin.firestore.AggregateField.sum('EMPTY_FIVE_GALLON_BOTTLE'),
+                })
                 .get(),
 
             db
@@ -192,6 +162,7 @@ console.log("========================");
                 .aggregate({ mfocDeductionSum: admin.firestore.AggregateField.sum('APPROVED_FOC_BOTTLES') })
                 .get(),
 
+            // Query (MERGED old 17+18): extraMfocApprovedSum + extraMfocSoldSum in ONE call
             db
                 .collection('STOCK_TRANSFER')
                 .where('REGION_ID', '==', regionId)
@@ -200,18 +171,10 @@ console.log("========================");
                 .where('AGREEMENTS', 'array-contains', 'EXTRA')
                 .where('ADDED_BY_DATE', '>=', startDate)
                 .where('ADDED_BY_DATE', '<', endDate)
-                .aggregate({ extraMfocApprovedSum: admin.firestore.AggregateField.sum('EXTRA_APPROVED_MFOC_COUNT') })
-                .get(),
-
-            db
-                .collection('STOCK_TRANSFER')
-                .where('REGION_ID', '==', regionId)
-                .where('ROUTE_NUMBER', '==', routeNumber)
-                .where('IS_EXTRA_APPROVED_MFOC_BILL', '==', 'YES')
-                .where('AGREEMENTS', 'array-contains', 'EXTRA')
-                .where('ADDED_BY_DATE', '>=', startDate)
-                .where('ADDED_BY_DATE', '<', endDate)
-                .aggregate({ extraMfocSoldSum: admin.firestore.AggregateField.sum('M_FOC_BOTTLES') })
+                .aggregate({
+                    extraMfocApprovedSum: admin.firestore.AggregateField.sum('EXTRA_APPROVED_MFOC_COUNT'),
+                    extraMfocSoldSum: admin.firestore.AggregateField.sum('M_FOC_BOTTLES'),
+                })
                 .get(),
         ]);
 
@@ -220,20 +183,15 @@ console.log("========================");
         const unloadedTransferQuery = futures[2];
         const sentTransferQuery = futures[3];
         const billsSnapshot = futures[4];
-        const filledBottleQuery = futures[5];
-        const returnQuery = futures[6];
-        const damageFilledQuery = futures[7];
-        const damageEmptyQuery = futures[8];
-        const focBottleQuery = futures[9];
-        const mfocBottleQuery = futures[10];
-        const couponTransferDocs = futures[11];
-        const couponBillDocs = futures[12];
-        const serviceReturnQuery = futures[13];
-        const totalFocDeductionQuery = futures[14];
-        const couponUnloadingDocs = futures[15];
-        const totalMFocDeductionQuery = futures[16];
-        const extraMfocApprovedQuery = futures[17];
-        const extraMfocSoldQuery = futures[18];
+        const filledReturnFocMfocQuery = futures[5];   // merged: filledSum, returnSum, focSum, mfocSum
+        const damageFilledEmptyQuery = futures[6];     // merged: filledSum, emptySum
+        const couponTransferDocs = futures[7];
+        const couponBillDocs = futures[8];
+        const serviceReturnQuery = futures[9];
+        const totalFocDeductionQuery = futures[10];
+        const couponUnloadingDocs = futures[11];
+        const totalMFocDeductionQuery = futures[12];
+        const extraMfocQuery = futures[13];            // merged: extraMfocApprovedSum, extraMfocSoldSum
 
         console.log("==================DEBUG COUPON QUERIES==================");
         console.log("userId: " + userId);
@@ -383,13 +341,13 @@ console.log("========================");
 
 
 
-        // Aggregated values
-        const filledSoldCount = Math.trunc(filledBottleQuery.data().filledSum ?? 0);
-        const returnBottleCount = Math.trunc(returnQuery.data().returnSum ?? 0);
-        const focBottleCount = Math.trunc(focBottleQuery.data().focSum ?? 0);
-        const mfocBottleCount = Math.trunc(mfocBottleQuery.data().mfocSum ?? 0);
-        const filledDamage = Math.trunc(damageFilledQuery.data().filledSum ?? 0);
-        const emptyDamage = Math.trunc(damageEmptyQuery.data().emptySum ?? 0);
+        // Aggregated values (all four now come from the single merged snapshot)
+        const filledSoldCount = Math.trunc(filledReturnFocMfocQuery.data().filledSum ?? 0);
+        const returnBottleCount = Math.trunc(filledReturnFocMfocQuery.data().returnSum ?? 0);
+        const focBottleCount = Math.trunc(filledReturnFocMfocQuery.data().focSum ?? 0);
+        const mfocBottleCount = Math.trunc(filledReturnFocMfocQuery.data().mfocSum ?? 0);
+        const filledDamage = Math.trunc(damageFilledEmptyQuery.data().filledSum ?? 0);
+        const emptyDamage = Math.trunc(damageFilledEmptyQuery.data().emptySum ?? 0);
         const totalFocDeduction = Math.trunc(totalFocDeductionQuery.data().extraFocSum ?? 0);
 
         console.log("actualFilledGallonStock: " + actualFilledGallonStock);

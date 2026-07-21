@@ -1,4 +1,430 @@
 
+// const admin = require("../firebase");
+// const db = admin.firestore();
+// const { Timestamp } = require("firebase-admin/firestore");
+
+// function getTodayRange() {
+//   const now = new Date();
+//   const pad = (n) => String(n).padStart(2, "0");
+//   const y = now.getFullYear();
+//   const m = pad(now.getMonth() + 1);
+//   const d = pad(now.getDate());
+//   return {
+//     startDate: `${y}-${m}-${d} 00:00:00`,
+//     endDate: `${y}-${m}-${d} 23:59:59`,
+//   };
+// }
+
+// // ═══════════════════════════════════════════════════════════════════════
+// // 1) incrementInStockExecutiveCore
+// // ═══════════════════════════════════════════════════════════════════════
+// async function incrementInStockExecutive({
+//   transferToExecutiveId,
+//   executiveId,
+//   regionId,
+//   routeId,
+//   driverId,
+//   routeNumber,
+//   from,
+//   transferDocId,
+//   userId, // equivalent of prefs.getString('userId') — passed from client, no device prefs on server
+// }) {
+//   try {
+//     console.log("stock transfer ......................");
+//     console.log(` User ID: ${userId}`);
+
+//     const { startDate, endDate } = getTodayRange();
+
+//     const stockDoc = await db.collection("STOCKS").where("TYPE_ID", "==", userId).get();
+
+//     if (stockDoc.empty) {
+//       console.log(`No STOCK document found for executive ${userId}`);
+//       return;
+//     }
+//     const stockDocId = stockDoc.docs[0].id;
+//     const stockRef = db.collection("STOCKS").doc(stockDocId);
+
+//     const loadedStock = {};
+//     const unloadedStock = {};
+//     const sentStock = {};
+//     const damageStock = {};
+
+//     let filledBottleId = null;
+//     let emptyBottleId = null;
+
+//     // PARALLEL FIRESTORE QUERIES
+//     const futures = [
+//       // LOADED stock query
+//       stockRef
+//         .collection("STOCK_TRANSFER")
+//         .where("TRANSFER_STATUS", "==", "Approved")
+//         .where("TRANSFER_TYPE", "==", "LOADED")
+//         .where("TRANSFER_TO_EXECUTIVE_ID", "==", userId)
+//         .where("ADDED_DATE", ">=", startDate)
+//         .where("ADDED_DATE", "<=", endDate)
+//         .get(),
+//       // UNLOADED stock query
+//       stockRef
+//         .collection("STOCK_TRANSFER")
+//         .where("TRANSFER_STATUS", "==", "Approved")
+//         .where("TRANSFER_TYPE", "==", "UNLOADED")
+//         .where("TRANSFER_TO_EXECUTIVE_ID", "==", userId)
+//         .where("ADDED_DATE", ">=", startDate)
+//         .where("ADDED_DATE", "<=", endDate)
+//         .get(),
+//       // SENT stock query
+//       stockRef
+//         .collection("STOCK_TRANSFER")
+//         .where("TRANSFER_STATUS", "==", "Approved")
+//         .where("ADDED_BY", "==", userId)
+//         .where("ADDED_DATE", ">=", startDate)
+//         .where("ADDED_DATE", "<=", endDate)
+//         .get(),
+//       // DAMAGE stock query
+//       db
+//         .collection("MARK_DAMAGE")
+//         .where("ADDED_BY", "==", userId)
+//         .where("ADDED_DATE", ">=", startDate)
+//         .where("ADDED_DATE", "<=", endDate)
+//         .get(),
+//       // SALES data query
+//       stockRef
+//         .collection("STOCK_TRANSFER")
+//         .where("ADDED_BY_ID", "==", userId)
+//         .where("ADDED_BY_DATE", ">=", startDate)
+//         .where("ADDED_BY_DATE", "<=", endDate)
+//         .get(),
+//     ];
+
+//     // All queries parallel execution
+//     const results = await Promise.all(futures);
+
+//     const [loadedSnapshot, unloadedSnapshot, sentSnapshot, damageSnapshot, salesSnapshot] = results;
+
+//     console.log("LOADED QUERY RESULT:");
+//     for (const d of loadedSnapshot.docs) {
+//       const data = d.data();
+//       console.log(`   TRANSFER_TO_EXECUTIVE_ID: ${data["TRANSFER_TO_EXECUTIVE_ID"]}`);
+//       console.log(`   TRANSFER_STATUS: ${data["TRANSFER_STATUS"]}`);
+//       console.log(`   ADDED_DATE: ${data["ADDED_DATE"]}`);
+//       console.log(`   FILLED_FIVE_GALLON_BOTTLE: ${data["FILLED_FIVE_GALLON_BOTTLE"]}`);
+//       console.log(`   OTHER_PRODUCTS length: ${(data["OTHER_PRODUCTS"] || []).length}`);
+//     }
+
+//     // LOADED stock processing
+//     for (const d of loadedSnapshot.docs) {
+//       const data = d.data();
+//       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentFilledBottleId !== "") {
+//         loadedStock[currentFilledBottleId] = (loadedStock[currentFilledBottleId] ?? 0) + filledQty;
+//         if (filledBottleId === null) filledBottleId = currentFilledBottleId;
+//       }
+//       const emptyQty = data["EMPTY_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentEmptyBottleId = data["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentEmptyBottleId !== "") {
+//         loadedStock[currentEmptyBottleId] = (loadedStock[currentEmptyBottleId] ?? 0) + emptyQty;
+//         if (emptyBottleId === null) emptyBottleId = currentEmptyBottleId;
+//       }
+//       const other = data["OTHER_PRODUCTS"];
+//       if (other) {
+//         for (const p of other) {
+//           const pid = p["productId"] ?? "";
+//           const qty = p["quantity"] ?? 0;
+//           if (pid !== "") loadedStock[pid] = (loadedStock[pid] ?? 0) + qty;
+//         }
+//       }
+//     }
+
+//     for (const d of unloadedSnapshot.docs) {
+//       console.log(`Unloaded documentddddddddddd: ${d.id}, Data: ${JSON.stringify(d.data())}`);
+//       const data = d.data();
+//       const transferId = data["TRANSFER_ID"];
+//       const transferStatus = data["TRANSFER_STATUS"] ?? "";
+//       console.log(`Transfer Statussssssssssssssssssssssss: ${transferStatus}`);
+//       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentFilledBottleId !== "") {
+//         unloadedStock[currentFilledBottleId] = (unloadedStock[currentFilledBottleId] ?? 0) + filledQty;
+//         if (filledBottleId === null) filledBottleId = currentFilledBottleId;
+//       }
+//       const emptyQty = data["EMPTY_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentEmptyBottleId = data["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentEmptyBottleId !== "") {
+//         unloadedStock[currentEmptyBottleId] = (unloadedStock[currentEmptyBottleId] ?? 0) + emptyQty;
+//         if (emptyBottleId === null) emptyBottleId = currentEmptyBottleId;
+//       }
+//       const other = data["OTHER_PRODUCTS"];
+//       if (other) {
+//         let hasDamageInThisUnload = false;
+//         for (const p of other) {
+//           const pid = p["productId"] ?? "";
+//           const qty = p["quantity"] ?? 0;
+//           const productCategory = p["productCategory"] ?? "";
+//           if (pid !== "") unloadedStock[pid] = (unloadedStock[pid] ?? 0) + qty;
+//           if (productCategory.includes("Damage")) hasDamageInThisUnload = true;
+//         }
+
+//         if (hasDamageInThisUnload && transferId) {
+//           console.log(`Marking damage as UNLOADED for TRANSFER_ID: ${transferId}`);
+
+//           for (const damageDoc of damageSnapshot.docs) {
+//             const damageData = damageDoc.data();
+//             const damageTransferId = damageData["TRANSFER_ID"] ?? "";
+
+//             if (damageTransferId === transferId && damageTransferId !== "") {
+//               console.log(`Updating damage doc ${damageDoc.id} to UNLOADED: YES`);
+//               await damageDoc.ref.set({ UNLOADED: "YES" }, { merge: true });
+//             } else {
+//               console.log(`Skipping damage doc ${damageDoc.id} - TRANSFER_ID doesn't match`);
+//             }
+//           }
+//         }
+//       }
+//     }
+
+//     // SENT stock processing
+//     for (const d of sentSnapshot.docs) {
+//       const data = d.data();
+//       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentFilledBottleId !== "") {
+//         sentStock[currentFilledBottleId] = (sentStock[currentFilledBottleId] ?? 0) + filledQty;
+//         if (filledBottleId === null) filledBottleId = currentFilledBottleId;
+//       }
+//       const emptyQty = data["EMPTY_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentEmptyBottleId = data["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentEmptyBottleId !== "") {
+//         sentStock[currentEmptyBottleId] = (sentStock[currentEmptyBottleId] ?? 0) + emptyQty;
+//         if (emptyBottleId === null) emptyBottleId = currentEmptyBottleId;
+//       }
+//       const other = data["OTHER_PRODUCTS"];
+//       if (other) {
+//         for (const p of other) {
+//           const pid = p["productId"] ?? "";
+//           const qty = p["quantity"] ?? 0;
+//           if (pid !== "") sentStock[pid] = (sentStock[pid] ?? 0) + qty;
+//         }
+//       }
+//     }
+
+//     // DAMAGE stock processing
+//     let totalDamagedFilled = 0;
+//     let totalDamagedEmpty = 0;
+
+//     for (const damageDoc of damageSnapshot.docs) {
+//       const damageData = damageDoc.data();
+//       console.log(`Processing damage document: ${damageDoc.id}`);
+
+//       const damagedFilledQty = damageData["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       totalDamagedFilled += damagedFilledQty;
+
+//       const damagedEmptyQty = damageData["EMPTY_FIVE_GALLON_BOTTLE"] ?? 0;
+//       totalDamagedEmpty += damagedEmptyQty;
+
+//       console.log(`Damage - Filled: ${damagedFilledQty}, Empty: ${damagedEmptyQty}`);
+
+//       const damageFilledBottleId = damageData["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       const damageEmptyBottleId = damageData["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+
+//       if (damageFilledBottleId !== "" && damagedFilledQty > 0) {
+//         damageStock[damageFilledBottleId] = (damageStock[damageFilledBottleId] ?? 0) + damagedFilledQty;
+//       }
+//       if (damageEmptyBottleId !== "" && damagedEmptyQty > 0) {
+//         damageStock[damageEmptyBottleId] = (damageStock[damageEmptyBottleId] ?? 0) + damagedEmptyQty;
+//       }
+//     }
+//     console.log(`Damage calculation complete - Total damaged filled: ${totalDamagedFilled}, Total damaged empty: ${totalDamagedEmpty}`);
+
+//     // STOCK CALCULATION: LOADED - (UNLOADED + SENT + DAMAGE)
+//     const finalStock = {};
+//     const allIds = new Set([
+//       ...Object.keys(loadedStock),
+//       ...Object.keys(unloadedStock),
+//       ...Object.keys(sentStock),
+//       ...Object.keys(damageStock),
+//     ]);
+
+//     for (const productId of allIds) {
+//       const loaded = loadedStock[productId] ?? 0;
+//       const unloaded = unloadedStock[productId] ?? 0;
+//       const sent = sentStock[productId] ?? 0;
+//       const damaged = damageStock[productId] ?? 0;
+//       finalStock[productId] = loaded - (unloaded + sent + damaged);
+//     }
+
+//     for (const [key, value] of Object.entries(finalStock)) {
+//       console.log(`   Product ${key}: ${value}`);
+//     }
+//     console.log(`Basic stock calculation complete - LOADED: ${Object.keys(loadedStock).length} items, UNLOADED: ${Object.keys(unloadedStock).length} items, SENT: ${Object.keys(sentStock).length} items`);
+
+//     // SALES DATA INTEGRATION
+//     console.log("Fetching sales data for stock calculation...");
+//     let salesFilledBottles = 0;
+//     let salesReturnBottles = 0;
+//     let focBottles = 0;
+//     const salesProducts = {};
+
+//     for (const salesDoc of salesSnapshot.docs) {
+//       const salesData = salesDoc.data();
+//       console.log(`Processing sales document: ${salesDoc.id}`);
+
+//       const filledQty = salesData["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       salesFilledBottles += filledQty;
+//       console.log(`Sales filled bottles: ${filledQty}`);
+
+//       const focQty = salesData["FOC_BOTTLES"] ?? 0;
+//       const marketingFocQty = salesData["M_FOC_BOTTLES"] ?? 0;
+//       focBottles += focQty + marketingFocQty;
+
+//       const returnQty = salesData["RETURN_BOTTLES"] ?? 0;
+//       salesReturnBottles += returnQty;
+//       console.log(`Sales return bottles: ${returnQty}`);
+
+//       const products = salesData["PRODUCTS"];
+//       if (products) {
+//         console.log(`Found ${Object.keys(products).length} product types in sales`);
+//         for (const [productName, productData] of Object.entries(products)) {
+//           const productId = productData["PRODUCT_ID"] ?? "";
+//           const quantity = productData["QUANTITY"] ?? 0;
+//           const focCount = productData["FOC"] ?? 0;
+//           const totalQty = quantity + focCount;
+//           const agreementType = (productData["AGREEMENT_TYPE"] ?? "").toString();
+//           const returnProductId = productData["RETURN_PRODUCT_ID"] ?? "";
+
+//           if (productId !== "") {
+//             let targetProductId = productId;
+//             console.log(`Product: ${productName}, ID: ${productId}, Qty: ${quantity}, Agreement: ${agreementType}`);
+
+//             const agreementUpper = agreementType.toUpperCase();
+//             if ((agreementUpper === "RETURN" || agreementUpper === "CANCEL") && returnProductId !== "") {
+//               targetProductId = returnProductId;
+//             }
+//             switch (agreementUpper) {
+//               case "NEW":
+//               case "NIL":
+//               case "EXTRA":
+//                 salesProducts[targetProductId] = (salesProducts[targetProductId] ?? 0) - totalQty;
+//                 console.log(`${agreementType} - Decremented ${quantity} for ${targetProductId}`);
+//                 break;
+//               case "CANCEL":
+//               case "RETURN":
+//                 salesProducts[targetProductId] = (salesProducts[targetProductId] ?? 0) + totalQty;
+//                 console.log(`${agreementType} - Incremented ${quantity} for ${targetProductId}`);
+//                 break;
+//             }
+//           }
+//         }
+//       }
+
+//       const couponData = salesData["COUPON_DATA"];
+//       if (couponData) {
+//         for (const [couponName, couponInfo] of Object.entries(couponData)) {
+//           const couponQuantity = couponInfo["QUANTITY"] ?? 0;
+//           if (couponName.includes("J Coupon- 28+Cooler") || couponName.includes("U Coupon Cooler - 11")) {
+//             const targetProductId = "1747819277742";
+//             salesProducts[targetProductId] = (salesProducts[targetProductId] ?? 0) - couponQuantity;
+//             console.log(`COUPON SALE - ${couponName} matched`);
+//             console.log(`Reduced ${couponQuantity} from stock of ProductID: ${targetProductId}`);
+//           }
+//         }
+//       }
+//     }
+
+//     // FINAL STOCK CALCULATION: STOCK + SALES ADJUSTMENTS
+//     if (filledBottleId !== null) {
+//       finalStock[filledBottleId] = (finalStock[filledBottleId] ?? 0) - (salesFilledBottles + focBottles);
+//       console.log(`Final filled bottle stock for ${filledBottleId}: ${finalStock[filledBottleId]} (after deducting ${salesFilledBottles} sales)`);
+//     }
+
+//     // EMPTY bottles: increment — NOTE: no FOC deduction here (matches original Dart)
+//     if (emptyBottleId !== null) {
+//       finalStock[emptyBottleId] = (finalStock[emptyBottleId] ?? 0) + salesReturnBottles;
+//       console.log(`Final empty bottle stock for ${emptyBottleId}: ${finalStock[emptyBottleId]} (after adding ${salesReturnBottles} returns)`);
+//     }
+
+//     for (const [productId, calculatedQuantity] of Object.entries(salesProducts)) {
+//       finalStock[productId] = (finalStock[productId] ?? 0) + calculatedQuantity;
+//       console.log(`Final stock for product ${productId}: ${finalStock[productId]} (adjustment: ${calculatedQuantity})`);
+//     }
+//     console.log(`Sales calculation complete - Filled bottles sold: ${salesFilledBottles}, Return bottles: ${salesReturnBottles}, Products processed: ${Object.keys(salesProducts).length}`);
+
+//     // BATCH WRITE OPERATIONS
+//     const batch = db.batch();
+//     const mainDocUpdate = {};
+
+//     if (filledBottleId !== null && filledBottleId in finalStock) {
+//       mainDocUpdate["FILLED_FIVE_GALLON_BOTTLE_STOCK"] = finalStock[filledBottleId];
+//     }
+//     if (emptyBottleId !== null && emptyBottleId in finalStock) {
+//       mainDocUpdate["EMPTY_FIVE_GALLON_BOTTLE_STOCK"] = finalStock[emptyBottleId];
+//     }
+
+//     if (Object.keys(mainDocUpdate).length > 0) {
+//       batch.update(db.collection("STOCKS").doc(stockDocId), mainDocUpdate);
+//     }
+
+//     // PARALLEL PRODUCT QUERIES
+//     const productIds = Object.keys(finalStock);
+//     const productQueries = productIds.map((productId) =>
+//       stockRef.collection("PRODUCTS").where("PRODUCT_ID", "==", productId).get()
+//     );
+
+//     if (productQueries.length > 0) {
+//       const productResults = await Promise.all(productQueries);
+
+//       for (let i = 0; i < productResults.length; i++) {
+//         const productQuery = productResults[i];
+//         const productId = productIds[i];
+//         const stockValue = finalStock[productId];
+
+//         if (!productQuery.empty) {
+//           batch.update(productQuery.docs[0].ref, {
+//             STOCK: stockValue,
+//             LAST_UPDATE: Timestamp.now(),
+//           });
+//           console.log(`✅ STOCK updated for productId: ${productId} → ${stockValue}`);
+//         } else {
+//           console.log(`❌ NO DOC FOUND in PRODUCTS subcollection for productId: ${productId}`);
+
+//           await db
+//             .collection("STOCK_NOT_UPDATING")
+//             .doc(transferDocId)
+//             .set(
+//               {
+//                 TRANSFER_DOC_ID: transferDocId,
+//                 PRODUCT_ID: productId,
+//                 EXPECTED_STOCK: stockValue,
+//                 STOCK_DOC_ID: stockDocId,
+//                 USER_ID: userId,
+//                 ADDED_DATE: new Date().toISOString(),
+//                 ADDED_DATE_INDIA: Timestamp.now(),
+//                 REASON: "PRODUCT doc not found in STOCKS subcollection",
+//               },
+//               { merge: true }
+//             );
+//         }
+//       }
+//     }
+
+//     await batch.commit();
+
+//     if (from === "executive") {
+//       await decrementSenderStockExecutive(executiveId ?? "");
+//     } else if (from === "driver") {
+//       await decrementSenderStockDriver(routeId ?? "", driverId ?? "", routeNumber ?? "", regionId ?? "");
+//     } else if (from === "region") {
+//       await decrementSenderStockRegionExe(regionId ?? "");
+//     }
+
+//     console.log("Stock updated successfully: LOADED - (UNLOADED + SENT) + SALES_ADJUSTMENTS");
+//   } catch (e) {
+//     console.log(`Error in incrementReceiverStockExecutive: ${e}`);
+//     throw e;
+//   }
+// }
+
+
 const admin = require("../firebase");
 const db = admin.firestore();
 const { Timestamp } = require("firebase-admin/firestore");
@@ -29,20 +455,84 @@ async function incrementInStockExecutive({
   transferDocId,
   userId, // equivalent of prefs.getString('userId') — passed from client, no device prefs on server
 }) {
+  // ─────────────────────────────────────────────────────────────────────
+  // DEBUG LOG SETUP (NEW — does not affect any existing logic/return values)
+  // One debug doc created per function call. All fields are written via
+  // merge:true so we build up a full picture of this execution even if
+  // it exits early (e.g. stockDoc.empty) or throws.
+  // ─────────────────────────────────────────────────────────────────────
+  const debugDocId = `${transferDocId || "NO_TRANSFER_DOC_ID"}_${Date.now()}`;
+  const debugRef = db.collection("STOCK_UPDATE_DEBUG_LOGS").doc(debugDocId);
+
+  async function debugLog(fields) {
+    try {
+      await debugRef.set(
+        {
+          ...fields,
+          LAST_WRITE_AT: Timestamp.now(),
+        },
+        { merge: true }
+      );
+    } catch (logErr) {
+      console.log(`⚠️ debugLog write failed: ${logErr}`);
+    }
+  }
+
+  // Initial debug entry: capture every input param exactly as received
+  await debugLog({
+    CALLED_AT: Timestamp.now(),
+    INPUT_transferToExecutiveId: transferToExecutiveId ?? null,
+    INPUT_executiveId: executiveId ?? null,
+    INPUT_regionId: regionId ?? null,
+    INPUT_routeId: routeId ?? null,
+    INPUT_driverId: driverId ?? null,
+    INPUT_routeNumber: routeNumber ?? null,
+    INPUT_from: from ?? null,
+    INPUT_transferDocId: transferDocId ?? null,
+    INPUT_userId: userId ?? null,
+    STATUS: "STARTED",
+  });
+
   try {
     console.log("stock transfer ......................");
     console.log(` User ID: ${userId}`);
 
     const { startDate, endDate } = getTodayRange();
 
+    // NEW: log the computed date range used for all "today" queries
+    await debugLog({
+      QUERY_START_DATE: startDate,
+      QUERY_END_DATE: endDate,
+    });
+
     const stockDoc = await db.collection("STOCKS").where("TYPE_ID", "==", userId).get();
+
+    // NEW: log whether a STOCKS doc was found for this userId
+    await debugLog({
+      STOCKS_QUERY_TYPE_ID_USED: userId ?? null,
+      STOCKS_DOC_FOUND: !stockDoc.empty,
+      STOCKS_DOC_COUNT_MATCHED: stockDoc.size,
+    });
 
     if (stockDoc.empty) {
       console.log(`No STOCK document found for executive ${userId}`);
+
+      // NEW: this is the silent-return path — log it explicitly so it is
+      // now visible/searchable in Firestore instead of only in console logs
+      await debugLog({
+        STATUS: "EXITED_EARLY_NO_STOCKS_DOC",
+        EXIT_REASON: `No STOCKS document found where TYPE_ID == "${userId}"`,
+      });
+
       return;
     }
     const stockDocId = stockDoc.docs[0].id;
     const stockRef = db.collection("STOCKS").doc(stockDocId);
+
+    // NEW: log which STOCKS doc was resolved
+    await debugLog({
+      STOCKS_DOC_ID_RESOLVED: stockDocId,
+    });
 
     const loadedStock = {};
     const unloadedStock = {};
@@ -100,6 +590,20 @@ async function incrementInStockExecutive({
     const results = await Promise.all(futures);
 
     const [loadedSnapshot, unloadedSnapshot, sentSnapshot, damageSnapshot, salesSnapshot] = results;
+
+    // NEW: log the raw doc counts returned by each of the 5 parallel queries
+    await debugLog({
+      QUERY_COUNT_LOADED: loadedSnapshot.size,
+      QUERY_COUNT_UNLOADED: unloadedSnapshot.size,
+      QUERY_COUNT_SENT: sentSnapshot.size,
+      QUERY_COUNT_DAMAGE: damageSnapshot.size,
+      QUERY_COUNT_SALES: salesSnapshot.size,
+      QUERY_COUNT_LOADED_DOC_IDS: loadedSnapshot.docs.map((d) => d.id),
+      QUERY_COUNT_UNLOADED_DOC_IDS: unloadedSnapshot.docs.map((d) => d.id),
+      QUERY_COUNT_SENT_DOC_IDS: sentSnapshot.docs.map((d) => d.id),
+      QUERY_COUNT_DAMAGE_DOC_IDS: damageSnapshot.docs.map((d) => d.id),
+      QUERY_COUNT_SALES_DOC_IDS: salesSnapshot.docs.map((d) => d.id),
+    });
 
     console.log("LOADED QUERY RESULT:");
     for (const d of loadedSnapshot.docs) {
@@ -236,6 +740,19 @@ async function incrementInStockExecutive({
     }
     console.log(`Damage calculation complete - Total damaged filled: ${totalDamagedFilled}, Total damaged empty: ${totalDamagedEmpty}`);
 
+    // NEW: log the four raw accumulator maps + resolved bottle IDs before
+    // final stock is computed
+    await debugLog({
+      MAP_loadedStock: loadedStock,
+      MAP_unloadedStock: unloadedStock,
+      MAP_sentStock: sentStock,
+      MAP_damageStock: damageStock,
+      FILLED_BOTTLE_ID_RESOLVED: filledBottleId,
+      EMPTY_BOTTLE_ID_RESOLVED: emptyBottleId,
+      TOTAL_DAMAGED_FILLED: totalDamagedFilled,
+      TOTAL_DAMAGED_EMPTY: totalDamagedEmpty,
+    });
+
     // STOCK CALCULATION: LOADED - (UNLOADED + SENT + DAMAGE)
     const finalStock = {};
     const allIds = new Set([
@@ -257,6 +774,13 @@ async function incrementInStockExecutive({
       console.log(`   Product ${key}: ${value}`);
     }
     console.log(`Basic stock calculation complete - LOADED: ${Object.keys(loadedStock).length} items, UNLOADED: ${Object.keys(unloadedStock).length} items, SENT: ${Object.keys(sentStock).length} items`);
+
+    // NEW: log finalStock right after the base LOADED - (UNLOADED+SENT+DAMAGE) calc,
+    // BEFORE sales adjustments are applied — useful to isolate which stage
+    // introduces a discrepancy
+    await debugLog({
+      MAP_finalStock_AFTER_BASE_CALC: finalStock,
+    });
 
     // SALES DATA INTEGRATION
     console.log("Fetching sales data for stock calculation...");
@@ -331,6 +855,14 @@ async function incrementInStockExecutive({
       }
     }
 
+    // NEW: log all sales-derived aggregates before they are applied to finalStock
+    await debugLog({
+      SALES_salesFilledBottles: salesFilledBottles,
+      SALES_salesReturnBottles: salesReturnBottles,
+      SALES_focBottles: focBottles,
+      MAP_salesProducts: salesProducts,
+    });
+
     // FINAL STOCK CALCULATION: STOCK + SALES ADJUSTMENTS
     if (filledBottleId !== null) {
       finalStock[filledBottleId] = (finalStock[filledBottleId] ?? 0) - (salesFilledBottles + focBottles);
@@ -349,6 +881,12 @@ async function incrementInStockExecutive({
     }
     console.log(`Sales calculation complete - Filled bottles sold: ${salesFilledBottles}, Return bottles: ${salesReturnBottles}, Products processed: ${Object.keys(salesProducts).length}`);
 
+    // NEW: log the fully-final finalStock map (this is the map that drives
+    // every write below — STOCKS main doc + PRODUCTS subcollection)
+    await debugLog({
+      MAP_finalStock_AFTER_SALES_ADJUSTMENT: finalStock,
+    });
+
     // BATCH WRITE OPERATIONS
     const batch = db.batch();
     const mainDocUpdate = {};
@@ -364,11 +902,27 @@ async function incrementInStockExecutive({
       batch.update(db.collection("STOCKS").doc(stockDocId), mainDocUpdate);
     }
 
+    // NEW: log exactly what will be written to the main STOCKS doc
+    await debugLog({
+      MAIN_DOC_UPDATE_PAYLOAD: mainDocUpdate,
+      MAIN_DOC_UPDATE_WILL_RUN: Object.keys(mainDocUpdate).length > 0,
+    });
+
     // PARALLEL PRODUCT QUERIES
     const productIds = Object.keys(finalStock);
     const productQueries = productIds.map((productId) =>
       stockRef.collection("PRODUCTS").where("PRODUCT_ID", "==", productId).get()
     );
+
+    // NEW: log the full list of productIds that will be looked up in PRODUCTS
+    await debugLog({
+      PRODUCT_IDS_TO_UPDATE: productIds,
+      PRODUCT_IDS_TO_UPDATE_COUNT: productIds.length,
+    });
+
+    // NEW: running collectors for a single summarized write at the end of this stage
+    const debugProductResultsFound = [];
+    const debugProductResultsNotFound = [];
 
     if (productQueries.length > 0) {
       const productResults = await Promise.all(productQueries);
@@ -384,8 +938,21 @@ async function incrementInStockExecutive({
             LAST_UPDATE: Timestamp.now(),
           });
           console.log(`✅ STOCK updated for productId: ${productId} → ${stockValue}`);
+
+          // NEW: collect for debug summary
+          debugProductResultsFound.push({
+            PRODUCT_ID: productId,
+            PRODUCT_DOC_ID: productQuery.docs[0].id,
+            STOCK_VALUE_SET: stockValue,
+          });
         } else {
           console.log(`❌ NO DOC FOUND in PRODUCTS subcollection for productId: ${productId}`);
+
+          // NEW: collect for debug summary
+          debugProductResultsNotFound.push({
+            PRODUCT_ID: productId,
+            EXPECTED_STOCK: stockValue,
+          });
 
           await db
             .collection("STOCK_NOT_UPDATING")
@@ -407,7 +974,22 @@ async function incrementInStockExecutive({
       }
     }
 
+    // NEW: log product-level resolution summary (which PRODUCT_IDs were
+    // found/updated vs which were missing from PRODUCTS subcollection)
+    await debugLog({
+      PRODUCTS_FOUND_AND_UPDATED: debugProductResultsFound,
+      PRODUCTS_FOUND_AND_UPDATED_COUNT: debugProductResultsFound.length,
+      PRODUCTS_NOT_FOUND: debugProductResultsNotFound,
+      PRODUCTS_NOT_FOUND_COUNT: debugProductResultsNotFound.length,
+    });
+
     await batch.commit();
+
+    // NEW: log that batch.commit() completed without throwing
+    await debugLog({
+      BATCH_COMMIT_SUCCESS: true,
+      BATCH_COMMIT_AT: Timestamp.now(),
+    });
 
     if (from === "executive") {
       await decrementSenderStockExecutive(executiveId ?? "");
@@ -417,12 +999,30 @@ async function incrementInStockExecutive({
       await decrementSenderStockRegionExe(regionId ?? "");
     }
 
+    // NEW: log which sender-side decrement branch was taken
+    await debugLog({
+      SENDER_DECREMENT_BRANCH_TAKEN: from ?? null,
+      STATUS: "COMPLETED_SUCCESS",
+    });
+
     console.log("Stock updated successfully: LOADED - (UNLOADED + SENT) + SALES_ADJUSTMENTS");
   } catch (e) {
     console.log(`Error in incrementReceiverStockExecutive: ${e}`);
+
+    // NEW: log the error so failures are visible in Firestore, not just
+    // in ephemeral function logs
+    await debugLog({
+      STATUS: "ERROR",
+      ERROR_MESSAGE: e && e.message ? e.message : String(e),
+      ERROR_STACK: e && e.stack ? e.stack : null,
+    });
+
     throw e;
   }
 }
+
+
+
 
 // ═══════════════════════════════════════════════════════════════════════
 // 2) decrementSenderStockExecutive
