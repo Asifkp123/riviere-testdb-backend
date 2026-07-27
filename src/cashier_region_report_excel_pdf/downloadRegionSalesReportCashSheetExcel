@@ -174,7 +174,7 @@ async function fetchRegionSalesCashSheetSummaryData({
     ] = await Promise.all([
         db.collection("STAFF_DETAILS")
             .where("STAFF_REGION_ID", "==", regionId)
-            .where("STAFF_JOB_ROLE", "==", "Sales Executive")
+            .where("STAFF_JOB_ROLE", "in", ["Sales Executive", "Salesman", "Driver"])
             .get(),
         billsQueryDate.get(),
         billsQueryStr.get(),
@@ -205,14 +205,24 @@ async function fetchRegionSalesCashSheetSummaryData({
 
     const executiveNames = {};
     const executiveIds = {};
+    const staffNames = {};
+    const staffRoles = {};
+    const staffRoutes = {};
 
     for (const doc of executivesSnapshot.docs) {
         const data = doc.data();
         const name = data.STAFF_NAME ? data.STAFF_NAME.toString().trim() : "";
         const sid = data.STAFF_ID ? data.STAFF_ID.toString().trim() : "";
         const routes = data.STAFF_ROUTE || [];
+        const role = data.STAFF_JOB_ROLE ? data.STAFF_JOB_ROLE.toString().trim() : "";
 
-        if (Array.isArray(routes)) {
+        if (sid) {
+            staffNames[sid] = name;
+            staffRoles[sid] = role;
+            staffRoutes[sid] = routes;
+        }
+
+        if (role === "Sales Executive" && Array.isArray(routes)) {
             for (const r of routes) {
                 const cleanRoute = r.toString().trim();
                 if (cleanRoute) {
@@ -269,10 +279,13 @@ async function fetchRegionSalesCashSheetSummaryData({
     if (!selectedSalesExecutiveId || selectedSalesExecutiveId.trim() === "" || selectedSalesExecutiveId === "All") {
         for (const doc of executivesSnapshot.docs) {
             const data = doc.data();
-            const name = data.STAFF_NAME ? data.STAFF_NAME.toString().trim() : "";
-            const sid = data.STAFF_ID ? data.STAFF_ID.toString().trim() : "";
-            if (sid) {
-                getExecutiveEntry(sid, name);
+            const role = data.STAFF_JOB_ROLE ? data.STAFF_JOB_ROLE.toString().trim() : "";
+            if (role === "Sales Executive") {
+                const name = data.STAFF_NAME ? data.STAFF_NAME.toString().trim() : "";
+                const sid = data.STAFF_ID ? data.STAFF_ID.toString().trim() : "";
+                if (sid) {
+                    getExecutiveEntry(sid, name);
+                }
             }
         }
     } else {
@@ -304,15 +317,8 @@ async function fetchRegionSalesCashSheetSummaryData({
         const execId = executiveIds[route] ?? "";
         const execName = executiveNames[route] ?? "";
 
-        let sid = execId !== "" ? execId : originalId;
-        let sname = execName !== "" ? execName : originalName;
-
-        if (selectedSalesExecutiveId && selectedSalesExecutiveId !== "All") {
-            if (originalId === selectedSalesExecutiveId) {
-                sid = originalId;
-                sname = originalName;
-            }
-        }
+        const sid = originalId && originalId !== "Unknown" ? originalId : (execId ? execId : "Unknown");
+        const sname = originalName && originalName !== "Unknown" ? originalName : (execName ? execName : "Unknown");
 
         if (selectedSalesExecutiveId && selectedSalesExecutiveId !== "All" && sid !== selectedSalesExecutiveId) {
             continue;
@@ -320,10 +326,11 @@ async function fetchRegionSalesCashSheetSummaryData({
 
         const amount = toDouble(data.TOTAL_PRICE ?? 0);
 
-        const designation = (data.ADDED_BY_DESIGNATION ?? "").toString().trim().toUpperCase();
-        let isExec = (designation === "SALES EXECUTIVE");
-        if (!designation) {
-            isExec = Object.values(executiveIds).includes(sid);
+        const role = staffRoles[sid];
+        let isExec = (role === "Sales Executive");
+        if (!role) {
+            const designation = (data.ADDED_BY_DESIGNATION ?? "").toString().trim().toUpperCase();
+            isExec = (designation === "SALES EXECUTIVE");
         }
 
         if (isExec) {
@@ -446,8 +453,8 @@ async function fetchRegionSalesCashSheetSummaryData({
         const execId = executiveIds[route] ?? "";
         const execName = executiveNames[route] ?? "";
 
-        let sid = execId !== "" ? execId : originalId;
-        let sname = execName !== "" ? execName : originalName;
+        const sid = originalId && originalId !== "Unknown" ? originalId : (execId ? execId : "Unknown");
+        const sname = originalName && originalName !== "Unknown" ? originalName : (execName ? execName : "Unknown");
 
         if (selectedSalesExecutiveId && selectedSalesExecutiveId !== "All") {
             if (originalId === selectedSalesExecutiveId) {
@@ -463,10 +470,11 @@ async function fetchRegionSalesCashSheetSummaryData({
             continue;
         }
 
-        const designation = (data.ADDED_BY_DESIGNATION ?? "").toString().trim().toUpperCase();
-        let isExec = (designation === "SALES EXECUTIVE");
-        if (!designation) {
-            isExec = Object.values(executiveIds).includes(sid);
+        const role = staffRoles[sid];
+        let isExec = (role === "Sales Executive");
+        if (!role) {
+            const designation = (data.ADDED_BY_DESIGNATION ?? "").toString().trim().toUpperCase();
+            isExec = (designation === "SALES EXECUTIVE");
         }
 
         if (isExec) {
