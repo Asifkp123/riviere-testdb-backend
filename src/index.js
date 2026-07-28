@@ -56,6 +56,7 @@ const sameCustomerReportExcel = require("./same-customer-report-excel");
 const updateAgreementReportExcel = require("./update-agreement-report-excel");
 const dsrClearanceExcelAdmin = require("./dsr-clearance-excel");
 const bulkChangeExcel = require("./bulk-change-excel");
+const { customersPortalHandler, upload } = require("./CustomersPortal/customersPortal")
 const fetchAllSalesCountAndAmounts = require("./finance_manager/fetchAllSalesCountAndAmounts");
 const fetchAllSalesCountAndAmountsRegionWise = require("./finance_manager/fetchAllSalesCountAndAmountsRegionWise");
 const fetchGlobalTotalProductsFromTotalSalesForHC = require("./finance_manager/fetchTotalProductsFromTotalSalesForHC");
@@ -78,6 +79,7 @@ const fetchCouponSalesForBM = require("./branch_manager/fetchCouponSalesForBM");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
 const app = express();
+
 app.use(compression({
   level: 6,
   threshold: 0
@@ -125,7 +127,7 @@ app.get("/api/today-delivery-overview", async (req, res) => {
 
 
 
-
+app.post("/api/import", upload.single("excelFile"), customersPortalHandler);
 app.post("/api/update-five-gallon-stock", (req, res) => updateFiveGallonStock(req, res));
 app.post("/api/update-five-gallon-stock-test", (req, res) => updateFiveGallonStockTest(req, res));
 app.post("/api/decrement-in-stocks", (req, res) => decrementInStocks(req, res));
