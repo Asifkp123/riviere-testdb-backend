@@ -53,6 +53,7 @@ const companyAdjustmentExcelReport = require("./company-adjustment-report-excel"
 const enquiryReportExcel = require("./new-enquiry-excel");
 const phoneOrderReportExcel = require("./phone-order-report-excel");
 const sameCustomerReportExcel = require("./same-customer-report-excel");
+const fetchDeliveryOrderReport = require("./store_manager/fetchDeliveryOrderReport");
 const updateAgreementReportExcel = require("./update-agreement-report-excel");
 const dsrClearanceExcelAdmin = require("./dsr-clearance-excel");
 const bulkChangeExcel = require("./bulk-change-excel");
@@ -175,6 +176,40 @@ app.post("/api/increment-in-stock-executive", async (req, res) => {
     return res.status(500).json({ message: e.message || "Internal server error." });
   }
 });
+app.get("/api/delivery-order-report/data", async (req, res) => {
+  try {
+    const { regionId, fromDate, toDate, selectedRoute, executiveIds, page, limit } = req.query;
+
+    if (!regionId || !fromDate || !toDate) {
+      return res.status(400).json({
+        success: false,
+        message: "regionId, fromDate, and toDate are required query parameters",
+      });
+    }
+
+    const reportData = await fetchDeliveryOrderReport({
+      regionId,
+      startDate: fromDate,
+      endDate: toDate,
+      selectedRoute: selectedRoute || "",
+      executiveIds,
+      page: page || 1,
+      limit: limit || 10,
+    });
+
+    res.status(200).json({
+      success: true,
+      ...reportData,
+    });
+  } catch (error) {
+    console.error("Error fetching delivery order report:", error.message);
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
 
 
 app.get("/api/se-or-route-sales-report-cashier", async (req, res) => {
@@ -1414,6 +1449,8 @@ app.get("/api/finance-manager/coupon-book-sales", async (req, res) => {
   }
 });
 
+
+
 app.get("/api/finance-manager/region-wise-coupon-book-sales", async (req, res) => {
   try {
     const { startDate, endDate, regionId, routeNumber } = req.query;
@@ -1431,6 +1468,8 @@ app.get("/api/finance-manager/region-wise-coupon-book-sales", async (req, res) =
       startDate,
       endDate,
     });
+
+    
 
     return res.status(200).json({
       success: true,
