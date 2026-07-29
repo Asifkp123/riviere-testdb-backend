@@ -34,6 +34,43 @@ async function incrementReceiverStockDriver(req, res) {
     userId,
     transferCancelled,
   } = body;
+
+  // ⭐ NEW DEBUG LOG — setup (does not affect any existing logic/return values)
+  const debugDocId = `${transferToRouteId || "NO_TRANSFER_DOC_ID"}_${Date.now()}`;
+  const debugRef = db.collection("STOCK_UPDATE_DEBUG_LOGS").doc(debugDocId);
+
+  async function debugLog(fields) {
+    try {
+      await debugRef.set(
+        {
+          ...fields,
+          LAST_WRITE_AT: Timestamp.now(),
+        },
+        { merge: true }
+      );
+    } catch (logErr) {
+      console.log(`⚠️ debugLog write failed: ${logErr}`);
+    }
+  }
+
+  await debugLog({
+    CALLED_AT: Timestamp.now(),
+    INPUT_senderRouteId: senderRouteId ?? null,
+    INPUT_senderDriverId: senderDriverId ?? null,
+    INPUT_transferToRouteId: transferToRouteId ?? null,
+    INPUT_transferToExecutiveId: transferToExecutiveId ?? null,
+    INPUT_executiveId: executiveId ?? null,
+    INPUT_regionId: regionId ?? null,
+    INPUT_routeNumber: routeNumber ?? null,
+    INPUT_transferToRouteNumber: transferToRouteNumber ?? null,
+    INPUT_from: from ?? null,
+    INPUT_routeId: routeId ?? null,
+    INPUT_userId: userId ?? null,
+    INPUT_transferCancelled: transferCancelled ?? null,
+    STATUS: "STARTED",
+  });
+  // ⭐ END NEW DEBUG LOG
+
   console.log("╔══════════════════════════════════════════════════════════════╗");
   console.log("║ incrementReceiverStockDriver STARTED                           ║");
   console.log("╚══════════════════════════════════════════════════════════════╝");
@@ -64,6 +101,13 @@ async function incrementReceiverStockDriver(req, res) {
     console.log(`   startDate : ${startDate}`);
     console.log(`   endDate   : ${endDate}`);
 
+    // ⭐ NEW DEBUG LOG — date range
+    await debugLog({
+      QUERY_START_DATE: startDate,
+      QUERY_END_DATE: endDate,
+    });
+    // ⭐ END NEW DEBUG LOG
+
     // ─── STOCKS DOC LOOKUP ───────────────────────────────────────────
     console.log("────────────────────────────────────────────────────────────────");
     console.log(`🔍 Querying STOCKS where TYPE_ID == '${routeId}'...`);
@@ -73,14 +117,36 @@ async function incrementReceiverStockDriver(req, res) {
       .where("TYPE_ID", "==", routeId)
       .get();
 
+    // ⭐ NEW DEBUG LOG — STOCKS query result
+    await debugLog({
+      STOCKS_QUERY_TYPE_ID_USED: routeId ?? null,
+      STOCKS_DOC_FOUND: !stockDoc.empty,
+      STOCKS_DOC_COUNT_MATCHED: stockDoc.size,
+    });
+    // ⭐ END NEW DEBUG LOG
+
   if (stockDoc.empty) {
   console.log(`No STOCK document found for route ${routeId}`);
   console.log(`❌ No STOCK document found for routeId: '${routeId}' — RETURNING`);
+
+  // ⭐ NEW DEBUG LOG — early return path
+  await debugLog({
+    STATUS: "EXITED_EARLY_NO_STOCKS_DOC",
+    EXIT_REASON: `No STOCKS document found where TYPE_ID == "${routeId}"`,
+  });
+  // ⭐ END NEW DEBUG LOG
+
   return res.status(404).json({ message: "No stock document found for this route." });
 }
 
     const stockDocId = stockDoc.docs[0].id;
     console.log(`✅ STOCKS doc found — stockDocId: ${stockDocId}`);
+
+    // ⭐ NEW DEBUG LOG — resolved stockDocId
+    await debugLog({
+      STOCKS_DOC_ID_RESOLVED: stockDocId,
+    });
+    // ⭐ END NEW DEBUG LOG
 
     const loadedStock = {};
     const unloadedStock = {};
@@ -168,6 +234,23 @@ async function incrementReceiverStockDriver(req, res) {
     console.log(`   [3] DAMAGE docs      : ${damageSnapshot.size}`);
     console.log(`   [4] SALES docs       : ${salesSnapshot.size}`);
     console.log(`   [5] SVC_RETURN docs  : ${serviceReturnSnapshot.size}`);
+
+    // ⭐ NEW DEBUG LOG — parallel query results
+    await debugLog({
+      QUERY_COUNT_LOADED: loadedSnapshot.size,
+      QUERY_COUNT_UNLOADED: unloadedSnapshot.size,
+      QUERY_COUNT_SENT: sentSnapshot.size,
+      QUERY_COUNT_DAMAGE: damageSnapshot.size,
+      QUERY_COUNT_SALES: salesSnapshot.size,
+      QUERY_COUNT_SVC_RETURN: serviceReturnSnapshot.size,
+      QUERY_COUNT_LOADED_DOC_IDS: loadedSnapshot.docs.map((d) => d.id),
+      QUERY_COUNT_UNLOADED_DOC_IDS: unloadedSnapshot.docs.map((d) => d.id),
+      QUERY_COUNT_SENT_DOC_IDS: sentSnapshot.docs.map((d) => d.id),
+      QUERY_COUNT_DAMAGE_DOC_IDS: damageSnapshot.docs.map((d) => d.id),
+      QUERY_COUNT_SALES_DOC_IDS: salesSnapshot.docs.map((d) => d.id),
+      QUERY_COUNT_SVC_RETURN_DOC_IDS: serviceReturnSnapshot.docs.map((d) => d.id),
+    });
+    // ⭐ END NEW DEBUG LOG
 
     // ─── LOADED STOCK PROCESSING ───────────────────────────────────────
     console.log("────────────────────────────────────────────────────────────────");
@@ -320,6 +403,19 @@ async function incrementReceiverStockDriver(req, res) {
 
     console.log(`Damage calculation complete - Total damaged filled: ${totalDamagedFilled}, Total damaged empty: ${totalDamagedEmpty}`);
 
+    // ⭐ NEW DEBUG LOG — raw accumulator maps before final stock is computed
+    await debugLog({
+      MAP_loadedStock: loadedStock,
+      MAP_unloadedStock: unloadedStock,
+      MAP_sentStock: sentStock,
+      MAP_damageStock: damageStock,
+      FILLED_BOTTLE_ID_RESOLVED: filledBottleId,
+      EMPTY_BOTTLE_ID_RESOLVED: emptyBottleId,
+      TOTAL_DAMAGED_FILLED: totalDamagedFilled,
+      TOTAL_DAMAGED_EMPTY: totalDamagedEmpty,
+    });
+    // ⭐ END NEW DEBUG LOG
+
     // ─── BASIC FINAL STOCK CALCULATION ─────────────────────────────────
     const finalStock = {};
     const allIds = new Set([
@@ -347,6 +443,12 @@ async function incrementReceiverStockDriver(req, res) {
     }
 
     console.log(`Basic stock calculation complete - LOADED: ${Object.keys(loadedStock).length} items, UNLOADED: ${Object.keys(unloadedStock).length} items, SENT: ${Object.keys(sentStock).length} items`);
+
+    // ⭐ NEW DEBUG LOG — finalStock right after base calc, before sales adjustments
+    await debugLog({
+      MAP_finalStock_AFTER_BASE_CALC: finalStock,
+    });
+    // ⭐ END NEW DEBUG LOG
 
     // ─── SALES DATA INTEGRATION ────────────────────────────────────────
     console.log("Fetching sales data for stock calculation...");
@@ -449,6 +551,16 @@ async function incrementReceiverStockDriver(req, res) {
       }
     }
 
+    // ⭐ NEW DEBUG LOG — sales-derived aggregates before they're applied to finalStock
+    await debugLog({
+      SALES_salesFilledBottles: salesFilledBottles,
+      SALES_salesReturnBottles: salesReturnBottles,
+      SALES_focBottles: focBottles,
+      SALES_totalFocDeduction: totalFocDeduction,
+      MAP_salesProducts: salesProducts,
+    });
+    // ⭐ END NEW DEBUG LOG
+
     // ─── FINAL STOCK CALCULATION: STOCK + SALES ADJUSTMENTS ───────────
     if (filledBottleId !== null) {
       finalStock[filledBottleId] = (finalStock[filledBottleId] ?? 0) - (salesFilledBottles + focBottles);
@@ -484,6 +596,12 @@ async function incrementReceiverStockDriver(req, res) {
     }
     console.log(`Sales calculation complete - Filled bottles sold: ${salesFilledBottles}, Return bottles: ${salesReturnBottles}, Products processed: ${Object.keys(salesProducts).length}`);
 
+    // ⭐ NEW DEBUG LOG — fully-final finalStock map after sales adjustment
+    await debugLog({
+      MAP_finalStock_AFTER_SALES_ADJUSTMENT: finalStock,
+    });
+    // ⭐ END NEW DEBUG LOG
+
     // ─── BATCH WRITE OPERATIONS ─────────────────────────────────────────
     const batch = db.batch();
     const mainDocUpdate = {};
@@ -498,6 +616,13 @@ async function incrementReceiverStockDriver(req, res) {
       batch.update(db.collection("STOCKS").doc(stockDocId), mainDocUpdate);
     }
 
+    // ⭐ NEW DEBUG LOG — exactly what will be written to the main STOCKS doc
+    await debugLog({
+      MAIN_DOC_UPDATE_PAYLOAD: mainDocUpdate,
+      MAIN_DOC_UPDATE_WILL_RUN: Object.keys(mainDocUpdate).length > 0,
+    });
+    // ⭐ END NEW DEBUG LOG
+
     // ─── PRODUCT SUBCOLLECTION QUERIES ─────────────────────────────────
     console.log("────────────────────────────────────────────────────────────────");
     console.log(`🔍 QUERYING PRODUCTS SUBCOLLECTION for ${Object.keys(finalStock).length} products`);
@@ -507,6 +632,18 @@ async function incrementReceiverStockDriver(req, res) {
     const productQueries = productIds.map((productId) =>
       stockRef.collection("PRODUCTS").where("PRODUCT_ID", "==", productId).get()
     );
+
+    // ⭐ NEW DEBUG LOG — product IDs that will be looked up
+    await debugLog({
+      PRODUCT_IDS_TO_UPDATE: productIds,
+      PRODUCT_IDS_TO_UPDATE_COUNT: productIds.length,
+    });
+    // ⭐ END NEW DEBUG LOG
+
+    // ⭐ NEW DEBUG LOG — collectors for a single summarized write at end of this stage
+    const debugProductResultsFound = [];
+    const debugProductResultsNotFound = [];
+    // ⭐ END NEW DEBUG LOG
 
     if (productQueries.length > 0) {
       const productResults = await Promise.all(productQueries);
@@ -522,9 +659,33 @@ async function incrementReceiverStockDriver(req, res) {
             STOCK: stockValue,
             LAST_UPDATE: Timestamp.now(),
           });
+
+          // ⭐ NEW DEBUG LOG — collect found product for summary
+          debugProductResultsFound.push({
+            PRODUCT_ID: productId,
+            PRODUCT_DOC_ID: productQuery.docs[0].id,
+            STOCK_VALUE_SET: stockValue,
+          });
+          // ⭐ END NEW DEBUG LOG
+        } else {
+          // ⭐ NEW DEBUG LOG — collect not-found product for summary
+          debugProductResultsNotFound.push({
+            PRODUCT_ID: productId,
+            EXPECTED_STOCK: stockValue,
+          });
+          // ⭐ END NEW DEBUG LOG
         }
       }
     }
+
+    // ⭐ NEW DEBUG LOG — product-level resolution summary
+    await debugLog({
+      PRODUCTS_FOUND_AND_UPDATED: debugProductResultsFound,
+      PRODUCTS_FOUND_AND_UPDATED_COUNT: debugProductResultsFound.length,
+      PRODUCTS_NOT_FOUND: debugProductResultsNotFound,
+      PRODUCTS_NOT_FOUND_COUNT: debugProductResultsNotFound.length,
+    });
+    // ⭐ END NEW DEBUG LOG
 
     // ✅ SERVICE_RETURN processing
     const serviceReturnProducts = {};
@@ -584,12 +745,39 @@ async function incrementReceiverStockDriver(req, res) {
       }
     }
 
+    // ⭐ NEW DEBUG LOG — service return processing summary
+    await debugLog({
+      MAP_serviceReturnProducts: serviceReturnProducts,
+      MAP_finalStock_AFTER_SERVICE_RETURN: finalStock,
+    });
+    // ⭐ END NEW DEBUG LOG
+
     console.log(`🔍 [DEBUG] About to commit — transferCancelled: ${transferCancelled}`);
+
+    // ⭐ NEW DEBUG LOG — transferCancelled flag right before commit decision
+    await debugLog({
+      TRANSFER_CANCELLED_FLAG: transferCancelled ?? null,
+    });
+    // ⭐ END NEW DEBUG LOG
+
     if (transferCancelled) {
+      // ⭐ NEW DEBUG LOG — exiting before commit due to cancellation
+      await debugLog({
+        STATUS: "EXITED_TRANSFER_CANCELLED_BEFORE_COMMIT",
+      });
+      // ⭐ END NEW DEBUG LOG
+
       return res.status(200).json({ message: "Transfer cancelled." });
     }
     console.log("✅ [DEBUG] COMMIT PROCEEDING — transferCancelled is false");
     await batch.commit();
+
+    // ⭐ NEW DEBUG LOG — batch.commit() completed without throwing
+    await debugLog({
+      BATCH_COMMIT_SUCCESS: true,
+      BATCH_COMMIT_AT: Timestamp.now(),
+    });
+    // ⭐ END NEW DEBUG LOG
 
     if (transferCancelled) {
      return res.status(200).json({ message: "Commit done, decrement skipped." });
@@ -612,6 +800,13 @@ async function incrementReceiverStockDriver(req, res) {
       await decrementSenderStockRegion(regionId ?? "");
     }
 
+    // ⭐ NEW DEBUG LOG — which sender-side decrement branch was taken + final success status
+    await debugLog({
+      SENDER_DECREMENT_BRANCH_TAKEN: from ?? null,
+      STATUS: "COMPLETED_SUCCESS",
+    });
+    // ⭐ END NEW DEBUG LOG
+
     console.log("╔══════════════════════════════════════════════════════════════╗");
     console.log("║ incrementReceiverStockDriver COMPLETED SUCCESSFULLY            ║");
     console.log("╚══════════════════════════════════════════════════════════════╝");
@@ -630,6 +825,15 @@ return res.status(200).json({ message: "Stock updated successfully." });
     console.log("╚══════════════════════════════════════════════════════════════╝");
     console.log(`Error: ${e}`);
     console.log(`StackTrace: ${e && e.stack}`);
+
+    // ⭐ NEW DEBUG LOG — error visible in Firestore, not just ephemeral function logs
+    await debugLog({
+      STATUS: "ERROR",
+      ERROR_MESSAGE: e && e.message ? e.message : String(e),
+      ERROR_STACK: e && e.stack ? e.stack : null,
+    });
+    // ⭐ END NEW DEBUG LOG
+
     return res.status(500).json({ message: e.message || "Internal server error." });
   }
 }
