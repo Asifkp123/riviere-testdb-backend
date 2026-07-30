@@ -3,8 +3,16 @@ const path = require("path");
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const cors = require("cors");
 const compression = require("compression");
+
+const { 
+  startNotificationListener, 
+  sendPhoneOrderNotificationBackend 
+} = require("./notifications/notificationTrigger");
+startNotificationListener();
+
 const todayDeliveryOverview = require("./today_delivery_overview");
 const updateFiveGallonStock = require("./stock-update");
+
 const decrementInStocks = require("./decrementInStock.js");
 const { fetchSalesClearance, deleteSaleBackend } = require("./sales-clearance");
 const decrementInStockTest = require("./decrementInStockTest");
@@ -127,7 +135,7 @@ app.get("/api/today-delivery-overview", async (req, res) => {
 });
 
 
-
+app.post("/api/notifications/send-phone-order", sendPhoneOrderNotificationBackend);
 app.post("/api/import", upload.single("excelFile"), customersPortalHandler);
 app.post("/api/update-five-gallon-stock", (req, res) => updateFiveGallonStock(req, res));
 app.post("/api/update-five-gallon-stock-test", (req, res) => updateFiveGallonStockTest(req, res));
