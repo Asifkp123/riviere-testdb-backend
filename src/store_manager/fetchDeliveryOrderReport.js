@@ -176,7 +176,7 @@ async function fetchDeliveryOrderReport({ regionId, startDate, endDate, selected
   // 6. Process STOCK_TRANSFER - UNLOADED
   unloadedSnapshot.docs.forEach((doc) => {
     const data = doc.data();
-    if (!isExecMatch(data.ADDED_BY_ID)) return;
+    // if (!isExecMatch(data.ADDED_BY_ID)) return;
 
     const routeNumber = String(data.TRANSFER_TO_ROUTE_NUMBER || '');
     if (routeNumber && routeDataMap[routeNumber]) {
@@ -303,8 +303,8 @@ async function fetchDeliveryOrderReport({ regionId, startDate, endDate, selected
         }
         case 'CANCEL':
           target.cancelAgreements += bottles;
-          target.depositReturnCount += bottles;
-          target.depositReturnAmount += returnAmount;
+          // target.depositReturnCount += bottles;
+          // target.depositReturnAmount += returnAmount;
           break;
         case 'LOST':
           target.lostAgreements += bottles;
