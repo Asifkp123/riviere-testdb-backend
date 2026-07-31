@@ -1,11 +1,21 @@
 const admin = require("../firebase");
 
 /**
- * Sends FCM Multicast Push Notifications to target FCM tokens
+ * Sends FCM Multicast Push Notifications to target FCM tokens (with automatic token deduplication)
  */
 async function sendFcmNotification({ fcmTokens, title, body, notificationType, customDataMap }) {
   if (!fcmTokens || !Array.isArray(fcmTokens) || fcmTokens.length === 0) {
     console.log("⚠️ No FCM tokens provided.");
+    return { successCount: 0, failureCount: 0 };
+  }
+
+  // 0. Deduplicate FCM tokens so no device receives duplicate notifications
+  const uniqueTokens = Array.from(
+    new Set(fcmTokens.map((t) => (t ? String(t).trim() : "")).filter((t) => t.length > 0))
+  );
+
+  if (uniqueTokens.length === 0) {
+    console.log("⚠️ No valid unique FCM tokens found.");
     return { successCount: 0, failureCount: 0 };
   }
 
@@ -40,9 +50,9 @@ async function sendFcmNotification({ fcmTokens, title, body, notificationType, c
     }
   }
 
-  // 4. Construct FCM Multicast Message Object
+  // 4. Construct FCM Multicast Message Object with High Importance Android Channel & Priority
   const message = {
-    tokens: fcmTokens,
+    tokens: uniqueTokens,
     notification: {
       title: title || "New Notification",
       body: body || "",
@@ -50,10 +60,21 @@ async function sendFcmNotification({ fcmTokens, title, body, notificationType, c
     data: fcmDataPayload,
     android: {
       priority: "high",
+      notification: {
+        channelId: "high_importance_channel",
+        sound: "default",
+        priority: "high",
+        visibility: "public",
+      },
     },
     apns: {
       payload: {
         aps: {
+          alert: {
+            title: title || "New Notification",
+            body: body || "",
+          },
+          sound: "default",
           "content-available": 1,
         },
       },
@@ -62,7 +83,9 @@ async function sendFcmNotification({ fcmTokens, title, body, notificationType, c
 
   try {
     const response = await admin.messaging().sendEachForMulticast(message);
-    console.log(`✅ FCM Push Sent (${notificationType}). Success: ${response.successCount}, Failures: ${response.failureCount}`);
+    console.log(
+      `✅ FCM Push Sent (${notificationType}). Unique Tokens: ${uniqueTokens.length}, Success: ${response.successCount}, Failures: ${response.failureCount}`
+    );
     return response;
   } catch (error) {
     console.error("❌ Error sending FCM push notification:", error);
@@ -121,14 +144,15 @@ function startNotificationListener() {
 
 /**
  * Backend implementation of sendPhoneOrderNotificationToDriverAndSalesman
- * Queries Customer and Staff details, writes to NOTIFICATIONS collection, and triggers FCM.
+ * Path A: If selectedStaffIds array has items -> Sends to all selected Sales Executives / Sales Managers.
+ * Path B: If selectedStaffIds is empty -> Sends to Driver & Salesman on routeNo.
  */
 async function sendPhoneOrderNotificationBackend(req, res) {
   try {
-    const { customerId, routeId, routeNo } = req.body;
+    const { customerId, routeId, routeNo, selectedStaffIds } = req.body;
 
-    if (!customerId || !routeNo) {
-      return res.status(400).json({ success: false, message: "customerId and routeNo are required" });
+    if (!customerId) {
+      return res.status(400).json({ success: false, message: "customerId is required" });
     }
 
     const db = admin.firestore();
@@ -140,66 +164,139 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       customerName = customerDoc.data().NAME || customerDoc.data().CUSTOMER_NAME || "Customer";
     }
 
-    // 2. Query STAFF_DETAILS for Drivers and Salesmen on this Route
-    const staffQuery = await db.collection("STAFF_DETAILS")
-      .where("STAFF_JOB_ROLE", "in", ["Driver", "Salesman"])
-      .where("STATUS", "==", "ACTIVE")
-      .get();
-
     const targetStaffIds = [];
     const targetFcmTokens = [];
+    let notificationJobRoles = [];
 
-    staffQuery.docs.forEach((doc) => {
-      const staff = doc.data();
-      const routes = staff.STAFF_ROUTE || [];
-      const routeIds = staff.STAFF_ROUTE_ID || [];
+    const staffIdList = Array.isArray(selectedStaffIds) ? selectedStaffIds.filter((id) => id && String(id).trim() !== "") : [];
 
-      if (routes.includes(routeNo) || routeIds.includes(routeId)) {
-        targetStaffIds.push(doc.id);
-        if (staff.FCM_ID && staff.FCM_ID.trim() !== "") {
-          targetFcmTokens.push(staff.FCM_ID.trim());
+    // 2. Branching: Multiple Selected Staff (Sales Executives / Sales Managers) VS. Route (Driver & Salesman)
+    if (staffIdList.length > 0) {
+      // 🎯 PATH A: Selected Sales Executives / Sales Managers
+      notificationJobRoles = ["Sales Executive", "Sales Manager"];
+
+      for (const staffId of staffIdList) {
+        const cleanId = String(staffId).trim();
+        const staffDoc = await db.collection("STAFF_DETAILS").doc(cleanId).get();
+        if (staffDoc.exists) {
+          const staff = staffDoc.data();
+          if (!targetStaffIds.includes(staffDoc.id)) {
+            targetStaffIds.push(staffDoc.id);
+          }
+          if (staff.FCM_ID && String(staff.FCM_ID).trim() !== "" && !targetFcmTokens.includes(String(staff.FCM_ID).trim())) {
+            targetFcmTokens.push(String(staff.FCM_ID).trim());
+          }
+        } else {
+          // Search by STAFF_ID field fallback
+          const staffSearch = await db.collection("STAFF_DETAILS")
+            .where("STAFF_ID", "==", cleanId)
+            .limit(1)
+            .get();
+          if (!staffSearch.empty) {
+            const doc = staffSearch.docs[0];
+            const staff = doc.data();
+            if (!targetStaffIds.includes(doc.id)) {
+              targetStaffIds.push(doc.id);
+            }
+            if (staff.FCM_ID && String(staff.FCM_ID).trim() !== "" && !targetFcmTokens.includes(String(staff.FCM_ID).trim())) {
+              targetFcmTokens.push(String(staff.FCM_ID).trim());
+            }
+          }
         }
       }
-    });
+    } else {
+      // 🚚 PATH B: Standard Route Assignment (Driver & Salesman)
+      notificationJobRoles = ["Driver", "Salesman"];
 
-    // 3. Create NOTIFICATIONS Document in Firestore
+      const staffQuery = await db.collection("STAFF_DETAILS")
+        .where("STAFF_JOB_ROLE", "in", ["Driver", "Salesman"])
+        .where("STATUS", "==", "ACTIVE")
+        .get();
+
+      staffQuery.docs.forEach((doc) => {
+        const staff = doc.data();
+        const routes = staff.STAFF_ROUTE || [];
+        const routeIds = staff.STAFF_ROUTE_ID || [];
+
+        const matchesRoute = routes.includes(routeNo) || routeIds.includes(routeId);
+        if (matchesRoute) {
+          if (!targetStaffIds.includes(doc.id)) {
+            targetStaffIds.push(doc.id);
+          }
+          if (staff.FCM_ID && String(staff.FCM_ID).trim() !== "" && !targetFcmTokens.includes(String(staff.FCM_ID).trim())) {
+            targetFcmTokens.push(String(staff.FCM_ID).trim());
+          }
+        }
+      });
+    }
+
+    // 🌟 Deduplicate FCM tokens to guarantee no device receives duplicate push notifications
+    const uniqueFcmTokens = Array.from(new Set(targetFcmTokens.map((t) => t.trim())));
+
+    const notificationTitle = "New Phone Order Placed";
+    const notificationBody = `New phone order placed for customer ${customerName}`;
+
+    // 3. Send FCM Push Notification Directly ONCE
+    let fcmResult = { successCount: 0, failureCount: 0 };
+    if (uniqueFcmTokens.length > 0) {
+      fcmResult = await sendFcmNotification({
+        fcmTokens: uniqueFcmTokens,
+        title: notificationTitle,
+        body: notificationBody,
+        notificationType: "PHONE_ORDER",
+        customDataMap: {
+          screen: "PHONE_ORDER_SCREEN",
+          route_no: routeNo || "",
+          customer_name: customerName,
+          customer_id: customerId,
+        },
+      });
+    }
+
+    // 4. Save NOTIFICATIONS Document in Firestore with FCM_SENT = true so startNotificationListener skips it
     const notificationId = `NOTIF_${Date.now()}`;
     await db.collection("NOTIFICATIONS").doc(notificationId).set({
       NOTIFICATION_ID: notificationId,
-      NOTIFICATION_TITLE: "New Phone Order Placed",
-      NOTIFICATION_DESCRIPTION: `New phone order placed for customer ${customerName}`,
+      NOTIFICATION_TITLE: notificationTitle,
+      NOTIFICATION_DESCRIPTION: notificationBody,
       NOTIFICATION_TYPE: "PHONE_ORDER",
       NOTIFICATION_DATA: {
         screen: "PHONE_ORDER_SCREEN",
-        route_no: routeNo,
+        route_no: routeNo || "",
         customer_name: customerName,
         customer_id: customerId,
       },
       NOTIFICATION_CUSTOMER_ID: customerId,
       NOTIFICATION_CUSTOMER_NAME: customerName,
-      NOTIFICATION_JOB_ROLE: ["Driver", "Salesman"],
-      NOTIFICATION_ROUTES: [routeNo],
-      NOTIFICATION_ROUTE_ID: [routeId],
+      NOTIFICATION_JOB_ROLE: notificationJobRoles,
+      NOTIFICATION_ROUTES: routeNo ? [routeNo] : [],
+      NOTIFICATION_ROUTE_ID: routeId ? [routeId] : [],
       NOTIFICATION_ADDED_TIME: admin.firestore.FieldValue.serverTimestamp(),
       TARGET_STAFF_IDS: targetStaffIds,
-      FCM_IDS: targetFcmTokens,
+      FCM_IDS: uniqueFcmTokens,
       STATUS: "ACTIVE",
-      FCM_SENT: false,
+      FCM_SENT: true, // Marked true so real-time listener will not resend
+      FCM_SENT_AT: admin.firestore.FieldValue.serverTimestamp(),
       docId: notificationId,
     });
 
-    console.log(`✅ Backend Notification created: ${notificationId} for customer ${customerName}`);
+    console.log(
+      `✅ Backend Notification created: ${notificationId} for customer ${customerName} (Sent to ${fcmResult.successCount} tokens)`
+    );
 
     return res.status(200).json({
       success: true,
-      message: "Notification created successfully",
+      message: "Notification sent successfully",
       notificationId: notificationId,
+      targetCount: uniqueFcmTokens.length,
+      successCount: fcmResult.successCount,
     });
   } catch (error) {
     console.error("❌ Error in sendPhoneOrderNotificationBackend:", error);
     return res.status(500).json({ success: false, error: error.message });
   }
 }
+
 
 module.exports = {
   sendFcmNotification,
