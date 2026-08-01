@@ -475,15 +475,16 @@ router.get('/price-request-report/excel-direct', async (req, res) => {
     });
 
     const fileName = formatFileName('price_request_report', type, status);
+    const buffer = await workbook.xlsx.writeBuffer();
 
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     );
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Length', buffer.length);
 
-    await workbook.xlsx.write(res);
-    res.end();
+    res.send(buffer);
   } catch (err) {
     console.error('PRICE REQUEST REPORT EXCEL ERROR:', err);
     res.status(500).json({ error: 'Failed to generate Price Request Excel report', details: err.message });
@@ -746,15 +747,16 @@ router.get('/foc-report/excel-direct', async (req, res) => {
     });
 
     const fileName = formatFileName('foc_report', type, status);
+    const buffer = await workbook.xlsx.writeBuffer();
 
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     );
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Length', buffer.length);
 
-    await workbook.xlsx.write(res);
-    res.end();
+    res.send(buffer);
   } catch (err) {
     console.error('FOC REPORT EXCEL ERROR:', err);
     res.status(500).json({ error: 'Failed to generate FOC Excel report', details: err.message });
