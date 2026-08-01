@@ -461,7 +461,11 @@ router.get('/price-request-report/excel-direct', async (req, res) => {
     });
 
     // Auto-fit column widths
-    sheet.columns.forEach((column) => {
+    sheet.columns.forEach((column, colIdx) => {
+      if (colIdx === 0) {
+        column.width = 6;
+        return;
+      }
       let maxLen = 10;
       column.eachCell({ includeEmpty: false }, (cell) => {
         const len = cell.value ? String(cell.value).length : 0;
@@ -728,7 +732,11 @@ router.get('/foc-report/excel-direct', async (req, res) => {
       rowIndex++;
     });
 
-    sheet.columns.forEach((column) => {
+    sheet.columns.forEach((column, colIdx) => {
+      if (colIdx === 0) {
+        column.width = 6;
+        return;
+      }
       let maxLen = 10;
       column.eachCell({ includeEmpty: false }, (cell) => {
         const len = cell.value ? String(cell.value).length : 0;
