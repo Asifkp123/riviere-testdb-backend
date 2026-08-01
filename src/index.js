@@ -4,19 +4,20 @@ require('dotenv').config({ path: path.join(__dirname, '.env') });
 const cors = require("cors");
 const compression = require("compression");
 
-const { 
-  startNotificationListener, 
-  sendPhoneOrderNotificationBackend 
+const {
+  startNotificationListener,
+  sendPhoneOrderNotificationBackend
 } = require("./notifications/notificationTrigger");
 startNotificationListener();
 
 const todayDeliveryOverview = require("./today_delivery_overview");
+const todayDeliveryOverviewGM = require("./today_delivery_overview_gm");
 const updateFiveGallonStock = require("./stock-update");
 
 const decrementInStocks = require("./decrementInStock.js");
 const { fetchSalesClearance, deleteSaleBackend } = require("./sales-clearance");
 const decrementInStockTest = require("./decrementInStockTest");
-const selectAllCustomersId = require("./fetchAllCustomerIdBulkChange"); 
+const selectAllCustomersId = require("./fetchAllCustomerIdBulkChange");
 const { fetchInitialCouponCustomers, fetchCouponCustomerAtPage } = require("./fetch-coupon-customer-report-fetch"); // ADD THIS LINE
 const updateFiveGallonStockTest = require("./updateFivegallonStockTest");
 const customerRoutes = require("./customer-excel-downloade/customerRoutes");
@@ -95,7 +96,7 @@ app.use(compression({
 }));
 // app.use(cors());
 app.use(cors({
-  origin: true,                
+  origin: true,
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"],
   allowedHeaders: [
@@ -134,6 +135,30 @@ app.get("/api/today-delivery-overview", async (req, res) => {
   }
 });
 
+app.get("/api/today-delivery-overview-gm", async (req, res) => {
+  try {
+    const { regionId, startDate, endDate } = req.query;
+
+    const data = await todayDeliveryOverviewGM(
+      regionId,
+      startDate,
+      endDate
+    );
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error:", error.message);
+
+    res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
 
 app.post("/api/notifications/send-phone-order", sendPhoneOrderNotificationBackend);
 app.post("/api/import", upload.single("excelFile"), customersPortalHandler);
@@ -143,7 +168,7 @@ app.post("/api/decrement-in-stocks", (req, res) => decrementInStocks(req, res));
 app.post("/api/fetch-sales-clearance", (req, res) => fetchSalesClearance(req, res));
 app.post("/api/delete-sale", (req, res) => deleteSaleBackend(req, res));
 app.post("/api/decrement-in-stocks-test", (req, res) => decrementInStockTest(req, res));
-app.post("/api/select-all-customers-id", (req, res) => selectAllCustomersId(req, res)); 
+app.post("/api/select-all-customers-id", (req, res) => selectAllCustomersId(req, res));
 app.post("/api/coupon-customers/initial", (req, res) => fetchInitialCouponCustomers(req, res)); // ADD THIS LINE
 app.post("/api/coupon-customers/page", (req, res) => fetchCouponCustomerAtPage(req, res)); // ADD THIS LINE
 app.get("/api/health", (req, res) => res.status(200).json({ status: "ok" }));
@@ -1477,7 +1502,7 @@ app.get("/api/finance-manager/region-wise-coupon-book-sales", async (req, res) =
       endDate,
     });
 
-    
+
 
     return res.status(200).json({
       success: true,
