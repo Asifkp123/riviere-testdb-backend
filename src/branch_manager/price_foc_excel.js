@@ -365,34 +365,32 @@ router.get('/price-request-report/excel-direct', async (req, res) => {
     const headers = isWater
       ? [
           'SL',
+          'Date & Time',
+          'Route',
+          'Staff Name',
           'Customer ID',
           'Customer Name',
-          'Mobile Number',
-          'Route',
-          'Current Price',
+          'Phone',
           'Requested Price',
           ...(isApproved ? ['Approved Price'] : []),
-          'Status',
-          'Requested By',
-          'Requested Date',
           ...(!isPending ? [staffDateHeaderName] : []),
           ...(!isPending ? [dateHeaderName] : []),
+          'Status',
         ]
       : [
           'SL',
+          'Date & Time',
+          'Route',
+          'Staff Name',
           'Customer ID',
           'Customer Name',
-          'Mobile Number',
-          'Route',
-          'Product Name',
-          'Current Price',
+          'Phone',
+          'Product',
           'Requested Price',
           ...(isApproved ? ['Approved Price'] : []),
-          'Status',
-          'Requested By',
-          'Requested Date',
           ...(!isPending ? [staffDateHeaderName] : []),
           ...(!isPending ? [dateHeaderName] : []),
+          'Status',
         ];
 
     const headerRow = sheet.getRow(4);
@@ -414,47 +412,45 @@ router.get('/price-request-report/excel-direct', async (req, res) => {
       if (isWater) {
         const rowValues = [
           idx + 1,
+          item.addedByDate,
+          item.routeNumber,
+          item.addedByName,
           item.customerId,
           item.customerName,
           item.customerPhone,
-          item.routeNumber,
-          item.currentPrice,
-          item.requestedPrice,
+          item.requestedPrice !== undefined && item.requestedPrice !== null
+            ? Number(item.requestedPrice).toFixed(2)
+            : '0.00',
         ];
         if (isApproved) {
           rowValues.push(item.approvedPrice);
         }
-        rowValues.push(
-          item.approvalStatus,
-          item.addedByName,
-          item.addedByDate
-        );
         if (!isPending) {
           rowValues.push(item.approvedByName, item.approvedByDate);
         }
+        rowValues.push(item.approvalStatus);
         row.values = rowValues;
       } else {
         const rowValues = [
           idx + 1,
+          item.addedByDate,
+          item.routeNumber,
+          item.addedByName,
           item.customerId,
           item.customerName,
           item.customerPhone,
-          item.routeNumber,
           item.productName,
-          item.currentPrice,
-          item.requestedPrice,
+          item.requestedPrice !== undefined && item.requestedPrice !== null
+            ? Number(item.requestedPrice).toFixed(2)
+            : '0.00',
         ];
         if (isApproved) {
           rowValues.push(item.approvedPrice);
         }
-        rowValues.push(
-          item.approvalStatus,
-          item.addedByName,
-          item.addedByDate
-        );
         if (!isPending) {
           rowValues.push(item.approvedByName, item.approvedByDate);
         }
+        rowValues.push(item.approvalStatus);
         row.values = rowValues;
       }
       rowIndex++;
@@ -660,8 +656,8 @@ router.get('/foc-report/excel-direct', async (req, res) => {
     if (type === 'PET_BOTTLE_FOC') {
       headers = [
         'SL',
-        'Customer Name',
-        'Customer Phone',
+        'Customer',
+        'Phone',
         'Route',
         'Product',
         'FOC Qty',
@@ -675,10 +671,10 @@ router.get('/foc-report/excel-direct', async (req, res) => {
     } else {
       headers = [
         'SL',
-        'Customer Name',
-        'Customer Phone',
+        'Customer',
+        'Phone',
         'Route',
-        'Number of Bottles',
+        'Bottles',
         'Added By',
         'Date',
         ...(isApproved ? ['Approved Price'] : []),
