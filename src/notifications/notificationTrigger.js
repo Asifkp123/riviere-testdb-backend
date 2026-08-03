@@ -147,9 +147,21 @@ function startNotificationListener() {
  * Path A: If selectedStaffIds array has items -> Sends to all selected Sales Executives / Sales Managers.
  * Path B: If selectedStaffIds is empty -> Sends to Driver & Salesman on routeNo.
  */
+/**
+ * Backend implementation of sendPhoneOrderNotificationToDriverAndSalesman
+ */
 async function sendPhoneOrderNotificationBackend(req, res) {
   try {
-    const { customerId, routeId, routeNo, selectedStaffIds } = req.body;
+    const { customerId, routeId, routeNo, selectedStaffIds, assignedByName } = req.body;
+
+    // 🔍 Debug Logs
+    console.log("📩 [backend] Incoming send-phone-order payload:", {
+      customerId,
+      routeId,
+      routeNo,
+      selectedStaffIds,
+      assignedByName,
+    });
 
     if (!customerId) {
       return res.status(400).json({ success: false, message: "customerId is required" });
@@ -172,7 +184,6 @@ async function sendPhoneOrderNotificationBackend(req, res) {
 
     // 2. Branching: Multiple Selected Staff (Sales Executives / Sales Managers) VS. Route (Driver & Salesman)
     if (staffIdList.length > 0) {
-      // 🎯 PATH A: Selected Sales Executives / Sales Managers
       notificationJobRoles = ["Sales Executive", "Sales Manager"];
 
       for (const staffId of staffIdList) {
@@ -187,7 +198,6 @@ async function sendPhoneOrderNotificationBackend(req, res) {
             targetFcmTokens.push(String(staff.FCM_ID).trim());
           }
         } else {
-          // Search by STAFF_ID field fallback
           const staffSearch = await db.collection("STAFF_DETAILS")
             .where("STAFF_ID", "==", cleanId)
             .limit(1)
@@ -205,7 +215,6 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         }
       }
     } else {
-      // 🚚 PATH B: Standard Route Assignment (Driver & Salesman)
       notificationJobRoles = ["Driver", "Salesman"];
 
       const staffQuery = await db.collection("STAFF_DETAILS")
@@ -230,11 +239,17 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       });
     }
 
-    // 🌟 Deduplicate FCM tokens to guarantee no device receives duplicate push notifications
     const uniqueFcmTokens = Array.from(new Set(targetFcmTokens.map((t) => t.trim())));
 
     const notificationTitle = "New Phone Order Placed";
-    const notificationBody = `New phone order placed for customer ${customerName}`;
+    let notificationBody = `New phone order placed for customer ${customerName}`;
+
+    if (assignedByName && String(assignedByName).trim() !== "") {
+      notificationBody = `Sales Manager ${assignedByName} assigned this phone order task for customer ${customerName}`;
+    }
+
+    // 🔍 Print generated notification message body to terminal
+    console.log(`📝 [backend] Generated Notification Body: "${notificationBody}"`);
 
     // 3. Send FCM Push Notification Directly ONCE
     let fcmResult = { successCount: 0, failureCount: 0 };
@@ -253,7 +268,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       });
     }
 
-    // 4. Save NOTIFICATIONS Document in Firestore with FCM_SENT = true so startNotificationListener skips it
+    // 4. Save NOTIFICATIONS Document in Firestore
     const notificationId = `NOTIF_${Date.now()}`;
     await db.collection("NOTIFICATIONS").doc(notificationId).set({
       NOTIFICATION_ID: notificationId,
@@ -275,7 +290,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       TARGET_STAFF_IDS: targetStaffIds,
       FCM_IDS: uniqueFcmTokens,
       STATUS: "ACTIVE",
-      FCM_SENT: true, // Marked true so real-time listener will not resend
+      FCM_SENT: true,
       FCM_SENT_AT: admin.firestore.FieldValue.serverTimestamp(),
       docId: notificationId,
     });
@@ -296,6 +311,8 @@ async function sendPhoneOrderNotificationBackend(req, res) {
     return res.status(500).json({ success: false, error: error.message });
   }
 }
+
+
 
 
 module.exports = {
