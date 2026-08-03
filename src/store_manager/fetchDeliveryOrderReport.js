@@ -1,15 +1,15 @@
 const admin = require('firebase-admin');
 const db = admin.firestore();
 
-/**
- * Fetches & calculates Delivery Order Report metrics with Date Range, Route, and Sales Executive filtering.
- */
 async function fetchDeliveryOrderReport({ regionId, startDate, endDate, selectedRoute, executiveIds, page = 1, limit = 10 }) {
   const pageNum = parseInt(page) || 1;
   const limitNum = parseInt(limit) || 10;
 
   const startOfDay = `${startDate} 00:00:00`;
   const endOfDay = `${endDate} 23:59:59`;
+
+  const startOfDayTS = admin.firestore.Timestamp.fromDate(new Date(`${startDate}T00:00:00`));
+  const endOfDayTS = admin.firestore.Timestamp.fromDate(new Date(`${endDate}T23:59:59`));
 
   // Parse Executive IDs
   let executiveIdList = [];
@@ -19,59 +19,69 @@ async function fetchDeliveryOrderReport({ regionId, startDate, endDate, selected
       : String(executiveIds).split(',').map((s) => s.trim()).filter(Boolean);
   }
 
-  // 1. Fetch Executive Assigned Routes from STAFF_DETAILS if Executive Filter is active
-  let executiveAssignedRoutes = null;
-  if (executiveIdList.length > 0) {
-    executiveAssignedRoutes = new Set();
+  const isExecutiveMode = executiveIdList.length > 0;
+
+  const isExecMatch = (addedById) => {
+    if (executiveIdList.length === 0) return true;
+    return executiveIdList.includes(String(addedById || ''));
+  };
+
+  // ---- 1. In executive mode, fetch executive names (for display) ----
+  let executiveNameMap = {};
+  if (isExecutiveMode) {
     const staffDocs = await Promise.all(
       executiveIdList.map((id) => db.collection('STAFF_DETAILS').doc(id).get())
     );
-    staffDocs.forEach((doc) => {
+    staffDocs.forEach((doc, idx) => {
+      const id = executiveIdList[idx];
       if (doc.exists) {
         const data = doc.data();
-        if (Array.isArray(data.STAFF_ROUTE)) {
-          data.STAFF_ROUTE.forEach((r) => executiveAssignedRoutes.add(String(r)));
-        }
+        executiveNameMap[id] = data.STAFF_NAME || data.NAME || id;
+      } else {
+        executiveNameMap[id] = id;
       }
     });
   }
 
-  // 2. Build Base Route Query
-  let routesQuery = db.collection('ROUTES').where('REGION_ID', '==', regionId).orderBy('ROUTE_NO');
-  
-  // Apply Route Filter if selected
-  if (selectedRoute && selectedRoute.trim() !== '' && selectedRoute !== 'No assigned routes') {
-    routesQuery = routesQuery.where('ROUTE_NO', '==', selectedRoute.trim());
+  // ---- 2. Build the paged "entity" list: routes OR executives ----
+  let filteredRouteDocs = [];
+  let pagedRouteDocs = [];
+  let pagedExecutiveIds = [];
+  let totalEntitiesCount = 0;
+
+  if (isExecutiveMode) {
+    // Executives are already an explicit, user-selected list — paginate over that.
+    totalEntitiesCount = executiveIdList.length;
+    const startIndex = (pageNum - 1) * limitNum;
+    pagedExecutiveIds = executiveIdList.slice(startIndex, startIndex + limitNum);
+  } else {
+    let routesQuery = db.collection('ROUTES').where('REGION_ID', '==', regionId).orderBy('ROUTE_NO');
+    if (selectedRoute && selectedRoute.trim() !== '' && selectedRoute !== 'No assigned routes') {
+      routesQuery = routesQuery.where('ROUTE_NO', '==', selectedRoute.trim());
+    }
+    const routesSnapshot = await routesQuery.get();
+    filteredRouteDocs = routesSnapshot.docs;
+    totalEntitiesCount = filteredRouteDocs.length;
+    const startIndex = (pageNum - 1) * limitNum;
+    pagedRouteDocs = filteredRouteDocs.slice(startIndex, startIndex + limitNum);
   }
 
-  // Fetch all matching routes
-  const routesSnapshot = await routesQuery.get();
-  let filteredRouteDocs = routesSnapshot.docs;
-
-  // Apply Sales Executive Route Filter if active
-  if (executiveAssignedRoutes !== null) {
-    filteredRouteDocs = filteredRouteDocs.filter((doc) => {
-      const routeNo = String(doc.data().ROUTE_NO || '');
-      return executiveAssignedRoutes.has(routeNo);
-    });
-  }
-
-  // Calculate 10-item pagination slice
   const startIndex = (pageNum - 1) * limitNum;
-  const pagedRoutesDocs = filteredRouteDocs.slice(startIndex, startIndex + limitNum);
-  const hasMore = startIndex + limitNum < filteredRouteDocs.length;
+  const hasMore = startIndex + limitNum < totalEntitiesCount;
 
-  if (pagedRoutesDocs.length === 0) {
+  const nothingToShow = isExecutiveMode ? pagedExecutiveIds.length === 0 : pagedRouteDocs.length === 0;
+  if (nothingToShow) {
     return {
+      mode: isExecutiveMode ? 'executive' : 'route',
       routeDataList: [],
       totalRowData: null,
       hasMore: false,
       page: pageNum,
-      totalPages: Math.ceil(filteredRouteDocs.length / limitNum) || 1,
+      totalPages: Math.ceil(totalEntitiesCount / limitNum) || 1,
     };
   }
 
-  // 3. Fetch transaction collections in parallel for the date range & region
+  // ---- 3. Fetch transaction collections in parallel ----
   const [
     unloadedSnapshot,
     loadedSnapshot,
@@ -109,14 +119,14 @@ async function fetchDeliveryOrderReport({ regionId, startDate, endDate, selected
     db.collection('SHORTAGE_OR_EXCESS')
       .where('REGION_ID', '==', regionId)
       .where('TYPE', '==', 'Shortage')
-      .where('ADDED_DATE', '>=', startOfDay)
-      .where('ADDED_DATE', '<=', endOfDay)
+      .where('ADDED_DATE', '>=', startOfDayTS)
+      .where('ADDED_DATE', '<=', endOfDayTS)
       .get(),
     db.collection('SHORTAGE_OR_EXCESS')
       .where('REGION_ID', '==', regionId)
       .where('TYPE', '==', 'Excess')
-      .where('ADDED_DATE', '>=', startOfDay)
-      .where('ADDED_DATE', '<=', endOfDay)
+      .where('ADDED_DATE', '>=', startOfDayTS)
+      .where('ADDED_DATE', '<=', endOfDayTS)
       .get(),
     db.collection('SERVICE_AGREEMENTS')
       .where('REGION_ID', '==', regionId)
@@ -125,69 +135,87 @@ async function fetchDeliveryOrderReport({ regionId, startDate, endDate, selected
       .get(),
   ]);
 
-  // 4. Initialize Route Data Map ONLY for current paged routes
-  const routeDataMap = {};
-  pagedRoutesDocs.forEach((doc) => {
-    const data = doc.data();
-    const routeNumber = String(data.ROUTE_NO || '');
-    if (!routeNumber) return;
+  // ---- 4. Initialize the data map, keyed by route OR by executive ----
+  const dataMap = {};
 
-    routeDataMap[routeNumber] = {
-      routeId: doc.id,
-      routeName: routeNumber,
-      totalLoad: 0,
-      balance: 0,
-      damage: 0,
-      totalSales: 0,
-      totalSalesAmount: 0.0,
-      empty: 0,
-      emptyUnloaded: 0,
-      newAgreements: 0,
-      extraAgreements: 0,
-      depositCount: 0,
-      depositAmount: 0.0,
-      returnAgreements: 0,
-      depositReturnCount: 0,
-      depositReturnAmount: 0.0,
-      cancelAgreements: 0,
-      lostAgreements: 0,
-      missing: 0,
-      excess: 0,
-    };
+  const emptyMetrics = () => ({
+    totalLoad: 0,
+    balance: 0,
+    damage: 0,
+    totalSales: 0,
+    totalSalesAmount: 0.0,
+    empty: 0,
+    emptyUnloaded: 0,
+    newAgreements: 0,
+    extraAgreements: 0,
+    depositCount: 0,
+    depositAmount: 0.0,
+    returnAgreements: 0,
+    depositReturnCount: 0,
+    depositReturnAmount: 0.0,
+    cancelAgreements: 0,
+    lostAgreements: 0,
+    missing: 0,
+    excess: 0,
   });
 
-  const isExecMatch = (addedById) => {
-    if (executiveIdList.length === 0) return true;
-    return executiveIdList.includes(String(addedById || ''));
-  };
+  if (isExecutiveMode) {
+    pagedExecutiveIds.forEach((id) => {
+      dataMap[id] = {
+        entityId: id,
+        routeName: executiveNameMap[id] || id, // frontend reads this as the row label
+        executiveId: id,
+        executiveName: executiveNameMap[id] || id,
+        ...emptyMetrics(),
+      };
+    });
+  } else {
+    pagedRouteDocs.forEach((doc) => {
+      const data = doc.data();
+      const routeNumber = String(data.ROUTE_NO || '');
+      if (!routeNumber) return;
+      dataMap[routeNumber] = {
+        routeId: doc.id,
+        routeName: routeNumber,
+        ...emptyMetrics(),
+      };
+    });
+  }
 
-  // 5. Process STOCK_TRANSFER - LOADED
+  // ---- 5. Process STOCK_TRANSFER - LOADED ----
+  // Executive mode groups by TRANSFER_TO_EXECUTIVE_ID, not by route.
   loadedSnapshot.docs.forEach((doc) => {
     const data = doc.data();
-    if (!isExecMatch(data.ADDED_BY_ID)) return;
+    // if (!isExecMatch(data.ADDED_BY_ID)) return;
 
-    const routeNumber = String(data.TRANSFER_TO_ROUTE_NUMBER || '');
-    if (routeNumber && routeDataMap[routeNumber]) {
-      routeDataMap[routeNumber].totalLoad += Number(data.FILLED_FIVE_GALLON_BOTTLE) || 0;
-      routeDataMap[routeNumber].empty += Number(data.EMPTY_FIVE_GALLON_BOTTLE) || 0;
+    const key = isExecutiveMode
+      ? String(data.TRANSFER_TO_EXECUTIVE_ID || '')
+      : String(data.TRANSFER_TO_ROUTE_NUMBER || '');
+
+    if (key && dataMap[key]) {
+      dataMap[key].totalLoad += Number(data.FILLED_FIVE_GALLON_BOTTLE) || 0;
+      dataMap[key].empty += Number(data.EMPTY_FIVE_GALLON_BOTTLE) || 0;
     }
   });
 
-  // 6. Process STOCK_TRANSFER - UNLOADED
+  // ---- 6. Process STOCK_TRANSFER - UNLOADED ----
   unloadedSnapshot.docs.forEach((doc) => {
     const data = doc.data();
     // if (!isExecMatch(data.ADDED_BY_ID)) return;
 
-    const routeNumber = String(data.TRANSFER_TO_ROUTE_NUMBER || '');
-    if (routeNumber && routeDataMap[routeNumber]) {
-      routeDataMap[routeNumber].balance += Number(data.FILLED_FIVE_GALLON_BOTTLE) || 0;
+    const key = isExecutiveMode
+      ? String(data.TRANSFER_TO_EXECUTIVE_ID || '')
+      : String(data.TRANSFER_TO_ROUTE_NUMBER || '');
+
+    if (key && dataMap[key]) {
+      dataMap[key].balance += Number(data.FILLED_FIVE_GALLON_BOTTLE) || 0;
       if (String(data.ADDED_ADMIN_TYPE || '') !== 'SALESMAN') {
-        routeDataMap[routeNumber].emptyUnloaded += Number(data.EMPTY_FIVE_GALLON_BOTTLE) || 0;
+        dataMap[key].emptyUnloaded += Number(data.EMPTY_FIVE_GALLON_BOTTLE) || 0;
       }
     }
   });
 
-  // 7. Process MARK_DAMAGE
+  // ---- 7. Process MARK_DAMAGE ----
   damageSnapshot.docs.forEach((doc) => {
     const data = doc.data();
     if (!isExecMatch(data.ADDED_BY)) return;
@@ -196,19 +224,21 @@ async function fetchDeliveryOrderReport({ regionId, startDate, endDate, selected
     const damageEmpty = Number(data.EMPTY_FIVE_GALLON_BOTTLE) || 0;
     const totalDamage = damageFilled + damageEmpty;
 
-    let routeNumber;
-    if (Array.isArray(data.ROUTE_NUMBER) && data.ROUTE_NUMBER.length > 0) {
-      routeNumber = String(data.ROUTE_NUMBER[0]);
+    let key;
+    if (isExecutiveMode) {
+      key = String(data.ADDED_BY || '');
+    } else if (Array.isArray(data.ROUTE_NUMBER) && data.ROUTE_NUMBER.length > 0) {
+      key = String(data.ROUTE_NUMBER[0]);
     } else if (typeof data.ROUTE_NUMBER === 'string') {
-      routeNumber = data.ROUTE_NUMBER;
+      key = data.ROUTE_NUMBER;
     }
 
-    if (routeNumber && routeDataMap[routeNumber]) {
-      routeDataMap[routeNumber].damage += totalDamage;
+    if (key && dataMap[key]) {
+      dataMap[key].damage += totalDamage;
     }
   });
 
-  // 8. Process BILLS (Sales & Deposits)
+  // ---- 8. Process BILLS (Sales & Deposits) ----
   billsSnapshot.docs.forEach((doc) => {
     const data = doc.data();
     if (!isExecMatch(data.ADDED_BY_ID)) return;
@@ -235,56 +265,73 @@ async function fetchDeliveryOrderReport({ regionId, startDate, endDate, selected
 
     totalQty += couponRedeemedQty;
     const totalWaterAmount = waterAmount + couponAmount;
-    const routeNumber = String(data.ROUTE_NUMBER || '');
 
-    if (routeNumber && routeDataMap[routeNumber]) {
-      routeDataMap[routeNumber].totalSales += totalQty;
-      routeDataMap[routeNumber].totalSalesAmount += totalWaterAmount;
+    const key = isExecutiveMode ? String(data.ADDED_BY_ID || '') : String(data.ROUTE_NUMBER || '');
+
+    if (key && dataMap[key]) {
+      dataMap[key].totalSales += totalQty;
+      dataMap[key].totalSalesAmount += totalWaterAmount;
 
       if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === 'object') {
         const agreementType = String(data.AGREEMENT_TYPE || '');
         if (agreementType === 'NEW' || agreementType === 'EXTRA') {
           const deposit = Number(data.FIVE_GALLON_BOTTLE.DEPOSIT) || 0;
           const depositPrice = Number(data.FIVE_GALLON_BOTTLE.DEPOSIT_PRICE) || 0.0;
-          routeDataMap[routeNumber].depositCount += deposit;
-          routeDataMap[routeNumber].depositAmount += deposit * depositPrice;
+          dataMap[key].depositCount += deposit;
+          dataMap[key].depositAmount += deposit * depositPrice;
         }
       }
     }
   });
 
-  // 9. Process SHORTAGE & EXCESS
+  // ---- 9. Process SHORTAGE & EXCESS ----
+  let missingSum = 0;
+  let excessSum = 0;
+
   shortageSnapshot.docs.forEach((doc) => {
     const data = doc.data();
     if (!isExecMatch(data.ADDED_BY)) return;
-    const routeNumber = Array.isArray(data.ROUTE_NUMBER) ? String(data.ROUTE_NUMBER[0]) : String(data.ROUTE_NUMBER || '');
-    if (routeNumber && routeDataMap[routeNumber]) {
-      routeDataMap[routeNumber].missing += Number(data.FILLED_FIVE_GALLON_BOTTLE) || 0;
+    missingSum += Number(data.FILLED_FIVE_GALLON_BOTTLE) || 0;
+
+    let key;
+    if (isExecutiveMode) {
+      key = String(data.ADDED_BY || '');
+    } else {
+      key = Array.isArray(data.ROUTE_NUMBER) ? String(data.ROUTE_NUMBER[0]) : String(data.ROUTE_NUMBER || '');
+    }
+    if (key && dataMap[key]) {
+      dataMap[key].missing += Number(data.FILLED_FIVE_GALLON_BOTTLE) || 0;
     }
   });
 
   excessSnapshot.docs.forEach((doc) => {
     const data = doc.data();
     if (!isExecMatch(data.ADDED_BY)) return;
-    const routeNumber = Array.isArray(data.ROUTE_NUMBER) ? String(data.ROUTE_NUMBER[0]) : String(data.ROUTE_NUMBER || '');
-    if (routeNumber && routeDataMap[routeNumber]) {
-      routeDataMap[routeNumber].excess += Number(data.FILLED_FIVE_GALLON_BOTTLE) || 0;
+    excessSum += Number(data.FILLED_FIVE_GALLON_BOTTLE) || 0;
+
+    let key;
+    if (isExecutiveMode) {
+      key = String(data.ADDED_BY || '');
+    } else {
+      key = Array.isArray(data.ROUTE_NUMBER) ? String(data.ROUTE_NUMBER[0]) : String(data.ROUTE_NUMBER || '');
+    }
+    if (key && dataMap[key]) {
+      dataMap[key].excess += Number(data.FILLED_FIVE_GALLON_BOTTLE) || 0;
     }
   });
 
-  // 10. Process SERVICE AGREEMENTS
+  // ---- 10. Process SERVICE AGREEMENTS ----
   agreementsSnapshot.docs.forEach((doc) => {
     const data = doc.data();
     if (!isExecMatch(data.ADDED_BY_ID)) return;
 
-    const routeNumber = String(data.ROUTE_NUMBER || '');
+    const key = isExecutiveMode ? String(data.ADDED_BY_ID || '') : String(data.ROUTE_NUMBER || '');
     const agreementType = String(data.AGREEMENT_TYPE || '');
     const bottleData = data.FIVE_GALLON_BOTTLE || {};
     const bottles = Number(bottleData.TOTAL_COUNT) || 0;
-    const returnAmount = -(Number(data.TOTAL_PRICE) || 0.0);
 
-    if (routeNumber && routeDataMap[routeNumber]) {
-      const target = routeDataMap[routeNumber];
+    if (key && dataMap[key]) {
+      const target = dataMap[key];
       switch (agreementType) {
         case 'NEW':
           target.newAgreements += bottles;
@@ -303,8 +350,6 @@ async function fetchDeliveryOrderReport({ regionId, startDate, endDate, selected
         }
         case 'CANCEL':
           target.cancelAgreements += bottles;
-          // target.depositReturnCount += bottles;
-          // target.depositReturnAmount += returnAmount;
           break;
         case 'LOST':
           target.lostAgreements += bottles;
@@ -313,9 +358,8 @@ async function fetchDeliveryOrderReport({ regionId, startDate, endDate, selected
     }
   });
 
-  const routeDataList = Object.values(routeDataMap);
+  const routeDataList = Object.values(dataMap);
 
-  // Compute Total Row for current page
   const totalRowData = {
     routeName: 'Total',
     totalLoad: routeDataList.reduce((acc, r) => acc + r.totalLoad, 0),
@@ -332,16 +376,17 @@ async function fetchDeliveryOrderReport({ regionId, startDate, endDate, selected
     depositReturnAmount: routeDataList.reduce((acc, r) => acc + r.depositReturnAmount, 0),
     cancelAgreements: routeDataList.reduce((acc, r) => acc + r.cancelAgreements, 0),
     lostAgreements: routeDataList.reduce((acc, r) => acc + r.lostAgreements, 0),
-    missing: routeDataList.reduce((acc, r) => acc + r.missing, 0),
-    excess: routeDataList.reduce((acc, r) => acc + r.excess, 0),
+    missing: missingSum,
+    excess: excessSum,
   };
 
   return {
+    mode: isExecutiveMode ? 'executive' : 'route',
     routeDataList,
     totalRowData,
     hasMore,
     page: pageNum,
-    totalPages: Math.ceil(filteredRouteDocs.length / limitNum) || 1,
+    totalPages: Math.ceil(totalEntitiesCount / limitNum) || 1,
   };
 }
 
