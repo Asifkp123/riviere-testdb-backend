@@ -63,6 +63,7 @@ const enquiryReportExcel = require("./new-enquiry-excel");
 const phoneOrderReportExcel = require("./phone-order-report-excel");
 const sameCustomerReportExcel = require("./same-customer-report-excel");
 const fetchDeliveryOrderReport = require("./store_manager/fetchDeliveryOrderReport");
+const downloadDeliveryOrderReportExcel = require("./store_manager/downloadDeliveryOrderReportExcel");
 const updateAgreementReportExcel = require("./update-agreement-report-excel");
 const dsrClearanceExcelAdmin = require("./dsr-clearance-excel");
 const bulkChangeExcel = require("./bulk-change-excel");
@@ -248,6 +249,7 @@ app.get("/api/delivery-order-report/data", async (req, res) => {
     });
   }
 });
+app.get("/api/delivery-order-report/excel-direct", downloadDeliveryOrderReportExcel);
 
 
 
