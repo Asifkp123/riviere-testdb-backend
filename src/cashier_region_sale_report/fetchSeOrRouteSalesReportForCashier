@@ -51,6 +51,8 @@ async function fetchSeOrRouteSalesReportForCashier({
         saleByCouponAmount: 0,
         salesByCreditInfo: 0,
         salesByCreditCountInfo: 0,
+        totalSalesByOnlineAmount: 0,   
+    totalCountByOnline: 0,  
     };
 
     try {
@@ -239,6 +241,10 @@ async function fetchSeOrRouteSalesReportForCashier({
                 .where("COUPON", ">", 0)
                 .count()
                 .get(),
+                billsQuery()                                                        // ★ NEW — index 19
+    .aggregate({ sum: AggregateField.sum("BANK_AMOUNT") })
+    .get(),
+billsQuery().where("BANK_AMOUNT", ">", 0).count().get(),  
         ]);
 
         // -------------------------
@@ -264,7 +270,8 @@ async function fetchSeOrRouteSalesReportForCashier({
         result.totalCouponBookSaleAmount = results[16].data().sum ?? 0;
         result.totalLostAmount = results[17].data().sum ?? 0;
         result.newcouponCount = results[18].data().count ?? 0;
-
+result.totalSalesByOnlineAmount = results[19].data().sum ?? 0;      // ★ NEW
+result.totalCountByOnline = results[20].data().count ?? 0;  
         result.totalSalesByCashAmount = result.totalSalesByCashAmount + result.totalLostAmount;
         result.salesByCreditInfo = result.salesByCreditInfo - result.totalLostAmount;
 
