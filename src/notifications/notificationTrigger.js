@@ -29,6 +29,7 @@ async function sendFcmNotification({ fcmTokens, title, body, notificationType, c
   const dataMap = customDataMap || {};
   if (!dataMap.screen) {
     switch (notificationType) {
+      case "TICKET":
       case "PHONE_ORDER":
         fcmDataPayload.screen = "PHONE_ORDER_SCREEN";
         break;
@@ -109,7 +110,7 @@ function startNotificationListener() {
             const docData = change.doc.data();
             const docId = change.doc.id;
             const fcmTokens = docData.FCM_IDS || [];
-            const title = docData.NOTIFICATION_TITLE || "New Phone Order Placed";
+            const title = docData.NOTIFICATION_TITLE || "New Notification";
             const body = docData.NOTIFICATION_DESCRIPTION || "";
             const notificationType = docData.NOTIFICATION_TYPE || "PHONE_ORDER";
             const customDataMap = docData.NOTIFICATION_DATA || {};
@@ -144,37 +145,58 @@ function startNotificationListener() {
 
 /**
  * Backend implementation of sendPhoneOrderNotificationToDriverAndSalesman
- * Path A: If selectedStaffIds array has items -> Sends to all selected Sales Executives / Sales Managers.
- * Path B: If selectedStaffIds is empty -> Sends to Driver & Salesman on routeNo.
- */
-/**
- * Backend implementation of sendPhoneOrderNotificationToDriverAndSalesman
+ * Handles Phone Orders and Ticket Creation/Assignment notifications
  */
 async function sendPhoneOrderNotificationBackend(req, res) {
   try {
-    const { customerId, routeId, routeNo, selectedStaffIds, assignedByName } = req.body;
-
-    // 🔍 Debug Logs
-    console.log("📩 [backend] Incoming send-phone-order payload:", {
+    const {
       customerId,
       routeId,
       routeNo,
       selectedStaffIds,
+      targetRole,
       assignedByName,
+      notificationTitle: reqTitle,
+      notificationType: reqType,
+      mainIssue,
+      subIssue,
+      bottleCount,
+      deliveryDate,
+    } = req.body;
+
+    console.log("📩 [backend] Incoming notification payload:", {
+      customerId,
+      routeId,
+      routeNo,
+      selectedStaffIds,
+      targetRole,
+      assignedByName,
+      reqTitle,
+      reqType,
     });
 
-    if (!customerId) {
-      return res.status(400).json({ success: false, message: "customerId is required" });
+    if (!customerId && (!selectedStaffIds || selectedStaffIds.length === 0) && !routeNo) {
+      return res.status(400).json({ success: false, message: "customerId or routeNo or selectedStaffIds is required" });
     }
 
     const db = admin.firestore();
 
-    // 1. Fetch Customer Name
-    let customerName = "Customer";
-    const customerDoc = await db.collection("CUSTOMER_DETAILS").doc(customerId).get();
-    if (customerDoc.exists) {
-      customerName = customerDoc.data().NAME || customerDoc.data().CUSTOMER_NAME || "Customer";
+    // 1. Fetch Customer Name (check req.body first, then CUSTOMERS collection, then CUSTOMER_DETAILS)
+    let customerName = req.body.customerName || req.body.customer_name || "";
+    if ((!customerName || customerName.trim() === "" || customerName.trim() === "Customer") && customerId) {
+      const custDoc = await db.collection("CUSTOMERS").doc(customerId).get();
+      if (custDoc.exists) {
+        const cData = custDoc.data();
+        customerName = cData.CUSTOMER_NAME || cData.NAME || cData.CUSTOMER_CARE_NAME || "Customer";
+      } else {
+        const detailDoc = await db.collection("CUSTOMER_DETAILS").doc(customerId).get();
+        if (detailDoc.exists) {
+          const dData = detailDoc.data();
+          customerName = dData.NAME || dData.CUSTOMER_NAME || "Customer";
+        }
+      }
     }
+    if (!customerName) customerName = "Customer";
 
     const targetStaffIds = [];
     const targetFcmTokens = [];
@@ -182,8 +204,9 @@ async function sendPhoneOrderNotificationBackend(req, res) {
 
     const staffIdList = Array.isArray(selectedStaffIds) ? selectedStaffIds.filter((id) => id && String(id).trim() !== "") : [];
 
-    // 2. Branching: Multiple Selected Staff (Sales Executives / Sales Managers) VS. Route (Driver & Salesman)
+    // 2. Target Resolution Logic
     if (staffIdList.length > 0) {
+      // 🎯 Selected Staff (Sales Managers / Sales Executives)
       notificationJobRoles = ["Sales Executive", "Sales Manager"];
 
       for (const staffId of staffIdList) {
@@ -214,7 +237,32 @@ async function sendPhoneOrderNotificationBackend(req, res) {
           }
         }
       }
+    } else if (targetRole === "Sales Executive" || targetRole === "SALES_EXECUTIVE") {
+      // 🎯 Sales Executives assigned to Route
+      notificationJobRoles = ["Sales Executive"];
+
+      const staffQuery = await db.collection("STAFF_DETAILS")
+        .where("STAFF_JOB_ROLE", "in", ["Sales Executive", "SalesExecutive", "SALES EXECUTIVE"])
+        .where("STATUS", "==", "ACTIVE")
+        .get();
+
+      staffQuery.docs.forEach((doc) => {
+        const staff = doc.data();
+        const routes = staff.STAFF_ROUTE || [];
+        const routeIds = staff.STAFF_ROUTE_ID || [];
+
+        const matchesRoute = routes.includes(routeNo) || routeIds.includes(routeId);
+        if (matchesRoute) {
+          if (!targetStaffIds.includes(doc.id)) {
+            targetStaffIds.push(doc.id);
+          }
+          if (staff.FCM_ID && String(staff.FCM_ID).trim() !== "" && !targetFcmTokens.includes(String(staff.FCM_ID).trim())) {
+            targetFcmTokens.push(String(staff.FCM_ID).trim());
+          }
+        }
+      });
     } else {
+      // 🚚 Drivers and Salesmen assigned to Route
       notificationJobRoles = ["Driver", "Salesman"];
 
       const staffQuery = await db.collection("STAFF_DETAILS")
@@ -241,47 +289,70 @@ async function sendPhoneOrderNotificationBackend(req, res) {
 
     const uniqueFcmTokens = Array.from(new Set(targetFcmTokens.map((t) => t.trim())));
 
-    const notificationTitle = "New Phone Order Placed";
-    let notificationBody = `New phone order placed for customer ${customerName}`;
+    // 3. Notification Title & Body Formatting (Phone Order vs Ticket)
+    const isTicket = reqType === "TICKET" || (reqTitle && reqTitle.toLowerCase().includes("ticket"));
+    const notificationTitle = reqTitle || (isTicket ? "New Ticket Raised" : "New Phone Order Placed");
+    const notifType = reqType || (isTicket ? "TICKET" : "PHONE_ORDER");
 
-    if (assignedByName && String(assignedByName).trim() !== "") {
-      notificationBody = `Sales Manager ${assignedByName} assigned this phone order task for customer ${customerName}`;
+    let notificationBody = "";
+
+    if (isTicket) {
+      const issueStr = mainIssue ? ` (${mainIssue})` : "";
+      if (assignedByName && String(assignedByName).trim() !== "") {
+        // 🎯 Ticket Assigned by Sales Manager
+        notificationBody = `Sales Manager ${assignedByName} assigned ticket for customer ${customerName}${issueStr}`;
+      } else {
+        // 🎯 New Ticket Raised
+        notificationBody = `New ticket raised for customer ${customerName}${issueStr}`;
+      }
+    } else {
+      if (assignedByName && String(assignedByName).trim() !== "") {
+        // 🎯 Task Assigned by Sales Manager
+        notificationBody = `Sales Manager ${assignedByName} assigned task for customer ${customerName}`;
+      } else {
+        // 🎯 New Phone Order Placed
+        const detailsList = [];
+        if (routeNo) detailsList.push(`Route: ${routeNo}`);
+        if (bottleCount) detailsList.push(`Qty: ${bottleCount} Bottles`);
+        if (deliveryDate) detailsList.push(`Date: ${deliveryDate}`);
+        const detailsStr = detailsList.length > 0 ? ` (${detailsList.join(", ")})` : "";
+        notificationBody = `New phone order placed for customer ${customerName}${detailsStr}`;
+      }
     }
 
-    // 🔍 Print generated notification message body to terminal
     console.log(`📝 [backend] Generated Notification Body: "${notificationBody}"`);
 
-    // 3. Send FCM Push Notification Directly ONCE
+    // 4. Send FCM Push Notification Directly ONCE
     let fcmResult = { successCount: 0, failureCount: 0 };
     if (uniqueFcmTokens.length > 0) {
       fcmResult = await sendFcmNotification({
         fcmTokens: uniqueFcmTokens,
         title: notificationTitle,
         body: notificationBody,
-        notificationType: "PHONE_ORDER",
+        notificationType: notifType,
         customDataMap: {
           screen: "PHONE_ORDER_SCREEN",
           route_no: routeNo || "",
           customer_name: customerName,
-          customer_id: customerId,
+          customer_id: customerId || "",
         },
       });
     }
 
-    // 4. Save NOTIFICATIONS Document in Firestore
+    // 5. Save NOTIFICATIONS Document in Firestore
     const notificationId = `NOTIF_${Date.now()}`;
     await db.collection("NOTIFICATIONS").doc(notificationId).set({
       NOTIFICATION_ID: notificationId,
       NOTIFICATION_TITLE: notificationTitle,
       NOTIFICATION_DESCRIPTION: notificationBody,
-      NOTIFICATION_TYPE: "PHONE_ORDER",
+      NOTIFICATION_TYPE: notifType,
       NOTIFICATION_DATA: {
         screen: "PHONE_ORDER_SCREEN",
         route_no: routeNo || "",
         customer_name: customerName,
-        customer_id: customerId,
+        customer_id: customerId || "",
       },
-      NOTIFICATION_CUSTOMER_ID: customerId,
+      NOTIFICATION_CUSTOMER_ID: customerId || "",
       NOTIFICATION_CUSTOMER_NAME: customerName,
       NOTIFICATION_JOB_ROLE: notificationJobRoles,
       NOTIFICATION_ROUTES: routeNo ? [routeNo] : [],
@@ -311,9 +382,6 @@ async function sendPhoneOrderNotificationBackend(req, res) {
     return res.status(500).json({ success: false, error: error.message });
   }
 }
-
-
-
 
 module.exports = {
   sendFcmNotification,
