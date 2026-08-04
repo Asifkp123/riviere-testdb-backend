@@ -64,6 +64,27 @@ function extractFirstNonEmpty(values) {
   return '—';
 }
 
+function getCustomerCodeOrId(data) {
+  if (!data) return '';
+  const code = extractFirstNonEmpty([
+    data.CUSTOMER_CODE,
+    data.customerCode,
+    data.customer_code,
+    data.CODE,
+    data.Code,
+  ]);
+  if (code !== '—') return code;
+
+  const id = extractFirstNonEmpty([
+    data.CUSTOMER_ID,
+    data.customerId,
+    data.customer_id,
+  ]);
+  if (id !== '—') return id;
+
+  return '';
+}
+
 function findFirstDate(candidates) {
   for (const c of candidates) {
     const d = parseDate(c);
@@ -137,7 +158,7 @@ router.get('/price-request-report/excel-direct', async (req, res) => {
         }
 
         const customerName = String(data.CUSTOMER_NAME || '');
-        const customerId = String(data.CUSTOMER_ID || '');
+        const customerId = getCustomerCodeOrId(data);
         const addedByName = String(data.ADDED_BY_NAME || '');
         const customerPhone = String(data.CUSTOMER_PHONE || '');
         const routeNumber = String(data.ROUTE_NUMBER || data.ROUTE || '');
@@ -224,7 +245,7 @@ router.get('/price-request-report/excel-direct', async (req, res) => {
           if (status !== 'ALL' && itemStatus !== status.toUpperCase()) continue;
 
           const customerName = String(data.CUSTOMER_NAME || '');
-          const customerId = String(data.CUSTOMER_ID || '');
+          const customerId = getCustomerCodeOrId(data);
           const addedByName = String(data.ADDED_BY_NAME || '');
           const productName = String(
             productData.PRODUCT_NAME ||
@@ -552,6 +573,7 @@ router.get('/foc-report/excel-direct', async (req, res) => {
       if (status !== 'ALL' && itemStatus !== status.toUpperCase()) return;
 
       const customerName = String(focData.CUSTOMER_NAME || '');
+      const customerId = getCustomerCodeOrId(focData);
       const customerPhone = String(focData.WHATSAPP_NUMBER || focData.CUSTOMER_PHONE || '');
       const routeNumber = String(focData.ROUTE_NUMBER || focData.ROUTE || '');
       const addedByName = String(focData.ADDED_BY_NAME || '');
@@ -599,6 +621,7 @@ router.get('/foc-report/excel-direct', async (req, res) => {
         );
 
         exportList.push({
+          customerId,
           customerName,
           customerPhone,
           routeNumber,
@@ -615,6 +638,7 @@ router.get('/foc-report/excel-direct', async (req, res) => {
         const numberOfBottles = Number(focData.NUMBER_OF_BOTTLES || 0);
 
         exportList.push({
+          customerId,
           customerName,
           customerPhone,
           routeNumber,
@@ -656,7 +680,8 @@ router.get('/foc-report/excel-direct', async (req, res) => {
     if (type === 'PET_BOTTLE_FOC') {
       headers = [
         'SL',
-        'Customer',
+        'Customer ID',
+        'Customer Name',
         'Phone',
         'Route',
         'Product',
@@ -671,7 +696,8 @@ router.get('/foc-report/excel-direct', async (req, res) => {
     } else {
       headers = [
         'SL',
-        'Customer',
+        'Customer ID',
+        'Customer Name',
         'Phone',
         'Route',
         'Bottles',
@@ -702,6 +728,7 @@ router.get('/foc-report/excel-direct', async (req, res) => {
       const row = sheet.getRow(rowIndex);
       const rowCells = [
         idx + 1,
+        item.customerId,
         item.customerName,
         item.customerPhone,
         item.routeNumber,
