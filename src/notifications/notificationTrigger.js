@@ -145,7 +145,7 @@ function startNotificationListener() {
 
 /**
  * Backend implementation of sendPhoneOrderNotificationToDriverAndSalesman
- * Handles Phone Orders, Ticket Creation/Assignment, and Location Shift notifications
+ * Handles Phone Orders, Ticket Creation/Assignment, Location Shift, and Other Calls
  */
 async function sendPhoneOrderNotificationBackend(req, res) {
   try {
@@ -263,6 +263,31 @@ async function sendPhoneOrderNotificationBackend(req, res) {
           }
         }
       });
+    } else if (targetRole === "Sales Manager" || targetRole === "SALES_MANAGER") {
+      // 🎯 Sales Managers assigned to Region
+      notificationJobRoles = ["Sales Manager"];
+
+      const staffQuery = await db.collection("STAFF_DETAILS")
+        .where("STAFF_JOB_ROLE", "in", ["Sales Manager", "SalesManager", "SALES MANAGER"])
+        .where("STATUS", "==", "ACTIVE")
+        .get();
+
+      staffQuery.docs.forEach((doc) => {
+        const staff = doc.data();
+        const staffRegionId = staff.REGION_ID || staff.STAFF_REGION_ID || "";
+        const reqRegionId = req.body.regionId || req.body.region_id || "";
+
+        const matchesRegion = !reqRegionId || staffRegionId === reqRegionId;
+
+        if (matchesRegion) {
+          if (!targetStaffIds.includes(doc.id)) {
+            targetStaffIds.push(doc.id);
+          }
+          if (staff.FCM_ID && String(staff.FCM_ID).trim() !== "" && !targetFcmTokens.includes(String(staff.FCM_ID).trim())) {
+            targetFcmTokens.push(String(staff.FCM_ID).trim());
+          }
+        }
+      });
     } else {
       // 🚚 Drivers and Salesmen assigned to Route
       notificationJobRoles = ["Driver", "Salesman"];
@@ -291,8 +316,27 @@ async function sendPhoneOrderNotificationBackend(req, res) {
 
     const uniqueFcmTokens = Array.from(new Set(targetFcmTokens.map((t) => t.trim())));
 
-    // 3. Notification Title & Body Formatting (Phone Order vs Ticket vs Location Shift)
-        // 3. Notification Title & Body Formatting (Phone Order vs Ticket vs Location Shift vs Service Request)
+    // 3. Notification Title & Body Formatting
+    const isComplaint =
+      reqType === "COMPLAINT" ||
+      (reqTitle && reqTitle.toLowerCase().includes("complaint")) ||
+      (req.body.notificationTitle && req.body.notificationTitle.toLowerCase().includes("complaint"));
+
+    const isNewConnection =
+      reqType === "NEW_CONNECTION" ||
+      reqType === "NEW CONNECTION" ||
+      reqType === "NEW CUSTOMER" ||
+      (req.body.callType && req.body.callType.toUpperCase().includes("CONNECTION")) ||
+      (reqTitle && reqTitle.toLowerCase().includes("connection")) ||
+      (mainIssue && mainIssue.toLowerCase().includes("connection"));
+
+    const isProductReturn =
+      reqType === "PRODUCT RETURN" ||
+      reqType === "PRODUCT_RETURN" ||
+      (req.body.callType && req.body.callType.toUpperCase().includes("RETURN")) ||
+      (reqTitle && reqTitle.toLowerCase().includes("return")) ||
+      (mainIssue && mainIssue.toLowerCase().includes("return"));
+
     const isServiceRequest =
       reqType === "SERVICE_REQUEST" ||
       (req.body.callType && req.body.callType.toUpperCase().includes("SERVICE")) ||
@@ -305,15 +349,33 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       (reqTitle && reqTitle.toLowerCase().includes("shift")) ||
       (mainIssue && mainIssue.toLowerCase().includes("shift"));
 
+    const isOtherCall =
+      reqType === "OTHERCALL" ||
+      reqType === "OTHER_CALL" ||
+      (req.body.callType && req.body.callType.toUpperCase().includes("OTHER")) ||
+      (reqTitle && reqTitle.toLowerCase().includes("other"));
+
     const isTicket =
       reqType === "TICKET" ||
       (reqTitle && reqTitle.toLowerCase().includes("ticket")) ||
       isShiftLocation ||
-      isServiceRequest;
+      isServiceRequest ||
+      isProductReturn ||
+      isNewConnection ||
+      isOtherCall ||
+      isComplaint;
 
     const notificationTitle =
       reqTitle ||
-      (isServiceRequest
+      (isComplaint
+        ? "New Complaint Registered"
+        : isOtherCall
+        ? "Other Call Request"
+        : isNewConnection
+        ? "New Connection Request"
+        : isProductReturn
+        ? "Product Return Request"
+        : isServiceRequest
         ? (assignedByName ? "Service Request Assigned" : "New Service Request")
         : isShiftLocation
         ? "Location Shift Assigned"
@@ -325,32 +387,56 @@ async function sendPhoneOrderNotificationBackend(req, res) {
 
     let notificationBody = "";
 
-    if (isServiceRequest) {
+    if (isComplaint) {
+      const issueStr = mainIssue && mainIssue !== "COMPLAINT" && mainIssue !== "TICKET" ? ` (${mainIssue})` : "";
+      if (assignedByName && String(assignedByName).trim() !== "") {
+        notificationBody = `${assignedByName} registered complaint for customer ${customerName}${issueStr}`;
+      } else {
+        notificationBody = `New complaint registered for customer ${customerName}${issueStr}`;
+      }
+    } else if (isOtherCall) {
+      const issueStr = mainIssue && mainIssue !== "OTHERCALL" && mainIssue !== "OTHER_CALL" ? ` (${mainIssue})` : "";
+      if (assignedByName && String(assignedByName).trim() !== "") {
+        notificationBody = `${assignedByName} assigned Other Call task for customer ${customerName}${issueStr}`;
+      } else {
+        notificationBody = `New Other Call request created for customer ${customerName}${issueStr}`;
+      }
+    } else if (isNewConnection) {
+      if (assignedByName && String(assignedByName).trim() !== "") {
+        notificationBody = `${assignedByName} assigned New Connection task for customer ${customerName}`;
+      } else {
+        notificationBody = `New connection request created for customer ${customerName}`;
+      }
+    } else if (isProductReturn) {
+      if (assignedByName && String(assignedByName).trim() !== "") {
+        notificationBody = `${assignedByName} assigned Product Return task for customer ${customerName}`;
+      } else {
+        notificationBody = `Product return request submitted for customer ${customerName}`;
+      }
+    } else if (isServiceRequest) {
       const issueStr = mainIssue && mainIssue !== "SERVICE_REQUEST" && mainIssue !== "SERVICE REQUEST" ? ` (${mainIssue})` : "";
       if (assignedByName && String(assignedByName).trim() !== "") {
-        // 🎯 Service Request Assigned by Sales Manager
-        notificationBody = `Sales Manager ${assignedByName} assigned Service Request task for customer ${customerName}${issueStr}`;
+        notificationBody = `${assignedByName} assigned Service Request task for customer ${customerName}${issueStr}`;
       } else {
-        // 🎯 New Service Request Created by Customer Care
         notificationBody = `New service request created for customer ${customerName}${issueStr}`;
       }
     } else if (isShiftLocation) {
       if (assignedByName && String(assignedByName).trim() !== "") {
-        notificationBody = `Sales Manager ${assignedByName} assigned Location Shift task for customer ${customerName}`;
+        notificationBody = `${assignedByName} assigned Location Shift task for customer ${customerName}`;
       } else {
         notificationBody = `New location shift request for customer ${customerName}`;
       }
     } else if (isTicket) {
       const issueStr = mainIssue && mainIssue !== "TICKET" ? ` (${mainIssue})` : "";
       if (assignedByName && String(assignedByName).trim() !== "") {
-        notificationBody = `Sales Manager ${assignedByName} assigned ticket for customer ${customerName}${issueStr}`;
+        notificationBody = `${assignedByName} assigned ticket for customer ${customerName}${issueStr}`;
       } else {
         notificationBody = `New ticket raised for customer ${customerName}${issueStr}`;
       }
     } else {
       if (assignedByName && String(assignedByName).trim() !== "") {
         const typeStr = req.body.callType ? ` ${req.body.callType}` : "";
-        notificationBody = `Sales Manager ${assignedByName} assigned${typeStr} task for customer ${customerName}`;
+        notificationBody = `${assignedByName} assigned${typeStr} task for customer ${customerName}`;
       } else {
         const detailsList = [];
         if (routeNo) detailsList.push(`Route: ${routeNo}`);
@@ -423,6 +509,9 @@ async function sendPhoneOrderNotificationBackend(req, res) {
     return res.status(500).json({ success: false, error: error.message });
   }
 }
+
+
+
 
 module.exports = {
   sendFcmNotification,
