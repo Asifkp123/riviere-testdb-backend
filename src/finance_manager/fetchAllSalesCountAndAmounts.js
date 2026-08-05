@@ -78,7 +78,9 @@ async function fetchAllSalesCountAndAmounts({ startDate, endDate }) {
         returnTotal: 0,
         totalLostAmount: 0,
         totalCouponsFromData: 0,
-        totalCountByCard: 0
+        totalCountByCard: 0,
+        totalSalesByOnlineAmount: 0,    // ★ NEW
+        totalCountByOnline: 0,
     };
 
     try {
@@ -281,6 +283,22 @@ async function fetchAllSalesCountAndAmounts({ startDate, endDate }) {
                 .where('STAFF_JOB_ROLE', 'in', ['Salesman', 'Driver'])
                 .aggregate({ sumVal: AggregateField.sum('TRANSFER_AMOUNT') })
                 .get(),
+            // 24: BILLS - ONLINE (BANK_AMOUNT) sum
+            db.collection("BILLS")
+                .where("ADDED_BY_DATE", ">=", startOfDay)
+                .where("ADDED_BY_DATE", "<=", endOfDay)
+                .aggregate({
+                    sumVal: AggregateField.sum("BANK_AMOUNT")
+                })
+                .get(),
+
+            // 25: BILLS - ONLINE count
+            db.collection("BILLS")
+                .where("ADDED_BY_DATE", ">=", startOfDay)
+                .where("ADDED_BY_DATE", "<=", endOfDay)
+                .where("BANK_AMOUNT", ">", 0)
+                .count()
+                .get(),
         ]);
 
         result.totalSalesAmount = toDouble(results[0].data().sumVal);
@@ -308,7 +326,8 @@ async function fetchAllSalesCountAndAmounts({ startDate, endDate }) {
         result.couponReceivedCash = toDouble(results[21].data().sumVal);
         result.cashToCardTransfer = toDouble(results[22].data().sumVal);
         result.cardToCashTransfer = toDouble(results[23].data().sumVal);
-
+result.totalSalesByOnlineAmount = toDouble(results[24].data().sumVal); // ★ NEW
+result.totalCountByOnline       = toInt(results[25].data().count);     // ★ NEW
         // Coupon sales query and loop
         const couponSaleBills = await db
             .collection("BILLS")
