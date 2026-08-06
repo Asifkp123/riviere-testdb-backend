@@ -631,7 +631,7 @@ async function fetchCustomersByPaymentTypeForHeadCashier({
                 }
             }
 
-            if (agreementType === "CANCEL" && fromWhere !== "LOST") {
+            if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
                 if (depositCount > 0) {
                     productsList.push({
                         productName: "Five Gallon Deposit(cancel)",
@@ -719,7 +719,7 @@ async function fetchCustomersByPaymentTypeForHeadCashier({
             timeVal = new Date().toISOString();
         }
 
-        if (agreementType === "CANCEL" && fromWhere !== "LOST") {
+       if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
             customersByPaymentTypeList.push({
                 "customer name": data.CUSTOMER_NAME || "",
                 route: data.ROUTE_NUMBER || "",
