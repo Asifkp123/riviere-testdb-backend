@@ -389,6 +389,7 @@ async function fetchCustomersByCashReceivedForBM({ startDate, endDate, regionId 
             route: data.ROUTE_NUMBER || "",
             "by cash": toDouble(data.CASH || 0),
             "by card": toDouble(data.CARD || 0),
+             "by online": toDouble(data.BANK_AMOUNT || 0),
             "by coupon": couponTotal,
             "by foc": toDouble(data.FOC_BOTTLES || 0) * toDouble(data.CUSTOMER_PRICE || 0),
             "by m-foc": toDouble(data.M_FOC_BOTTLES || 0) * toDouble(data.CUSTOMER_PRICE || 0),
