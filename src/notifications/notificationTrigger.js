@@ -244,22 +244,36 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       notificationJobRoles = ["Sales Executive"];
 
       const staffQuery = await db.collection("STAFF_DETAILS")
-        .where("STAFF_JOB_ROLE", "in", ["Sales Executive", "SalesExecutive", "SALES EXECUTIVE"])
         .where("STATUS", "==", "ACTIVE")
         .get();
 
+      const cleanRouteNo = String(routeNo || "").trim().toLowerCase();
+      const cleanRouteId = String(routeId || "").trim().toLowerCase();
+      const routeDigits = cleanRouteNo.replace(/\D/g, "");
+
       staffQuery.docs.forEach((doc) => {
         const staff = doc.data();
-        const routes = staff.STAFF_ROUTE || [];
-        const routeIds = staff.STAFF_ROUTE_ID || [];
+        const rawRole = String(staff.STAFF_JOB_ROLE || "").trim().toLowerCase();
 
-        const matchesRoute = routes.includes(routeNo) || routeIds.includes(routeId);
-        if (matchesRoute) {
-          if (!targetStaffIds.includes(doc.id)) {
-            targetStaffIds.push(doc.id);
-          }
-          if (staff.FCM_ID && String(staff.FCM_ID).trim() !== "" && !targetFcmTokens.includes(String(staff.FCM_ID).trim())) {
-            targetFcmTokens.push(String(staff.FCM_ID).trim());
+        if (rawRole.includes("executive")) {
+          const routes = Array.isArray(staff.STAFF_ROUTE) ? staff.STAFF_ROUTE : [];
+          const routeIds = Array.isArray(staff.STAFF_ROUTE_ID) ? staff.STAFF_ROUTE_ID : [];
+
+          const routesStr = routes.map((r) => String(r).trim().toLowerCase());
+          const routeIdsStr = routeIds.map((r) => String(r).trim().toLowerCase());
+
+          const matchesRoute =
+            (cleanRouteNo && routesStr.includes(cleanRouteNo)) ||
+            (cleanRouteId && routeIdsStr.includes(cleanRouteId)) ||
+            (routeDigits && routesStr.some((r) => r.replace(/\D/g, "") === routeDigits));
+
+          if (matchesRoute) {
+            if (!targetStaffIds.includes(doc.id)) {
+              targetStaffIds.push(doc.id);
+            }
+            if (staff.FCM_ID && String(staff.FCM_ID).trim() !== "" && !targetFcmTokens.includes(String(staff.FCM_ID).trim())) {
+              targetFcmTokens.push(String(staff.FCM_ID).trim());
+            }
           }
         }
       });
@@ -268,47 +282,65 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       notificationJobRoles = ["Sales Manager"];
 
       const staffQuery = await db.collection("STAFF_DETAILS")
-        .where("STAFF_JOB_ROLE", "in", ["Sales Manager", "SalesManager", "SALES MANAGER"])
         .where("STATUS", "==", "ACTIVE")
         .get();
 
       staffQuery.docs.forEach((doc) => {
         const staff = doc.data();
-        const staffRegionId = staff.REGION_ID || staff.STAFF_REGION_ID || "";
-        const reqRegionId = req.body.regionId || req.body.region_id || "";
+        const rawRole = String(staff.STAFF_JOB_ROLE || "").trim().toLowerCase();
 
-        const matchesRegion = !reqRegionId || staffRegionId === reqRegionId;
+        if (rawRole.includes("manager")) {
+          const staffRegionId = staff.REGION_ID || staff.STAFF_REGION_ID || "";
+          const reqRegionId = req.body.regionId || req.body.region_id || "";
 
-        if (matchesRegion) {
-          if (!targetStaffIds.includes(doc.id)) {
-            targetStaffIds.push(doc.id);
-          }
-          if (staff.FCM_ID && String(staff.FCM_ID).trim() !== "" && !targetFcmTokens.includes(String(staff.FCM_ID).trim())) {
-            targetFcmTokens.push(String(staff.FCM_ID).trim());
+          const matchesRegion = !reqRegionId || staffRegionId === reqRegionId;
+
+          if (matchesRegion) {
+            if (!targetStaffIds.includes(doc.id)) {
+              targetStaffIds.push(doc.id);
+            }
+            if (staff.FCM_ID && String(staff.FCM_ID).trim() !== "" && !targetFcmTokens.includes(String(staff.FCM_ID).trim())) {
+              targetFcmTokens.push(String(staff.FCM_ID).trim());
+            }
           }
         }
       });
     } else {
-      // 🚚 Drivers and Salesmen assigned to Route
+      // 🚚 Drivers AND Salesmen assigned to Route (e.g. Location Shift, Route tasks)
       notificationJobRoles = ["Driver", "Salesman"];
 
       const staffQuery = await db.collection("STAFF_DETAILS")
-        .where("STAFF_JOB_ROLE", "in", ["Driver", "Salesman"])
         .where("STATUS", "==", "ACTIVE")
         .get();
 
+      const cleanRouteNo = String(routeNo || "").trim().toLowerCase();
+      const cleanRouteId = String(routeId || "").trim().toLowerCase();
+      const routeDigits = cleanRouteNo.replace(/\D/g, "");
+
       staffQuery.docs.forEach((doc) => {
         const staff = doc.data();
-        const routes = staff.STAFF_ROUTE || [];
-        const routeIds = staff.STAFF_ROUTE_ID || [];
+        const rawRole = String(staff.STAFF_JOB_ROLE || "").trim().toLowerCase();
+        const isDriverOrSalesman = rawRole.includes("driver") || rawRole.includes("salesman") || rawRole.includes("sales man");
 
-        const matchesRoute = routes.includes(routeNo) || routeIds.includes(routeId);
-        if (matchesRoute) {
-          if (!targetStaffIds.includes(doc.id)) {
-            targetStaffIds.push(doc.id);
-          }
-          if (staff.FCM_ID && String(staff.FCM_ID).trim() !== "" && !targetFcmTokens.includes(String(staff.FCM_ID).trim())) {
-            targetFcmTokens.push(String(staff.FCM_ID).trim());
+        if (isDriverOrSalesman) {
+          const routes = Array.isArray(staff.STAFF_ROUTE) ? staff.STAFF_ROUTE : [];
+          const routeIds = Array.isArray(staff.STAFF_ROUTE_ID) ? staff.STAFF_ROUTE_ID : [];
+
+          const routesStr = routes.map((r) => String(r).trim().toLowerCase());
+          const routeIdsStr = routeIds.map((r) => String(r).trim().toLowerCase());
+
+          const matchesRoute =
+            (cleanRouteNo && routesStr.includes(cleanRouteNo)) ||
+            (cleanRouteId && routeIdsStr.includes(cleanRouteId)) ||
+            (routeDigits && routesStr.some((r) => r.replace(/\D/g, "") === routeDigits));
+
+          if (matchesRoute) {
+            if (!targetStaffIds.includes(doc.id)) {
+              targetStaffIds.push(doc.id);
+            }
+            if (staff.FCM_ID && String(staff.FCM_ID).trim() !== "" && !targetFcmTokens.includes(String(staff.FCM_ID).trim())) {
+              targetFcmTokens.push(String(staff.FCM_ID).trim());
+            }
           }
         }
       });
@@ -321,6 +353,11 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       reqType === "COMPLAINT" ||
       (reqTitle && reqTitle.toLowerCase().includes("complaint")) ||
       (req.body.notificationTitle && req.body.notificationTitle.toLowerCase().includes("complaint"));
+
+    const isServiceAgreement =
+      reqType === "SERVICE_AGREEMENT" ||
+      (reqTitle && reqTitle.toLowerCase().includes("service agreement")) ||
+      (mainIssue && mainIssue.toLowerCase().includes("service agreement"));
 
     const isNewConnection =
       reqType === "NEW_CONNECTION" ||
@@ -339,9 +376,9 @@ async function sendPhoneOrderNotificationBackend(req, res) {
 
     const isServiceRequest =
       reqType === "SERVICE_REQUEST" ||
-      (req.body.callType && req.body.callType.toUpperCase().includes("SERVICE")) ||
-      (reqTitle && reqTitle.toLowerCase().includes("service")) ||
-      (mainIssue && mainIssue.toLowerCase().includes("service"));
+      (req.body.callType && req.body.callType.toUpperCase().includes("SERVICE") && !isServiceAgreement) ||
+      (reqTitle && reqTitle.toLowerCase().includes("service") && !isServiceAgreement) ||
+      (mainIssue && mainIssue.toLowerCase().includes("service") && !isServiceAgreement);
 
     const isShiftLocation =
       reqType === "SHIFT_LOCATION" ||
@@ -363,12 +400,14 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       isProductReturn ||
       isNewConnection ||
       isOtherCall ||
-      isComplaint;
+      isComplaint ||
+      isServiceAgreement;
 
     const notificationTitle =
-      reqTitle ||
-      (isComplaint
-        ? "New Complaint Registered"
+      isComplaint
+        ? "New Complaint"
+        : isServiceAgreement
+        ? "Service Agreement Request"
         : isOtherCall
         ? "Other Call Request"
         : isNewConnection
@@ -376,78 +415,38 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         : isProductReturn
         ? "Product Return Request"
         : isServiceRequest
-        ? (assignedByName ? "Service Request Assigned" : "New Service Request")
+        ? "Service Request"
         : isShiftLocation
-        ? "Location Shift Assigned"
+        ? "Location Shift Request"
         : isTicket
-        ? "New Ticket Raised"
-        : "New Phone Order Placed");
+        ? "New Ticket"
+        : "Phone Order";
 
     const notifType = reqType || (isTicket ? "TICKET" : "PHONE_ORDER");
 
     let notificationBody = "";
 
     if (isComplaint) {
-      const issueStr = mainIssue && mainIssue !== "COMPLAINT" && mainIssue !== "TICKET" ? ` (${mainIssue})` : "";
-      if (assignedByName && String(assignedByName).trim() !== "") {
-        notificationBody = `${assignedByName} registered complaint for customer ${customerName}${issueStr}`;
-      } else {
-        notificationBody = `New complaint registered for customer ${customerName}${issueStr}`;
-      }
+      notificationBody = `Complaint Registered for "${customerName}"`;
+    } else if (isServiceAgreement) {
+      notificationBody = `Service Agreement Requested for "${customerName}"`;
     } else if (isOtherCall) {
-      const issueStr = mainIssue && mainIssue !== "OTHERCALL" && mainIssue !== "OTHER_CALL" ? ` (${mainIssue})` : "";
-      if (assignedByName && String(assignedByName).trim() !== "") {
-        notificationBody = `${assignedByName} assigned Other Call task for customer ${customerName}${issueStr}`;
-      } else {
-        notificationBody = `New Other Call request created for customer ${customerName}${issueStr}`;
-      }
+      notificationBody = `Other Call Requested for "${customerName}"`;
     } else if (isNewConnection) {
-      if (assignedByName && String(assignedByName).trim() !== "") {
-        notificationBody = `${assignedByName} assigned New Connection task for customer ${customerName}`;
-      } else {
-        notificationBody = `New connection request created for customer ${customerName}`;
-      }
+      notificationBody = `New Connection Requested for "${customerName}"`;
     } else if (isProductReturn) {
-      if (assignedByName && String(assignedByName).trim() !== "") {
-        notificationBody = `${assignedByName} assigned Product Return task for customer ${customerName}`;
-      } else {
-        notificationBody = `Product return request submitted for customer ${customerName}`;
-      }
+      notificationBody = `Product Return Requested for "${customerName}"`;
     } else if (isServiceRequest) {
-      const issueStr = mainIssue && mainIssue !== "SERVICE_REQUEST" && mainIssue !== "SERVICE REQUEST" ? ` (${mainIssue})` : "";
-      if (assignedByName && String(assignedByName).trim() !== "") {
-        notificationBody = `${assignedByName} assigned Service Request task for customer ${customerName}${issueStr}`;
-      } else {
-        notificationBody = `New service request created for customer ${customerName}${issueStr}`;
-      }
+      notificationBody = `Service Requested for "${customerName}"`;
     } else if (isShiftLocation) {
-      if (assignedByName && String(assignedByName).trim() !== "") {
-        notificationBody = `${assignedByName} assigned Location Shift task for customer ${customerName}`;
-      } else {
-        notificationBody = `New location shift request for customer ${customerName}`;
-      }
+      notificationBody = `Location Shift Requested for "${customerName}"`;
     } else if (isTicket) {
-      const issueStr = mainIssue && mainIssue !== "TICKET" ? ` (${mainIssue})` : "";
-      if (assignedByName && String(assignedByName).trim() !== "") {
-        notificationBody = `${assignedByName} assigned ticket for customer ${customerName}${issueStr}`;
-      } else {
-        notificationBody = `New ticket raised for customer ${customerName}${issueStr}`;
-      }
+      notificationBody = `Ticket Raised for "${customerName}"`;
     } else {
-      if (assignedByName && String(assignedByName).trim() !== "") {
-        const typeStr = req.body.callType ? ` ${req.body.callType}` : "";
-        notificationBody = `${assignedByName} assigned${typeStr} task for customer ${customerName}`;
-      } else {
-        const detailsList = [];
-        if (routeNo) detailsList.push(`Route: ${routeNo}`);
-        if (bottleCount) detailsList.push(`Qty: ${bottleCount} Bottles`);
-        if (deliveryDate) detailsList.push(`Date: ${deliveryDate}`);
-        const detailsStr = detailsList.length > 0 ? ` (${detailsList.join(", ")})` : "";
-        notificationBody = `New phone order placed for customer ${customerName}${detailsStr}`;
-      }
+      notificationBody = `Phone Order Requested for "${customerName}"`;
     }
 
-    console.log(`📝 [backend] Generated Notification Body: "${notificationBody}"`);
+    console.log(`📝 [backend] Generated Notification Body: "${notificationBody}" (Targets: ${targetStaffIds.length} staff)`);
 
     // 4. Send FCM Push Notification Directly ONCE
     let fcmResult = { successCount: 0, failureCount: 0 };
@@ -509,8 +508,6 @@ async function sendPhoneOrderNotificationBackend(req, res) {
     return res.status(500).json({ success: false, error: error.message });
   }
 }
-
-
 
 
 module.exports = {
