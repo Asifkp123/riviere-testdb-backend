@@ -564,7 +564,7 @@ if (!isValidService) continue;
             }
 
             // CANCEL
-            if (agreementType === "CANCEL" && fromWhere !== "LOST") {
+           if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
                 if (depositCount > 0) {
                     productsList.push({
                         productName: "Five Gallon Deposit(cancel)",
@@ -646,7 +646,7 @@ if (!isValidService) continue;
             timeVal = data.ADDED_BY_DATE;
         }
 
-        if (agreementType === "CANCEL" && fromWhere !== "LOST") {
+        if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
             customersByPaymentTypeList.push({
                 "customer name": data.CUSTOMER_NAME || "",
                 route: data.ROUTE_NUMBER || "",

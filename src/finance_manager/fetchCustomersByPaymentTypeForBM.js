@@ -573,7 +573,7 @@ async function fetchCustomersByPaymentTypeForBM({ fromWhere, startDate, endDate,
             }
 
             // CANCEL
-            if (agreementType === "CANCEL" && fromWhere !== "LOST") {
+            if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
                 if (depositCount > 0) {
                     productsList.push({
                         productName: "Five Gallon Deposit(cancel)",
@@ -655,7 +655,7 @@ async function fetchCustomersByPaymentTypeForBM({ fromWhere, startDate, endDate,
             timeVal = data.ADDED_BY_DATE;
         }
 
-        if (agreementType === "CANCEL" && fromWhere !== "LOST") {
+       if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
             customersByPaymentTypeList.push({
                 "customer name": data.CUSTOMER_NAME || "",
                 route: data.ROUTE_NUMBER || "",
