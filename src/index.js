@@ -201,7 +201,7 @@ app.use("/api/update-agreement/report", updateAgreementReportExcel);
 app.use("/api/dsr-clearance-admin/report", dsrClearanceExcelAdmin);
 app.use("/api/bulk-change/report", bulkChangeExcel);
 app.use("/api/price-foc", priceFocExcel);
-app.use("/api/price-foc-gm", priceFocExcelGM);
+app.use("/api/price-foc-gm", priceFocExcelGM);//sreerag
 app.use("/api/price-foc-admin", priceFocExcelAdmin);
 app.post("/api/increment-receiver-stock-driver", (req, res) => incrementReceiverStockDriver(req, res));
 app.post("/api/approve-executive-coupon-transfer", (req, res) => couponStockTransfer.approveExecutiveCouponTransfer(req, res));
