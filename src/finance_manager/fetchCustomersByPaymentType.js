@@ -492,6 +492,9 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
                 "customer phone": data.CUSTOMER_PHONE || "",
                 "customer id": data.CUSTOMER_ID || "",
                 "by cash": toDouble(data.TOTAL_PRICE || 0),
+                "by online": fromWhere === "ONLINE"
+        ? totalAmount
+        : toDouble(data.BANK_AMOUNT || 0),
                 "by card": 0.0,
                 totalAmount: toDouble(data.TOTAL_PRICE || 0),
                 time: timeVal,
