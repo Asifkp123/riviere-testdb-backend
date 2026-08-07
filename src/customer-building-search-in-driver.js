@@ -28,7 +28,7 @@ module.exports = async function searchCustomers(req, res) {
                     .where("NAME_SEARCH", ">=", query.toLowerCase())
                     .where("NAME_SEARCH", "<=", `${query.toLowerCase()}\uf8ff`)
                     // .where("CUSTOMER_STATUS", "==", "ACTIVE")
-                    .limit(15)
+                    // .limit(15)
                     .get(),
                 db
                     .collection("CUSTOMERS")
@@ -37,7 +37,7 @@ module.exports = async function searchCustomers(req, res) {
                     .where("CUSTOMER_PHONE", ">=", query)
                     .where("CUSTOMER_PHONE", "<=", `${query}\uf8ff`)
                     // .where("CUSTOMER_STATUS", "==", "ACTIVE")
-                    .limit(20)
+                    // .limit(20)
                     .get(),
             ]);
 
@@ -50,7 +50,7 @@ module.exports = async function searchCustomers(req, res) {
                     .where("ROUTE_NUMBER", "==", route)
                     .where("BUILDING_NAME_SEARCH", ">=", query.toLowerCase())
                     .where("BUILDING_NAME_SEARCH", "<=", `${query.toLowerCase()}\uf8ff`)
-                    .limit(15)
+                    // .limit(15)
                     .get(),
                 db
                     .collection("CUSTOMERS")
@@ -58,7 +58,7 @@ module.exports = async function searchCustomers(req, res) {
                     .where("ROUTE_NUMBER", "==", route)
                     .where("BUILDING_NUMBER", ">=", query)
                     .where("BUILDING_NUMBER", "<=", `${query}\uf8ff`)
-                    .limit(20)
+                    // .limit(20)
                     .get(),
             ]);
 
