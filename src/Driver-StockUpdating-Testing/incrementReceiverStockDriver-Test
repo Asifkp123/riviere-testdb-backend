@@ -19,8 +19,7 @@ function getTodayRange() {
 // 1) incrementReceiverStockDriver
 // ═══════════════════════════════════════════════════════════════════════
 async function incrementReceiverStockDriverTest(req, res) {
-    console.log("🆕🆕🆕 NEW CODE VERSION RUNNING"); 
-  console.log("📦📦📦 FULL req.body:", JSON.stringify(req.body));
+
   const body = req.body || {};
   const {
     senderRouteId,
@@ -38,11 +37,11 @@ async function incrementReceiverStockDriverTest(req, res) {
     transferId,        // ADD
     approvedBy,         // ADD
     staffJobRole,
-     itemRouteId,           // ADD
-  itemTransferToRouteId, // ADD
-  itemAddedBy, 
+    itemRouteId,           // ADD
+    itemTransferToRouteId, // ADD
+    itemAddedBy,
   } = body;
-  console.log("🆕🆕🆕 NEW CODE VERSION RUNNING — incrementReceiverStockDriverTest 🆕🆕🆕"); 
+  console.log("🆕🆕🆕 NEW CODE VERSION RUNNING — incrementReceiverStockDriverTest 🆕🆕🆕");
   // ⭐ NEW DEBUG LOG — setup (does not affect any existing logic/return values)
   const debugDocId = `${transferToRouteId || "NO_TRANSFER_DOC_ID"}_${Date.now()}`;
   const debugRef = db.collection("STOCK_UPDATE_DEBUG_LOGS").doc(debugDocId);
@@ -51,249 +50,249 @@ async function incrementReceiverStockDriverTest(req, res) {
     try {
       await debugRef.set(
         { ...fields, LAST_WRITE_AT: Timestamp.now() },
-        { merge: true }   
+        { merge: true }
       );
     } catch (logErr) {
       console.log(`⚠️ debugLog write failed: ${logErr}`);
     }
   }
 
-//   ═══════════════════════════════════════════════════════════════
-//   ⭐ NEW — APPROVE SECTION (same debugRef, logs written FIRST)
-//   ═══════════════════════════════════════════════════════════════
-const approveStartedAt = Timestamp.now();
+  //   ═══════════════════════════════════════════════════════════════
+  //   ⭐ NEW — APPROVE SECTION (same debugRef, logs written FIRST)
+  //   ═══════════════════════════════════════════════════════════════
+  const approveStartedAt = Timestamp.now();
 
-await debugLog({
-  APPROVE_STARTED_AT: approveStartedAt,
-  APPROVE_INPUT_transferId: transferId ?? null,
-  APPROVE_INPUT_transferToRouteNumber: transferToRouteNumber ?? null,
-  STATUS: "APPROVE_STARTED",
-});
+  await debugLog({
+    APPROVE_STARTED_AT: approveStartedAt,
+    APPROVE_INPUT_transferId: transferId ?? null,
+    APPROVE_INPUT_transferToRouteNumber: transferToRouteNumber ?? null,
+    STATUS: "APPROVE_STARTED",
+  });
 
-try {
-  // ── top-level STOCK_TRANSFER approve (existing, unchanged) ──
-  let approveQuery = await db
-    .collection("STOCK_TRANSFER")
-    .where("TRANSFER_ID", "==", transferId ?? null)
-    .where("TRANSFER_TO_ROUTE_NUMBER", "==", transferToRouteNumber ?? null)
-    .get();
-console.log("🔍🔍🔍 approveQuery.size:", approveQuery.size);                          // ADD
-console.log("🔍🔍🔍 transferId sent to query:", JSON.stringify(transferId));           // ADD
-console.log("🔍🔍🔍 transferToRouteNumber sent to query:", JSON.stringify(transferToRouteNumber)); // ADD
-  if (approveQuery.empty && transferToRouteNumber) {
-    approveQuery = await db
+  try {
+    // ── top-level STOCK_TRANSFER approve (existing, unchanged) ──
+    let approveQuery = await db
       .collection("STOCK_TRANSFER")
       .where("TRANSFER_ID", "==", transferId ?? null)
-      .where("TRANSFER_TO_ROUTE_NUMBER", "array-contains", transferToRouteNumber)
+      .where("TRANSFER_TO_ROUTE_NUMBER", "==", transferToRouteNumber ?? null)
       .get();
-  }
-
-  if (approveQuery.empty) {
-    await debugLog({
-      STATUS: "EXITED_EARLY_NO_STOCK_TRANSFER_DOC_FOR_APPROVE",
-      APPROVE_DOCS_FOUND: 0,
-    });
-    return res.status(404).json({ message: "No transfer document found to approve." });
-  }
-
-  const approveBatch = db.batch();
-  for (const doc of approveQuery.docs) {
-    approveBatch.set(
-      doc.ref,
-      {
-        APPROVED_BY: approvedBy ?? "Staff",
-        APPROVED_DATE: Timestamp.now(),
-        APPROVED_USER_TYPE: staffJobRole ?? "Staff",
-        TRANSFER_STATUS: "Approved",
-      },
-      { merge: true }
-    );
-  }
-  await approveBatch.commit();
-
-  await debugLog({
-    APPROVE_TOPLEVEL_STATUS: "SUCCESS",
-    APPROVE_DOCS_FOUND: approveQuery.size,
-    APPROVE_DOCS_UPDATED: approveQuery.docs.map((d) => d.id),
-    STATUS: "APPROVE_TOPLEVEL_DONE_SUBCOLLECTION_STARTING",
-  });
-
-  // ═══════════════════════════════════════════════════════════
-  // ⭐ NEW — SUBCOLLECTION APPROVE (exact port of updateStocksSubcollection)
-  // ═══════════════════════════════════════════════════════════
-  const subApprovePayload = {
-    APPROVED_BY: approvedBy ?? "Staff",
-    APPROVED_DATE: Timestamp.now(),
-    APPROVED_USER_TYPE: staffJobRole ?? "Staff",
-    TRANSFER_STATUS: "Approved",
-  };
-
-  const subUpdatedDocIds = {
-    receiver: [],
-    sender: [],
-    addedBy: [],
-  };
-
-  await debugLog({
-    SUB_INPUT_itemTransferToRouteId: itemTransferToRouteId ?? null,
-    SUB_INPUT_itemRouteId: itemRouteId ?? null,
-    SUB_INPUT_itemAddedBy: itemAddedBy ?? null,
-    SUB_INPUT_transferId: transferId ?? null,
-  });
-
-  // ===== Receiver STOCK update =====
-  if (itemTransferToRouteId) {
-    const receiverStockDoc = await db
-      .collection("STOCKS")
-      .where("TYPE_ID", "==", itemTransferToRouteId ?? null)
-      .get();
-
-    await debugLog({
-      SUB_RECEIVER_STOCKS_DOC_FOUND: !receiverStockDoc.empty,
-      SUB_RECEIVER_STOCKS_DOC_COUNT: receiverStockDoc.size,
-    });
-
-    if (!receiverStockDoc.empty) {
-      const receiverStockDocId = receiverStockDoc.docs[0].id;
-      const receiverTransferQuery = await db
-        .collection("STOCKS")
-        .doc(receiverStockDocId)
+    console.log("🔍🔍🔍 approveQuery.size:", approveQuery.size);                          // ADD
+    console.log("🔍🔍🔍 transferId sent to query:", JSON.stringify(transferId));           // ADD
+    console.log("🔍🔍🔍 transferToRouteNumber sent to query:", JSON.stringify(transferToRouteNumber)); // ADD
+    if (approveQuery.empty && transferToRouteNumber) {
+      approveQuery = await db
         .collection("STOCK_TRANSFER")
         .where("TRANSFER_ID", "==", transferId ?? null)
+        .where("TRANSFER_TO_ROUTE_NUMBER", "array-contains", transferToRouteNumber)
+        .get();
+    }
+
+    if (approveQuery.empty) {
+      await debugLog({
+        STATUS: "EXITED_EARLY_NO_STOCK_TRANSFER_DOC_FOR_APPROVE",
+        APPROVE_DOCS_FOUND: 0,
+      });
+      return res.status(404).json({ message: "No transfer document found to approve." });
+    }
+
+    const approveBatch = db.batch();
+    for (const doc of approveQuery.docs) {
+      approveBatch.set(
+        doc.ref,
+        {
+          APPROVED_BY: approvedBy ?? "Staff",
+          APPROVED_DATE: Timestamp.now(),
+          APPROVED_USER_TYPE: staffJobRole ?? "Staff",
+          TRANSFER_STATUS: "Approved",
+        },
+        { merge: true }
+      );
+    }
+    await approveBatch.commit();
+
+    await debugLog({
+      APPROVE_TOPLEVEL_STATUS: "SUCCESS",
+      APPROVE_DOCS_FOUND: approveQuery.size,
+      APPROVE_DOCS_UPDATED: approveQuery.docs.map((d) => d.id),
+      STATUS: "APPROVE_TOPLEVEL_DONE_SUBCOLLECTION_STARTING",
+    });
+
+    // ═══════════════════════════════════════════════════════════
+    // ⭐ NEW — SUBCOLLECTION APPROVE (exact port of updateStocksSubcollection)
+    // ═══════════════════════════════════════════════════════════
+    const subApprovePayload = {
+      APPROVED_BY: approvedBy ?? "Staff",
+      APPROVED_DATE: Timestamp.now(),
+      APPROVED_USER_TYPE: staffJobRole ?? "Staff",
+      TRANSFER_STATUS: "Approved",
+    };
+
+    const subUpdatedDocIds = {
+      receiver: [],
+      sender: [],
+      addedBy: [],
+    };
+
+    await debugLog({
+      SUB_INPUT_itemTransferToRouteId: itemTransferToRouteId ?? null,
+      SUB_INPUT_itemRouteId: itemRouteId ?? null,
+      SUB_INPUT_itemAddedBy: itemAddedBy ?? null,
+      SUB_INPUT_transferId: transferId ?? null,
+    });
+
+    // ===== Receiver STOCK update =====
+    if (itemTransferToRouteId) {
+      const receiverStockDoc = await db
+        .collection("STOCKS")
+        .where("TYPE_ID", "==", itemTransferToRouteId ?? null)
         .get();
 
       await debugLog({
-        SUB_RECEIVER_STOCK_DOC_ID: receiverStockDocId,
-        SUB_RECEIVER_TRANSFER_DOCS_FOUND: receiverTransferQuery.size,
-        SUB_RECEIVER_TRANSFER_DOC_IDS: receiverTransferQuery.docs.map((d) => d.id),
+        SUB_RECEIVER_STOCKS_DOC_FOUND: !receiverStockDoc.empty,
+        SUB_RECEIVER_STOCKS_DOC_COUNT: receiverStockDoc.size,
       });
 
-      const receiverBatch = db.batch();
-      for (const doc of receiverTransferQuery.docs) {
-        receiverBatch.set(doc.ref, subApprovePayload, { merge: true });
-        subUpdatedDocIds.receiver.push(doc.id);
+      if (!receiverStockDoc.empty) {
+        const receiverStockDocId = receiverStockDoc.docs[0].id;
+        const receiverTransferQuery = await db
+          .collection("STOCKS")
+          .doc(receiverStockDocId)
+          .collection("STOCK_TRANSFER")
+          .where("TRANSFER_ID", "==", transferId ?? null)
+          .get();
+
+        await debugLog({
+          SUB_RECEIVER_STOCK_DOC_ID: receiverStockDocId,
+          SUB_RECEIVER_TRANSFER_DOCS_FOUND: receiverTransferQuery.size,
+          SUB_RECEIVER_TRANSFER_DOC_IDS: receiverTransferQuery.docs.map((d) => d.id),
+        });
+
+        const receiverBatch = db.batch();
+        for (const doc of receiverTransferQuery.docs) {
+          receiverBatch.set(doc.ref, subApprovePayload, { merge: true });
+          subUpdatedDocIds.receiver.push(doc.id);
+        }
+        if (!receiverTransferQuery.empty) await receiverBatch.commit();
       }
-      if (!receiverTransferQuery.empty) await receiverBatch.commit();
+    } else {
+      await debugLog({ SUB_RECEIVER_SKIPPED_REASON: "itemTransferToRouteId missing" });
     }
-  } else {
-    await debugLog({ SUB_RECEIVER_SKIPPED_REASON: "itemTransferToRouteId missing" });
-  }
 
-  // ===== Sender STOCK update =====
-  if (itemRouteId && itemRouteId !== itemTransferToRouteId) {
-    const senderStockDoc = await db
-      .collection("STOCKS")
-      .where("TYPE_ID", "==", itemRouteId ?? null)
-      .get();
-
-    await debugLog({
-      SUB_SENDER_STOCKS_DOC_FOUND: !senderStockDoc.empty,
-      SUB_SENDER_STOCKS_DOC_COUNT: senderStockDoc.size,
-    });
-
-    if (!senderStockDoc.empty) {
-      const senderStockDocId = senderStockDoc.docs[0].id;
-      const senderTransferQuery = await db
+    // ===== Sender STOCK update =====
+    if (itemRouteId && itemRouteId !== itemTransferToRouteId) {
+      const senderStockDoc = await db
         .collection("STOCKS")
-        .doc(senderStockDocId)
-        .collection("STOCK_TRANSFER")
-        .where("TRANSFER_ID", "==", transferId ?? null)
+        .where("TYPE_ID", "==", itemRouteId ?? null)
         .get();
 
       await debugLog({
-        SUB_SENDER_STOCK_DOC_ID: senderStockDocId,
-        SUB_SENDER_TRANSFER_DOCS_FOUND: senderTransferQuery.size,
-        SUB_SENDER_TRANSFER_DOC_IDS: senderTransferQuery.docs.map((d) => d.id),
+        SUB_SENDER_STOCKS_DOC_FOUND: !senderStockDoc.empty,
+        SUB_SENDER_STOCKS_DOC_COUNT: senderStockDoc.size,
       });
 
-      const senderBatch = db.batch();
-      for (const doc of senderTransferQuery.docs) {
-        senderBatch.set(doc.ref, subApprovePayload, { merge: true });
-        subUpdatedDocIds.sender.push(doc.id);
+      if (!senderStockDoc.empty) {
+        const senderStockDocId = senderStockDoc.docs[0].id;
+        const senderTransferQuery = await db
+          .collection("STOCKS")
+          .doc(senderStockDocId)
+          .collection("STOCK_TRANSFER")
+          .where("TRANSFER_ID", "==", transferId ?? null)
+          .get();
+
+        await debugLog({
+          SUB_SENDER_STOCK_DOC_ID: senderStockDocId,
+          SUB_SENDER_TRANSFER_DOCS_FOUND: senderTransferQuery.size,
+          SUB_SENDER_TRANSFER_DOC_IDS: senderTransferQuery.docs.map((d) => d.id),
+        });
+
+        const senderBatch = db.batch();
+        for (const doc of senderTransferQuery.docs) {
+          senderBatch.set(doc.ref, subApprovePayload, { merge: true });
+          subUpdatedDocIds.sender.push(doc.id);
+        }
+        if (!senderTransferQuery.empty) await senderBatch.commit();
       }
-      if (!senderTransferQuery.empty) await senderBatch.commit();
+    } else {
+      await debugLog({
+        SUB_SENDER_SKIPPED_REASON: !itemRouteId
+          ? "itemRouteId missing — Operator/Region flow, sender step not applicable"
+          : "itemRouteId equals receiver, skipped by design",
+      });
     }
-  } else {
-    await debugLog({
-      SUB_SENDER_SKIPPED_REASON: !itemRouteId
-        ? "itemRouteId missing — Operator/Region flow, sender step not applicable"
-        : "itemRouteId equals receiver, skipped by design",
-    });
-  }
 
-  // ===== AddedBy STOCK update =====
-  if (itemAddedBy) {
-    const addedByStockDoc = await db
-      .collection("STOCKS")
-      .where("TYPE_ID", "==", itemAddedBy ?? null)
-      .get();
-
-    await debugLog({
-      SUB_ADDEDBY_STOCKS_DOC_FOUND: !addedByStockDoc.empty,
-      SUB_ADDEDBY_STOCKS_DOC_COUNT: addedByStockDoc.size,
-    });
-
-    if (!addedByStockDoc.empty) {
-      const addedByStockDocId = addedByStockDoc.docs[0].id;
-      const addedByTransferQuery = await db
+    // ===== AddedBy STOCK update =====
+    if (itemAddedBy) {
+      const addedByStockDoc = await db
         .collection("STOCKS")
-        .doc(addedByStockDocId)
-        .collection("STOCK_TRANSFER")
-        .where("TRANSFER_ID", "==", transferId ?? null)
+        .where("TYPE_ID", "==", itemAddedBy ?? null)
         .get();
 
       await debugLog({
-        SUB_ADDEDBY_STOCK_DOC_ID: addedByStockDocId,
-        SUB_ADDEDBY_TRANSFER_DOCS_FOUND: addedByTransferQuery.size,
-        SUB_ADDEDBY_TRANSFER_DOC_IDS: addedByTransferQuery.docs.map((d) => d.id),
+        SUB_ADDEDBY_STOCKS_DOC_FOUND: !addedByStockDoc.empty,
+        SUB_ADDEDBY_STOCKS_DOC_COUNT: addedByStockDoc.size,
       });
 
-      const addedByBatch = db.batch();
-      for (const doc of addedByTransferQuery.docs) {
-        addedByBatch.set(doc.ref, subApprovePayload, { merge: true });
-        subUpdatedDocIds.addedBy.push(doc.id);
+      if (!addedByStockDoc.empty) {
+        const addedByStockDocId = addedByStockDoc.docs[0].id;
+        const addedByTransferQuery = await db
+          .collection("STOCKS")
+          .doc(addedByStockDocId)
+          .collection("STOCK_TRANSFER")
+          .where("TRANSFER_ID", "==", transferId ?? null)
+          .get();
+
+        await debugLog({
+          SUB_ADDEDBY_STOCK_DOC_ID: addedByStockDocId,
+          SUB_ADDEDBY_TRANSFER_DOCS_FOUND: addedByTransferQuery.size,
+          SUB_ADDEDBY_TRANSFER_DOC_IDS: addedByTransferQuery.docs.map((d) => d.id),
+        });
+
+        const addedByBatch = db.batch();
+        for (const doc of addedByTransferQuery.docs) {
+          addedByBatch.set(doc.ref, subApprovePayload, { merge: true });
+          subUpdatedDocIds.addedBy.push(doc.id);
+        }
+        if (!addedByTransferQuery.empty) await addedByBatch.commit();
       }
-      if (!addedByTransferQuery.empty) await addedByBatch.commit();
+    } else {
+      await debugLog({ SUB_ADDEDBY_SKIPPED_REASON: "itemAddedBy missing" });
     }
-  } else {
-    await debugLog({ SUB_ADDEDBY_SKIPPED_REASON: "itemAddedBy missing" });
-  }
 
-  // ⭐ hard stop if approve subcollection totally failed
-  const totalSubUpdated =
-    subUpdatedDocIds.receiver.length +
-    subUpdatedDocIds.sender.length +
-    subUpdatedDocIds.addedBy.length;
+    // ⭐ hard stop if approve subcollection totally failed
+    const totalSubUpdated =
+      subUpdatedDocIds.receiver.length +
+      subUpdatedDocIds.sender.length +
+      subUpdatedDocIds.addedBy.length;
 
-  if (totalSubUpdated === 0) {
+    if (totalSubUpdated === 0) {
+      await debugLog({
+        APPROVE_SUBCOLLECTION_STATUS: "FAIL_ZERO_DOCS_UPDATED",
+        STATUS: "APPROVE_SUBCOLLECTION_FAILED_STOPPING",
+      });
+      return res.status(422).json({
+        message: "Approve succeeded at top-level but subcollection was not updated. Stock increment stopped.",
+      });
+    }
+
     await debugLog({
-      APPROVE_SUBCOLLECTION_STATUS: "FAIL_ZERO_DOCS_UPDATED",
-      STATUS: "APPROVE_SUBCOLLECTION_FAILED_STOPPING",
+      APPROVE_SUBCOLLECTION_STATUS: "SUCCESS",
+      APPROVE_SUBCOLLECTION_DOCS_UPDATED: subUpdatedDocIds,
+      APPROVE_COMPLETED_AT: Timestamp.now(),
+      STATUS: "APPROVE_DONE_INCREMENT_STARTING",
     });
-    return res.status(422).json({
-      message: "Approve succeeded at top-level but subcollection was not updated. Stock increment stopped.",
+    // ⭐ END NEW SUBCOLLECTION APPROVE
+  } catch (approveErr) {
+    console.log(`❌ APPROVE_SECTION error: ${approveErr}`);
+    await debugLog({
+      APPROVE_STATUS: "FAIL",
+      APPROVE_ERROR_MESSAGE: approveErr && approveErr.message ? approveErr.message : String(approveErr),
+      APPROVE_ERROR_STACK: approveErr && approveErr.stack ? approveErr.stack : null,
+      APPROVE_FAILED_AT: Timestamp.now(),
+      STATUS: "APPROVE_FAILED_INCREMENT_SKIPPED",
     });
+    return res.status(500).json({ message: approveErr.message || "Approve failed." });
   }
-
-  await debugLog({
-    APPROVE_SUBCOLLECTION_STATUS: "SUCCESS",
-    APPROVE_SUBCOLLECTION_DOCS_UPDATED: subUpdatedDocIds,
-    APPROVE_COMPLETED_AT: Timestamp.now(),
-    STATUS: "APPROVE_DONE_INCREMENT_STARTING",
-  });
-  // ⭐ END NEW SUBCOLLECTION APPROVE
-} catch (approveErr) {
-  console.log(`❌ APPROVE_SECTION error: ${approveErr}`);
-  await debugLog({
-    APPROVE_STATUS: "FAIL",
-    APPROVE_ERROR_MESSAGE: approveErr && approveErr.message ? approveErr.message : String(approveErr),
-    APPROVE_ERROR_STACK: approveErr && approveErr.stack ? approveErr.stack : null,
-    APPROVE_FAILED_AT: Timestamp.now(),
-    STATUS: "APPROVE_FAILED_INCREMENT_SKIPPED",
-  });
-  return res.status(500).json({ message: approveErr.message || "Approve failed." });
-}
-// ⭐ END NEW APPROVE SECTION
+  // ⭐ END NEW APPROVE SECTION
 
   // ═══════════════════════════════════════════════════════════════
   // ⭐ EXISTING — ORIGINAL INCREMENT CODE, 100% unchanged, SAME debugRef

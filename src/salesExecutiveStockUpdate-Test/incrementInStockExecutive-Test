@@ -20,25 +20,27 @@ function getTodayRange() {
 // ═══════════════════════════════════════════════════════════════════════
 // 1) incrementInStockExecutiveCore
 // ═══════════════════════════════════════════════════════════════════════
-async function incrementInStockExecutiveTest({
-  transferToExecutiveId,
-  executiveId,
-  regionId,
-  routeId,
-  driverId,
-  routeNumber,
-  from,
-  transferDocId,
-  userId,
-  approveDocId,
-  approveExecutiveId,
-  approveReceiverRouteId,
-  approveSenderExecutiveId,
-  approvedByUserId,
-  approvedByUserName,
-  approvedByPhone,
-  approvedByJobRole,
-}) {
+async function incrementInStockExecutiveTest(req, res) {
+  const body = req.body || {};
+  const {
+    transferToExecutiveId,
+    executiveId,
+    regionId,
+    routeId,
+    driverId,
+    routeNumber,
+    from,
+    transferDocId,
+    userId,
+    approveDocId,
+    approveExecutiveId,
+    approveReceiverRouteId,
+    approveSenderExecutiveId,
+    approvedByUserId,
+    approvedByUserName,
+    approvedByPhone,
+    approvedByJobRole,
+  } = body;
 
   // ─────────────────────────────────────────────────────────────────────
   const debugDocId = `${transferDocId || "NO_TRANSFER_DOC_ID"}_${Date.now()}`;
@@ -117,7 +119,7 @@ async function incrementInStockExecutiveTest({
     if (approveExecutiveId) {
       const stockDocExec = await db
         .collection("STOCKS")
-        .where("TYPE_ID", "==", approveExecutiveId)
+        .where("TYPE_ID", "==", approveExecutiveId ?? null)
         .get();
 
       await debugLog({
@@ -131,7 +133,7 @@ async function incrementInStockExecutiveTest({
           .collection("STOCKS")
           .doc(stockDocId)
           .collection("STOCK_TRANSFER")
-          .where("TRANSFER_ID", "==", resolvedTransferId)
+          .where("TRANSFER_ID", "==", resolvedTransferId ?? null) // ⭐ ADD safety
           .get();
 
         await debugLog({
@@ -155,7 +157,7 @@ async function incrementInStockExecutiveTest({
     if (approveSenderExecutiveId) {
       const senderStockDoc = await db
         .collection("STOCKS")
-        .where("TYPE_ID", "==", approveSenderExecutiveId)
+        .where("TYPE_ID", "==", approveSenderExecutiveId ?? null) // ⭐ ADD safety
         .get();
 
       await debugLog({
@@ -169,7 +171,7 @@ async function incrementInStockExecutiveTest({
           .collection("STOCKS")
           .doc(senderStockDocId)
           .collection("STOCK_TRANSFER")
-          .where("TRANSFER_ID", "==", resolvedTransferId)
+          .where("TRANSFER_ID", "==", resolvedTransferId ?? null) // ⭐ ADD safety
           .get();
 
         await debugLog({
@@ -193,7 +195,7 @@ async function incrementInStockExecutiveTest({
     if (approveReceiverRouteId) {
       const stockDocReceiver = await db
         .collection("STOCKS")
-        .where("TYPE_ID", "==", approveReceiverRouteId)
+        .where("TYPE_ID", "==", approveReceiverRouteId ?? null)   // ⭐ ADD safety
         .get();
 
       await debugLog({
@@ -207,7 +209,7 @@ async function incrementInStockExecutiveTest({
           .collection("STOCKS")
           .doc(stockDocId)
           .collection("STOCK_TRANSFER")
-          .where("TRANSFER_ID", "==", resolvedTransferId)
+          .where("TRANSFER_ID", "==", resolvedTransferId ?? null) // ⭐ ADD safety
           .get();
 
         await debugLog({
@@ -784,6 +786,7 @@ async function incrementInStockExecutiveTest({
     });
 
     console.log("Stock updated successfully: LOADED - (UNLOADED + SENT) + SALES_ADJUSTMENTS");
+       return res.status(200).json({ message: "Stock updated successfully." });
   } catch (e) {
     console.log(`Error in incrementReceiverStockExecutive: ${e}`);
 
@@ -795,7 +798,7 @@ async function incrementInStockExecutiveTest({
       ERROR_STACK: e && e.stack ? e.stack : null,
     });
 
-    throw e;
+      return res.status(500).json({ message: e.message || "Internal server error." }); 
   }
 }
 
