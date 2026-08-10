@@ -422,7 +422,9 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         ? "New Ticket"
         : "Phone Order";
 
-    const notifType = reqType || (isTicket ? "TICKET" : "PHONE_ORDER");
+    const notifType = (isTicket || reqType === "TICKET")
+  ? "TICKET"
+  : (reqType || (isTicket ? "TICKET" : "PHONE_ORDER"));
 
     let notificationBody = "";
 
