@@ -93,8 +93,12 @@ const priceFocExcelGM = require("./general_manager/price_foc_excel_GM");
 const priceFocExcelAdmin = require("./admin/price_foc_excel_admin.js");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
+const incrementReceiverStockDriverTest = require("./Driver-StockUpdating-Testing/incrementReceiverStockDriver-Test");
+const incrementInStockExecutiveTest = require("./salesExecutiveStockUpdate-Test/incrementInStockExecutive-Test");
 const app = express();
-
+app.use(express.json()); 
+app.post("/api/increment-receiver-stock-driver-test", incrementReceiverStockDriverTest);
+app.post("/api/increment-in-stock-executive-test", incrementInStockExecutiveTest);
 app.use(compression({
   level: 6,
   threshold: 0
