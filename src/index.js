@@ -17,6 +17,7 @@ const updateFiveGallonStock = require("./stock-update");
 const decrementInStocks = require("./decrementInStock.js");
 const { fetchSalesClearance, deleteSaleBackend } = require("./sales-clearance");
 const decrementInStockTest = require("./decrementInStockTest");
+const searchCustomersOrBuildingInDriver = require("./customer-building-search-in-driver");
 const selectAllCustomersId = require("./fetchAllCustomerIdBulkChange");
 const { fetchInitialCouponCustomers, fetchCouponCustomerAtPage } = require("./fetch-coupon-customer-report-fetch"); // ADD THIS LINE
 const updateFiveGallonStockTest = require("./updateFivegallonStockTest");
@@ -172,6 +173,7 @@ app.post("/api/decrement-in-stocks", (req, res) => decrementInStocks(req, res));
 app.post("/api/fetch-sales-clearance", (req, res) => fetchSalesClearance(req, res));
 app.post("/api/delete-sale", (req, res) => deleteSaleBackend(req, res));
 app.post("/api/decrement-in-stocks-test", (req, res) => decrementInStockTest(req, res));
+app.post("/api/search-customers", (req, res) => searchCustomersOrBuildingInDriver(req, res)); // ADD THIS LINE
 app.post("/api/select-all-customers-id", (req, res) => selectAllCustomersId(req, res));
 app.post("/api/coupon-customers/initial", (req, res) => fetchInitialCouponCustomers(req, res)); // ADD THIS LINE
 app.post("/api/coupon-customers/page", (req, res) => fetchCouponCustomerAtPage(req, res)); // ADD THIS LINE
@@ -201,7 +203,7 @@ app.use("/api/update-agreement/report", updateAgreementReportExcel);
 app.use("/api/dsr-clearance-admin/report", dsrClearanceExcelAdmin);
 app.use("/api/bulk-change/report", bulkChangeExcel);
 app.use("/api/price-foc", priceFocExcel);
-app.use("/api/price-foc-gm", priceFocExcelGM);
+app.use("/api/price-foc-gm", priceFocExcelGM);//sreerag
 app.use("/api/price-foc-admin", priceFocExcelAdmin);
 app.post("/api/increment-receiver-stock-driver", (req, res) => incrementReceiverStockDriver(req, res));
 app.post("/api/approve-executive-coupon-transfer", (req, res) => couponStockTransfer.approveExecutiveCouponTransfer(req, res));

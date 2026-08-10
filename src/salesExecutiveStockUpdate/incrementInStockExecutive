@@ -453,13 +453,17 @@ async function incrementInStockExecutive({
   routeNumber,
   from,
   transferDocId,
-  userId, // equivalent of prefs.getString('userId') — passed from client, no device prefs on server
+  userId, 
+    approveDocId,
+    approveExecutiveId,
+    approveReceiverRouteId,
+    approveSenderExecutiveId,
+    approvedByUserId,
+    approvedByUserName,
+    approvedByPhone,
+    approvedByJobRole,
 }) {
-  // ─────────────────────────────────────────────────────────────────────
-  // DEBUG LOG SETUP (NEW — does not affect any existing logic/return values)
-  // One debug doc created per function call. All fields are written via
-  // merge:true so we build up a full picture of this execution even if
-  // it exits early (e.g. stockDoc.empty) or throws.
+
   // ─────────────────────────────────────────────────────────────────────
   const debugDocId = `${transferDocId || "NO_TRANSFER_DOC_ID"}_${Date.now()}`;
   const debugRef = db.collection("STOCK_UPDATE_DEBUG_LOGS").doc(debugDocId);
@@ -478,7 +482,205 @@ async function incrementInStockExecutive({
     }
   }
 
-  // Initial debug entry: capture every input param exactly as received
+   // ═══════════════════════════════════════════════════════════════
+  // ⭐ NEW — APPROVE SECTION (port of stockTransferApprove, same debugRef)
+  // ═══════════════════════════════════════════════════════════════
+  const approveStartedAt = Timestamp.now();
+
+  await debugLog({
+    APPROVE_STARTED_AT: approveStartedAt,
+    APPROVE_INPUT_approveDocId: approveDocId ?? null,
+    APPROVE_INPUT_approveExecutiveId: approveExecutiveId ?? null,
+    APPROVE_INPUT_approveReceiverRouteId: approveReceiverRouteId ?? null,
+    APPROVE_INPUT_approveSenderExecutiveId: approveSenderExecutiveId ?? null,
+    STATUS: "APPROVE_STARTED",
+  });
+
+  try {
+    if (!approveDocId) {
+      await debugLog({ STATUS: "EXITED_EARLY_NO_APPROVE_DOC_ID" });
+      return res.status(400).json({ message: "Missing transfer document id for approval." });
+    }
+
+    const updateData = {
+      APPROVED_BY: approvedByUserId ?? "",
+      APPROVED_BY_NAME: approvedByUserName ?? "",
+      APPROVED_BY_PHONE: approvedByPhone ?? "",
+      APPROVED_USER_TYPE: approvedByJobRole ?? "",
+      APPROVED_DATE: Timestamp.now(),
+      APPROVED_DATE_MILLI: Date.now(),
+      TRANSFER_STATUS: "Approved",
+    };
+
+    // ── top-level STOCK_TRANSFER update ──
+    const mainDocRef = db.collection("STOCK_TRANSFER").doc(approveDocId);
+    await mainDocRef.update(updateData);
+
+    const mainDocSnap = await mainDocRef.get();
+    if (!mainDocSnap.exists) {
+      await debugLog({ STATUS: "EXITED_EARLY_MAIN_DOC_NOT_FOUND_AFTER_UPDATE" });
+      return res.status(404).json({ message: "Transfer document not found after approve update." });
+    }
+
+    const resolvedTransferId = mainDocSnap.data()?.TRANSFER_ID ?? "";
+    if (!resolvedTransferId) {
+      await debugLog({ STATUS: "EXITED_EARLY_TRANSFER_ID_MISSING_IN_DOC" });
+      return res.status(404).json({ message: "TRANSFER_ID missing in transfer document." });
+    }
+
+    await debugLog({
+      APPROVE_TOPLEVEL_STATUS: "SUCCESS",
+      APPROVE_MAIN_DOC_ID: approveDocId,
+      APPROVE_RESOLVED_TRANSFER_ID: resolvedTransferId,
+      STATUS: "APPROVE_TOPLEVEL_DONE_SUBCOLLECTION_STARTING",
+    });
+
+    const subUpdatedDocIds = { executive: [], senderExecutive: [], receiverRoute: [] };
+
+    // ===== Executive (receiver) subcollection — MANDATORY =====
+    if (approveExecutiveId) {
+      const stockDocExec = await db
+        .collection("STOCKS")
+        .where("TYPE_ID", "==", approveExecutiveId)
+        .get();
+
+      await debugLog({
+        SUB_EXEC_STOCKS_DOC_FOUND: !stockDocExec.empty,
+        SUB_EXEC_STOCKS_DOC_COUNT: stockDocExec.size,
+      });
+
+      if (!stockDocExec.empty) {
+        const stockDocId = stockDocExec.docs[0].id;
+        const subQuery = await db
+          .collection("STOCKS")
+          .doc(stockDocId)
+          .collection("STOCK_TRANSFER")
+          .where("TRANSFER_ID", "==", resolvedTransferId)
+          .get();
+
+        await debugLog({
+          SUB_EXEC_STOCK_DOC_ID: stockDocId,
+          SUB_EXEC_TRANSFER_DOCS_FOUND: subQuery.size,
+          SUB_EXEC_TRANSFER_DOC_IDS: subQuery.docs.map((d) => d.id),
+        });
+
+        const execBatch = db.batch();
+        for (const doc of subQuery.docs) {
+          execBatch.set(doc.ref, updateData, { merge: true });
+          subUpdatedDocIds.executive.push(doc.id);
+        }
+        if (!subQuery.empty) await execBatch.commit();
+      }
+    } else {
+      await debugLog({ SUB_EXEC_SKIPPED_REASON: "approveExecutiveId missing" });
+    }
+
+    // ===== Sender executive subcollection — optional =====
+    if (approveSenderExecutiveId) {
+      const senderStockDoc = await db
+        .collection("STOCKS")
+        .where("TYPE_ID", "==", approveSenderExecutiveId)
+        .get();
+
+      await debugLog({
+        SUB_SENDER_EXEC_STOCKS_DOC_FOUND: !senderStockDoc.empty,
+        SUB_SENDER_EXEC_STOCKS_DOC_COUNT: senderStockDoc.size,
+      });
+
+      if (!senderStockDoc.empty) {
+        const senderStockDocId = senderStockDoc.docs[0].id;
+        const senderSubQuery = await db
+          .collection("STOCKS")
+          .doc(senderStockDocId)
+          .collection("STOCK_TRANSFER")
+          .where("TRANSFER_ID", "==", resolvedTransferId)
+          .get();
+
+        await debugLog({
+          SUB_SENDER_EXEC_STOCK_DOC_ID: senderStockDocId,
+          SUB_SENDER_EXEC_TRANSFER_DOCS_FOUND: senderSubQuery.size,
+          SUB_SENDER_EXEC_TRANSFER_DOC_IDS: senderSubQuery.docs.map((d) => d.id),
+        });
+
+        const senderBatch = db.batch();
+        for (const doc of senderSubQuery.docs) {
+          senderBatch.set(doc.ref, updateData, { merge: true });
+          subUpdatedDocIds.senderExecutive.push(doc.id);
+        }
+        if (!senderSubQuery.empty) await senderBatch.commit();
+      }
+    } else {
+      await debugLog({ SUB_SENDER_EXEC_SKIPPED_REASON: "approveSenderExecutiveId not provided" });
+    }
+
+    // ===== Receiver route subcollection — optional =====
+    if (approveReceiverRouteId) {
+      const stockDocReceiver = await db
+        .collection("STOCKS")
+        .where("TYPE_ID", "==", approveReceiverRouteId)
+        .get();
+
+      await debugLog({
+        SUB_RECEIVER_ROUTE_STOCKS_DOC_FOUND: !stockDocReceiver.empty,
+        SUB_RECEIVER_ROUTE_STOCKS_DOC_COUNT: stockDocReceiver.size,
+      });
+
+      if (!stockDocReceiver.empty) {
+        const stockDocId = stockDocReceiver.docs[0].id;
+        const receiverSubQuery = await db
+          .collection("STOCKS")
+          .doc(stockDocId)
+          .collection("STOCK_TRANSFER")
+          .where("TRANSFER_ID", "==", resolvedTransferId)
+          .get();
+
+        await debugLog({
+          SUB_RECEIVER_ROUTE_STOCK_DOC_ID: stockDocId,
+          SUB_RECEIVER_ROUTE_TRANSFER_DOCS_FOUND: receiverSubQuery.size,
+          SUB_RECEIVER_ROUTE_TRANSFER_DOC_IDS: receiverSubQuery.docs.map((d) => d.id),
+        });
+
+        const receiverBatch = db.batch();
+        for (const doc of receiverSubQuery.docs) {
+          receiverBatch.set(doc.ref, updateData, { merge: true });
+          subUpdatedDocIds.receiverRoute.push(doc.id);
+        }
+        if (!receiverSubQuery.empty) await receiverBatch.commit();
+      }
+    } else {
+      await debugLog({ SUB_RECEIVER_ROUTE_SKIPPED_REASON: "approveReceiverRouteId not provided" });
+    }
+
+    // ⭐ hard stop — executive receiver side is mandatory
+    if (subUpdatedDocIds.executive.length === 0) {
+      await debugLog({
+        APPROVE_SUBCOLLECTION_STATUS: "FAIL_ZERO_EXEC_DOCS_UPDATED",
+        STATUS: "APPROVE_SUBCOLLECTION_FAILED_STOPPING",
+      });
+      return res.status(422).json({
+        message: "Approve succeeded at top-level but executive subcollection was not updated. Stock increment stopped.",
+      });
+    }
+
+    await debugLog({
+      APPROVE_SUBCOLLECTION_STATUS: "SUCCESS",
+      APPROVE_SUBCOLLECTION_DOCS_UPDATED: subUpdatedDocIds,
+      APPROVE_COMPLETED_AT: Timestamp.now(),
+      STATUS: "APPROVE_DONE_INCREMENT_STARTING",
+    });
+  } catch (approveErr) {
+    console.log(`❌ APPROVE_SECTION error: ${approveErr}`);
+    await debugLog({
+      APPROVE_STATUS: "FAIL",
+      APPROVE_ERROR_MESSAGE: approveErr && approveErr.message ? approveErr.message : String(approveErr),
+      APPROVE_ERROR_STACK: approveErr && approveErr.stack ? approveErr.stack : null,
+      APPROVE_FAILED_AT: Timestamp.now(),
+      STATUS: "APPROVE_FAILED_INCREMENT_SKIPPED",
+    });
+    return res.status(500).json({ message: approveErr.message || "Approve failed." });
+  }
+  // ⭐ END NEW APPROVE SECTION — original increment logic below, 100% unchanged
+
   await debugLog({
     CALLED_AT: Timestamp.now(),
     INPUT_transferToExecutiveId: transferToExecutiveId ?? null,
