@@ -71,7 +71,7 @@ async function fetchTotalProductsFromTotalSalesForHC({ startDate, endDate }) {
             .where("ADDED_BY_DATE", "<=", endOfDay)
             .get();
 
-        for (const doc of billsSnapshot.docs) {
+                for (const doc of billsSnapshot.docs) {
             const data = doc.data();
             const billId = doc.id;
 
@@ -93,9 +93,7 @@ async function fetchTotalProductsFromTotalSalesForHC({ startDate, endDate }) {
 
             const waterPrice = toDouble(data.CUSTOMER_PRICE);
 
-            // ----------------------------------------------------------
             // WATER
-            // ----------------------------------------------------------
             if (!productMap["Water"]) {
                 productMap["Water"] = {
                     name: "Water",
@@ -133,9 +131,7 @@ async function fetchTotalProductsFromTotalSalesForHC({ startDate, endDate }) {
                 });
             }
 
-            // ----------------------------------------------------------
             // FOC
-            // ----------------------------------------------------------
             if (foc > 0) {
                 if (!productMap["FOC Bottles"]) {
                     productMap["FOC Bottles"] = {
@@ -156,9 +152,7 @@ async function fetchTotalProductsFromTotalSalesForHC({ startDate, endDate }) {
                 });
             }
 
-            // ----------------------------------------------------------
             // M-FOC
-            // ----------------------------------------------------------
             if (mfoc > 0) {
                 if (!productMap["M-FOC Bottles"]) {
                     productMap["M-FOC Bottles"] = {
@@ -179,9 +173,7 @@ async function fetchTotalProductsFromTotalSalesForHC({ startDate, endDate }) {
                 });
             }
 
-            // ----------------------------------------------------------
-            // COUPON REDEEMED (ADD TO WATER)
-            // ----------------------------------------------------------
+            // COUPON REDEEMED
             if (data.PAYMENT_TYPE && Array.isArray(data.PAYMENT_TYPE) && data.PAYMENT_TYPE.includes("COUPON")) {
                 const couponDetailsList = data.COUPON_DETAILS || [];
                 couponDetailsList.forEach((couponEntry) => {
@@ -207,9 +199,7 @@ async function fetchTotalProductsFromTotalSalesForHC({ startDate, endDate }) {
                 });
             }
 
-            // ----------------------------------------------------------
             // Five Gallon Deposit
-            // ----------------------------------------------------------
             if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === 'object') {
                 const bottleData = data.FIVE_GALLON_BOTTLE;
                 const agreementType = (data.AGREEMENT_TYPE || "").toString();
@@ -241,9 +231,7 @@ async function fetchTotalProductsFromTotalSalesForHC({ startDate, endDate }) {
                 }
             }
 
-            // ----------------------------------------------------------
             // COUPON BOOK SOLD (COUPON_DATA)
-            // ----------------------------------------------------------
             if (data.COUPON_BOOK === "YES" && data.COUPON_DATA && typeof data.COUPON_DATA === 'object') {
                 Object.entries(data.COUPON_DATA).forEach(([key, value]) => {
                     if (value && typeof value === 'object') {
@@ -279,9 +267,7 @@ async function fetchTotalProductsFromTotalSalesForHC({ startDate, endDate }) {
                 });
             }
 
-            // ----------------------------------------------------------
             // PRODUCTS
-            // ----------------------------------------------------------
             if (data.PRODUCTS && typeof data.PRODUCTS === 'object') {
                 Object.values(data.PRODUCTS).forEach((productData) => {
                     if (productData && typeof productData === 'object') {
@@ -354,9 +340,7 @@ async function fetchTotalProductsFromTotalSalesForHC({ startDate, endDate }) {
                 });
             }
 
-            // ----------------------------------------------------------
             // PET BOTTLES FOC / Others FOC
-            // ----------------------------------------------------------
             if (data.PRODUCTS && typeof data.PRODUCTS === 'object') {
                 Object.values(data.PRODUCTS).forEach((productData) => {
                     if (productData && typeof productData === 'object') {
