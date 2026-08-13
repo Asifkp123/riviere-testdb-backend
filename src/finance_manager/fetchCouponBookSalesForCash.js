@@ -51,58 +51,7 @@ async function fetchCouponBookSalesForCash({ regionId, routeNumber, startDate, e
 
     console.log(`Total docs fetched: ${listSnapshot.docs.length}`);
 
-    const couponBookSaleReportList = [];
-    let totalAmountWithVat = 0.0;
-    let rawCouponAmountSum = 0.0;
-
-    for (const doc of listSnapshot.docs) {
-        const data = doc.data();
-
-        // Resolve sale date
-        let saleDate = new Date();
-        if (data["ADDED_BY_DATE"]) {
-            if (typeof data["ADDED_BY_DATE"].toDate === "function") {
-                saleDate = data["ADDED_BY_DATE"].toDate();
-            } else {
-                const parsed = new Date(data["ADDED_BY_DATE"]);
-                if (!isNaN(parsed.getTime())) saleDate = parsed;
-            }
-        }
-
-        const couponAmountBook = toDouble(data["COUPON_AMOUNT"] ?? 0);
-        const couponData       = (data["COUPON_DATA"] && typeof data["COUPON_DATA"] === "object")
-            ? data["COUPON_DATA"]
-            : {};
-        const taxCategory      = ((data["TAX_CATEGORY"] ?? "INCLUDING")).toUpperCase().trim();
-        const vatAmount        = toDouble(data["VAT_AMOUNT"] ?? 0);
-
-        rawCouponAmountSum += couponAmountBook;
-
-        // ── VAT-inclusive amount calculation (mirrors Dart logic) ──────────
-        let itemAmount = couponAmountBook;
-
-        if (itemAmount === 0 && Object.keys(couponData).length > 0) {
-            // Fallback: calculate from COUPON_DATA entries
-            let couponSubtotal = 0.0;
-            for (const key of Object.keys(couponData)) {
-                const entry = couponData[key];
-                if (!entry || typeof entry !== "object") continue;
-                const quantity = toDouble(entry["QUANTITY"] ?? 0);
-                const price    = toDouble(entry["PRICE"]    ?? 0);
-                couponSubtotal += quantity * price;
-            }
-            itemAmount = couponSubtotal;
-        }
-
-        const isExcluding = taxCategory === "EXCLUDING";
-        if (isExcluding && itemAmount > 0 && vatAmount > 0) {
-            totalAmountWithVat += itemAmount + vatAmount;
-        } else {
-            totalAmountWithVat += itemAmount;
-        }
-
-        couponBookSaleReportList.push(data);
-    }
+    let couponBookSaleReportList = listSnapshot.docs.map((doc) => doc.data());
 
     // Sort by ADDED_BY_DATE descending
     couponBookSaleReportList.sort((a, b) => {
@@ -111,10 +60,53 @@ async function fetchCouponBookSalesForCash({ regionId, routeNumber, startDate, e
         return dateB - dateA;
     });
 
-    const totalCouponBookSaleCount  = listSnapshot.docs.length;
-    const totalCouponBookSaleAmount = (couponBookSaleReportList.length > 0 && totalAmountWithVat > 0)
-        ? totalAmountWithVat
-        : rawCouponAmountSum;
+    let totalAmountWithVat = 0.0;
+    let rawCouponAmountSum = 0.0;
+
+    if (couponBookSaleReportList.length > 0) {
+        for (const report of couponBookSaleReportList) {
+            let itemAmount = toDouble(report["COUPON_AMOUNT"] ?? 0);
+            rawCouponAmountSum += itemAmount;
+
+            const couponData = (report["COUPON_DATA"] && typeof report["COUPON_DATA"] === "object")
+                ? report["COUPON_DATA"]
+                : {};
+
+            if (itemAmount === 0 && Object.keys(couponData).length > 0) {
+                // Fallback: calculate from COUPON_DATA entries
+                let couponSubtotal = 0.0;
+                for (const key of Object.keys(couponData)) {
+                    const entry = couponData[key];
+                    if (!entry || typeof entry !== "object") continue;
+                    const quantity = toDouble(entry["QUANTITY"] ?? 0);
+                    const price    = toDouble(entry["PRICE"]    ?? 0);
+                    couponSubtotal += quantity * price;
+                }
+                itemAmount = couponSubtotal;
+            }
+
+            let taxCategory = (report["TAX_CATEGORY"] || "INCLUDING").toString().trim().toUpperCase();
+            if (taxCategory === "") taxCategory = "INCLUDING";
+            
+            const isExcluding = taxCategory === "EXCLUDING";
+            const vatAmount = toDouble(report["VAT_AMOUNT"] ?? 0);
+
+            if (isExcluding && itemAmount > 0 && vatAmount > 0) {
+                totalAmountWithVat += itemAmount + vatAmount;
+            } else {
+                totalAmountWithVat += itemAmount;
+            }
+        }
+    }
+
+    const totalCouponBookSaleCount = listSnapshot.docs.length;
+    let totalCouponBookSaleAmount = 0.0;
+
+    if (couponBookSaleReportList.length > 0 && totalAmountWithVat > 0) {
+        totalCouponBookSaleAmount = totalAmountWithVat;
+    } else {
+        totalCouponBookSaleAmount = rawCouponAmountSum;
+    }
 
     console.log(`couponBookSaleReportList.length: ${totalCouponBookSaleCount}`);
     console.log(`totalAmountWithVat: ${totalAmountWithVat}`);

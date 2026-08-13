@@ -55,41 +55,44 @@ async function fetchDepositReturnsForBM({ startDate, endDate, regionId }) {
     console.log(`Total docs fetched: ${snapshot.docs.length}`);
 
     const depositReturnList = [];
-    let totalDepositReturnCount = snapshot.docs.length;
+    let totalDepositReturnCount = 0;
 
     for (const doc of snapshot.docs) {
         const data = doc.data();
-
-        // Parse deposit count from FIVE_GALLON_BOTTLE map
         let depositCount = 0;
-        if (data["FIVE_GALLON_BOTTLE"] && typeof data["FIVE_GALLON_BOTTLE"] === "object") {
-            depositCount = toInt(data["FIVE_GALLON_BOTTLE"]["DEPOSIT"] ?? 0);
+        if (data["FIVE_GALLON_BOTTLE"] != null &&
+            typeof data["FIVE_GALLON_BOTTLE"] === "object") {
+          let depositValue = data["FIVE_GALLON_BOTTLE"]["DEPOSIT"];
+          depositCount = Number.isInteger(depositValue)
+              ? depositValue
+              : (typeof depositValue === 'number'
+                  ? Math.trunc(depositValue)
+                  : parseInt(String(depositValue), 10) || 0);
         }
 
-        // Skip records with no deposit
         if (depositCount <= 0) continue;
-
         totalDepositReturnCount += 1;
-
         const amount = -(toDouble(data["TOTAL_PRICE"] ?? 0));
-
-        // Bottle count: prefer FIVE_GALLON_BOTTLE.DEPOSIT, fallback to DSR_BOTTLES
+        // totalDepositReturnAmount += amount;
         let bottleCount = 0;
-        if (data["FIVE_GALLON_BOTTLE"] && typeof data["FIVE_GALLON_BOTTLE"] === "object") {
-            bottleCount = toInt(data["FIVE_GALLON_BOTTLE"]["DEPOSIT"] ?? 0);
+
+        if (data["FIVE_GALLON_BOTTLE"] != null &&
+            typeof data["FIVE_GALLON_BOTTLE"] === "object") {
+          bottleCount = toInt(data["FIVE_GALLON_BOTTLE"]["DEPOSIT"] ?? 0);
         } else {
-            bottleCount = toInt(data["DSR_BOTTLES"] ?? 0);
+          bottleCount = toInt(data["DSR_BOTTLES"] ?? 0);
         }
 
         depositReturnList.push({
-            "customer name":  data["CUSTOMER_NAME"]  ?? "",
-            "route":          data["ROUTE_NUMBER"]    ?? "",
-            "customer phone": data["CUSTOMER_PHONE"]  ?? "",
-            "customer id":    data["CUSTOMER_ID"]     ?? "",
-            "totalAmount":    amount,
-            "time":           data["ADDED_BY_DATE"]   ?? "",
-            "payment_type":   data["PAYMENT_TYPE"]    ?? [],
-            "product_count":  bottleCount,
+          'customer name': data["CUSTOMER_NAME"] ?? "",
+          'route': data["ROUTE_NUMBER"] ?? "",
+          'customer phone': data["CUSTOMER_PHONE"] ?? "",
+          'customer id': data["CUSTOMER_ID"] ?? "",
+          'totalAmount': amount,
+          // 'time': (data["ADDED_BY_DATE"] as Timestamp).toDate(),
+          'time': data["ADDED_BY_DATE"] ??'',
+          'payment_type': data["PAYMENT_TYPE"] ?? [],
+          'product_count': bottleCount,
         });
     }
 

@@ -44,12 +44,9 @@ async function fetchCouponReportsFM({ startDate, endDate, regionID, from, staffI
         };
     }
 
-    const startTimestamp = admin.firestore.Timestamp.fromDate(
-        new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0)
-    );
-    const endTimestamp = admin.firestore.Timestamp.fromDate(
-        new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999)
-    );
+    const pad = (n) => String(n).padStart(2, '0');
+    const startOfDay = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())} 00:00:00`;
+    const endOfDay = `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())} 23:59:59`;
 
     // Build query based on `from` mode
     let query;
@@ -57,20 +54,20 @@ async function fetchCouponReportsFM({ startDate, endDate, regionID, from, staffI
         query = db.collection("BILLS")
             .where("REGION_ID", "==", regionID)
             .where("COUPON_COUNT", ">", 0)
-            .where("ADDED_BY_DATE", ">=", startTimestamp)
-            .where("ADDED_BY_DATE", "<=", endTimestamp);
+            .where("ADDED_BY_DATE", ">=", startOfDay)
+            .where("ADDED_BY_DATE", "<=", endOfDay);
     } else if (from === "bmcash") {
         query = db.collection("BILLS")
             .where("SETTLED_BY", "==", regionID)
             .where("COUPON_COUNT", ">", 0)
-            .where("ADDED_BY_DATE", ">=", startTimestamp)
-            .where("ADDED_BY_DATE", "<=", endTimestamp);
+            .where("ADDED_BY_DATE", ">=", startOfDay)
+            .where("ADDED_BY_DATE", "<=", endOfDay);
     } else {
         // Global — no region filter
         query = db.collection("BILLS")
             .where("COUPON_COUNT", ">", 0)
-            .where("ADDED_BY_DATE", ">=", startTimestamp)
-            .where("ADDED_BY_DATE", "<=", endTimestamp);
+            .where("ADDED_BY_DATE", ">=", startOfDay)
+            .where("ADDED_BY_DATE", "<=", endOfDay);
     }
 
     // Optional staff filter
