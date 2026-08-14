@@ -142,10 +142,10 @@ function startNotificationListener() {
       }
     );
 }
-
 /**
- * Backend implementation of sendPhoneOrderNotificationToDriverAndSalesman
- * Handles Phone Orders, Ticket Creation/Assignment, Location Shift, and Other Calls
+ * Backend implementation of sendPhoneOrderNotificationBackend
+ * Handles Existing Customer, New Customer, Phone Orders, Ticket Assignment, Location Shift, Service Requests, Complaints,
+ * Water Price Discounts, and Single Merged FOC Requests (skips MONTHLY_FOC_REQUEST duplicates).
  */
 async function sendPhoneOrderNotificationBackend(req, res) {
   try {
@@ -177,13 +177,25 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       callType,
     });
 
+    // 🛡️ SKIP MONTHLY_FOC_REQUEST TO PREVENT DUPLICATE NOTIFICATIONS
+    if (callType === "MONTHLY_FOC_REQUEST" || reqType === "MONTHLY_FOC_REQUEST") {
+      console.log("ℹ️ [backend] Skipping MONTHLY_FOC_REQUEST notification to prevent duplicate FOC notification.");
+      return res.status(200).json({
+        success: true,
+        message: "MONTHLY_FOC_REQUEST skipped (merged into FOC_REQUEST)",
+      });
+    }
+
     if (!customerId && (!selectedStaffIds || selectedStaffIds.length === 0) && !routeNo) {
-      return res.status(400).json({ success: false, message: "customerId or routeNo or selectedStaffIds is required" });
+      return res.status(400).json({
+        success: false,
+        message: "customerId or routeNo or selectedStaffIds is required",
+      });
     }
 
     const db = admin.firestore();
 
-    // 1. Fetch Customer Name
+    // 1. Resolve Customer Name
     let customerName = req.body.customerName || req.body.customer_name || "";
     if ((!customerName || customerName.trim() === "" || customerName.trim() === "Customer") && customerId) {
       const custDoc = await db.collection("CUSTOMERS").doc(customerId).get();
@@ -204,12 +216,13 @@ async function sendPhoneOrderNotificationBackend(req, res) {
     const targetFcmTokens = [];
     let notificationJobRoles = [];
 
-    const staffIdList = Array.isArray(selectedStaffIds) ? selectedStaffIds.filter((id) => id && String(id).trim() !== "") : [];
+    const staffIdList = Array.isArray(selectedStaffIds)
+      ? selectedStaffIds.filter((id) => id && String(id).trim() !== "")
+      : [];
 
     // 2. Target Resolution Logic
     if (staffIdList.length > 0) {
-      // 🎯 Selected Staff (Sales Managers / Sales Executives)
-      notificationJobRoles = ["Sales Executive", "Sales Manager"];
+      notificationJobRoles = targetRole === "Sales Manager" ? ["Sales Manager"] : ["Sales Executive"];
 
       for (const staffId of staffIdList) {
         const cleanId = String(staffId).trim();
@@ -240,7 +253,6 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         }
       }
     } else if (targetRole === "Sales Executive" || targetRole === "SALES_EXECUTIVE") {
-      // 🎯 Sales Executives assigned to Route
       notificationJobRoles = ["Sales Executive"];
 
       const staffQuery = await db.collection("STAFF_DETAILS")
@@ -278,7 +290,6 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         }
       });
     } else if (targetRole === "Sales Manager" || targetRole === "SALES_MANAGER") {
-      // 🎯 Sales Managers assigned to Region
       notificationJobRoles = ["Sales Manager"];
 
       const staffQuery = await db.collection("STAFF_DETAILS")
@@ -306,7 +317,6 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         }
       });
     } else {
-      // 🚚 Drivers AND Salesmen assigned to Route (e.g. Location Shift, Route tasks)
       notificationJobRoles = ["Driver", "Salesman"];
 
       const staffQuery = await db.collection("STAFF_DETAILS")
@@ -348,7 +358,35 @@ async function sendPhoneOrderNotificationBackend(req, res) {
 
     const uniqueFcmTokens = Array.from(new Set(targetFcmTokens.map((t) => t.trim())));
 
-    // 3. Notification Title & Body Formatting
+    // 3. Notification Classification & Title Formatting
+    const isWaterPriceDiscount =
+      reqType === "DISCOUNT_WATER_PRICE" ||
+      callType === "DISCOUNT_WATER_PRICE" ||
+      (reqTitle && reqTitle.toLowerCase().includes("water price"));
+
+    const isFocRequest =
+      reqType === "FOC_REQUEST" ||
+      callType === "FOC_REQUEST" ||
+      (reqTitle && reqTitle.toLowerCase().includes("foc")) ||
+      (mainIssue && mainIssue.toLowerCase().includes("foc"));
+
+    const isExistingCustomer =
+      reqType === "EXISTING_CUSTOMER" ||
+      reqType === "EXISTING CUSTOMER" ||
+      (req.body.callType && req.body.callType.toUpperCase().includes("EXISTING")) ||
+      (reqTitle && reqTitle.toLowerCase().includes("existing customer")) ||
+      (mainIssue && mainIssue.toLowerCase().includes("existing customer"));
+
+    const isNewCustomer =
+      !isExistingCustomer &&
+      (reqType === "NEW_CUSTOMER" ||
+      reqType === "NEW CUSTOMER" ||
+      reqType === "NEW_CONNECTION" ||
+      reqType === "NEW CONNECTION" ||
+      (req.body.callType && (req.body.callType.toUpperCase().includes("NEW_CUSTOMER") || req.body.callType.toUpperCase().includes("CONNECTION"))) ||
+      (reqTitle && reqTitle.toLowerCase().includes("new customer")) ||
+      (mainIssue && mainIssue.toLowerCase().includes("new customer")));
+
     const isComplaint =
       reqType === "COMPLAINT" ||
       (reqTitle && reqTitle.toLowerCase().includes("complaint")) ||
@@ -358,14 +396,6 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       reqType === "SERVICE_AGREEMENT" ||
       (reqTitle && reqTitle.toLowerCase().includes("service agreement")) ||
       (mainIssue && mainIssue.toLowerCase().includes("service agreement"));
-
-    const isNewConnection =
-      reqType === "NEW_CONNECTION" ||
-      reqType === "NEW CONNECTION" ||
-      reqType === "NEW CUSTOMER" ||
-      (req.body.callType && req.body.callType.toUpperCase().includes("CONNECTION")) ||
-      (reqTitle && reqTitle.toLowerCase().includes("connection")) ||
-      (mainIssue && mainIssue.toLowerCase().includes("connection"));
 
     const isProductReturn =
       reqType === "PRODUCT RETURN" ||
@@ -382,9 +412,10 @@ async function sendPhoneOrderNotificationBackend(req, res) {
 
     const isShiftLocation =
       reqType === "SHIFT_LOCATION" ||
-      (req.body.callType && req.body.callType.toUpperCase().includes("SHIFT")) ||
-      (reqTitle && reqTitle.toLowerCase().includes("shift")) ||
-      (mainIssue && mainIssue.toLowerCase().includes("shift"));
+      reqType === "LOCATION_SHIFT" ||
+      (req.body.callType && (req.body.callType.toUpperCase().includes("SHIFT") || req.body.callType.toUpperCase().includes("LOCATION"))) ||
+      (reqTitle && (reqTitle.toLowerCase().includes("shift") || reqTitle.toLowerCase().includes("location"))) ||
+      (mainIssue && (mainIssue.toLowerCase().includes("shift") || mainIssue.toLowerCase().includes("location")));
 
     const isOtherCall =
       reqType === "OTHERCALL" ||
@@ -395,23 +426,32 @@ async function sendPhoneOrderNotificationBackend(req, res) {
     const isTicket =
       reqType === "TICKET" ||
       (reqTitle && reqTitle.toLowerCase().includes("ticket")) ||
+      isWaterPriceDiscount ||
+      isFocRequest ||
+      isExistingCustomer ||
+      isNewCustomer ||
       isShiftLocation ||
       isServiceRequest ||
       isProductReturn ||
-      isNewConnection ||
       isOtherCall ||
       isComplaint ||
       isServiceAgreement;
 
     const notificationTitle =
-      isComplaint
+      isWaterPriceDiscount
+        ? "Water Price Change Requested"
+        : isFocRequest
+        ? "New FOC Requested"
+        : isExistingCustomer
+        ? "Existing Customer Request"
+        : isNewCustomer
+        ? "New Customer Request"
+        : isComplaint
         ? "New Complaint"
         : isServiceAgreement
         ? "Service Agreement Request"
         : isOtherCall
         ? "Other Call Request"
-        : isNewConnection
-        ? "New Connection Request"
         : isProductReturn
         ? "Product Return Request"
         : isServiceRequest
@@ -423,19 +463,24 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         : "Phone Order";
 
     const notifType = (isTicket || reqType === "TICKET")
-  ? "TICKET"
-  : (reqType || (isTicket ? "TICKET" : "PHONE_ORDER"));
+      ? "TICKET"
+      : (reqType || (isTicket ? "TICKET" : "PHONE_ORDER"));
 
     let notificationBody = "";
-
-    if (isComplaint) {
+    if (isWaterPriceDiscount) {
+      notificationBody = `Water Price Change Requested for "${customerName}"`;
+    } else if (isFocRequest) {
+      notificationBody = `New FOC Requested for "${customerName}"`;
+    } else if (isExistingCustomer) {
+      notificationBody = `Existing Customer Requested for "${customerName}"`;
+    } else if (isNewCustomer) {
+      notificationBody = `New Customer Requested for "${customerName}"`;
+    } else if (isComplaint) {
       notificationBody = `Complaint Registered for "${customerName}"`;
     } else if (isServiceAgreement) {
       notificationBody = `Service Agreement Requested for "${customerName}"`;
     } else if (isOtherCall) {
       notificationBody = `Other Call Requested for "${customerName}"`;
-    } else if (isNewConnection) {
-      notificationBody = `New Connection Requested for "${customerName}"`;
     } else if (isProductReturn) {
       notificationBody = `Product Return Requested for "${customerName}"`;
     } else if (isServiceRequest) {
@@ -448,7 +493,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       notificationBody = `Phone Order Requested for "${customerName}"`;
     }
 
-    console.log(`📝 [backend] Generated Notification Body: "${notificationBody}" (Targets: ${targetStaffIds.length} staff)`);
+    console.log(`📝 [backend] Generated Title: "${notificationTitle}", Body: "${notificationBody}" (Targets: ${targetStaffIds.length} staff)`);
 
     // 4. Send FCM Push Notification Directly ONCE
     let fcmResult = { successCount: 0, failureCount: 0 };
@@ -459,10 +504,11 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         body: notificationBody,
         notificationType: notifType,
         customDataMap: {
-          screen: "PHONE_ORDER_SCREEN",
+          screen: notifType === "TICKET" ? "PENDING_TASK_SCREEN" : "PHONE_ORDER_SCREEN",
           route_no: routeNo || "",
           customer_name: customerName,
           customer_id: customerId || "",
+          callType: callType || (isFocRequest ? "FOC_REQUEST" : (isExistingCustomer ? "EXISTING_CUSTOMER" : (isNewCustomer ? "NEW_CUSTOMER" : ""))),
         },
       });
     }
@@ -475,10 +521,11 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       NOTIFICATION_DESCRIPTION: notificationBody,
       NOTIFICATION_TYPE: notifType,
       NOTIFICATION_DATA: {
-        screen: "PHONE_ORDER_SCREEN",
+        screen: notifType === "TICKET" ? "PENDING_TASK_SCREEN" : "PHONE_ORDER_SCREEN",
         route_no: routeNo || "",
         customer_name: customerName,
         customer_id: customerId || "",
+        callType: callType || (isFocRequest ? "FOC_REQUEST" : (isExistingCustomer ? "EXISTING_CUSTOMER" : (isNewCustomer ? "NEW_CUSTOMER" : ""))),
       },
       NOTIFICATION_CUSTOMER_ID: customerId || "",
       NOTIFICATION_CUSTOMER_NAME: customerName,
@@ -510,6 +557,12 @@ async function sendPhoneOrderNotificationBackend(req, res) {
     return res.status(500).json({ success: false, error: error.message });
   }
 }
+
+
+
+
+
+
 
 
 module.exports = {
