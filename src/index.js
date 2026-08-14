@@ -93,13 +93,11 @@ const priceFocExcelGM = require("./general_manager/price_foc_excel_GM");
 const priceFocExcelAdmin = require("./admin/price_foc_excel_admin.js");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
+const incrementReceiverStockDriverTest = require("./Driver-StockUpdating-Testing/incrementReceiverStockDriver-Test");
+const incrementInStockExecutiveTest = require("./salesExecutiveStockUpdate-Test/incrementInStockExecutive-Test");
+const fetchCashierSettlementReport = require("./general_manager/fetchCashierSettlementReport");
+const fetchCreditSettlementGm = require("./general_manager/fetchCreditSettlementGm");
 const app = express();
-
-app.use(compression({
-  level: 6,
-  threshold: 0
-}));
-// app.use(cors());
 app.use(cors({
   origin: true,
   credentials: true,
@@ -113,6 +111,19 @@ app.use(cors({
   ],
   exposedHeaders: ["Content-Length", "X-Requested-With"]
 }));
+app.use(express.json()); 
+app.post("/api/fetch-cashier-settlement-report", fetchCashierSettlementReport);
+app.post("/api/fetch-credit-settlement-report", fetchCreditSettlementGm);
+app.post("/api/increment-receiver-stock-driver-test", incrementReceiverStockDriverTest);
+app.post("/api/increment-in-stock-executive-test", incrementInStockExecutiveTest);
+
+
+app.use(compression({
+  level: 6,
+  threshold: 0
+}));
+// app.use(cors());
+
 
 app.use(express.json());
 

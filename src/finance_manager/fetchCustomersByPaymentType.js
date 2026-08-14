@@ -129,6 +129,7 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
     // PROCESS BILLS
     // ================================================================
     for (const doc of billsDocs) {
+        console.log(`${doc.id} Document ID`);
         const data = doc.data();
         const agreementType = data.AGREEMENT_TYPE || "";
 
@@ -257,7 +258,7 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
             }
 
             if (mainQty > 0 && agreementType === "LOST") {
-                const name = "Five Gallon Bottle(Lost)";
+                const name = agreementType === "LOST" ? "Five Gallon Bottle(Lost)" : "Water";
                 productsList.push({
                     productName: name,
                     category: name,
@@ -277,7 +278,7 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
                 productsList.push({
                     productName: "Water",
                     category: "Water",
-                    price,
+                    price: price,
                     qty: filled,
                     agreementType,
                     plan: "",
@@ -293,7 +294,7 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
                 productsList.push({
                     productName: "Water",
                     category: "Water",
-                    price,
+                    price: price,
                     qty: filled,
                     agreementType,
                     plan: "",
@@ -407,7 +408,8 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
             "customer id": data.CUSTOMER_ID || "",
             totalAmount: totalAmount,
             products: productsList,
-             paymentMethod: (data.BANK_TYPE && typeof data.BANK_TYPE === "object") ? (data.BANK_TYPE.TYPE || "") : "",   // ★ NEW
+            paymentMethod: (data.BANK_TYPE && typeof data.BANK_TYPE === "object") ? (data.BANK_TYPE.TYPE || "") : "",
+            cardType: (data.CARD_TYPE && typeof data.CARD_TYPE === "object") ? (data.CARD_TYPE.TYPE || "") : "",
             time: timeVal,
         });
     }
@@ -502,9 +504,10 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
         }
 
         // ---- VALID SERVICE FILTER ----
-       const isValidService = fromWhere !== "ONLINE" &&                          // ★ NEW — Online-inu ella service agreement skip
-    (agreementType === "CANCEL" || (agreementType === "LOST" && isCancelled && isLost));
-if (!isValidService) continue;
+        const isValidService = agreementType === "CANCEL" || (agreementType === "LOST" && isCancelled && isLost);
+
+        if (!isValidService) continue;
+
         const productsList = [];
 
         // FOC
@@ -564,7 +567,8 @@ if (!isValidService) continue;
             }
 
             // CANCEL
-            if (agreementType === "CANCEL" && fromWhere !== "LOST") {
+            if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
+                console.log("wsdffffffffffffff");
                 if (depositCount > 0) {
                     productsList.push({
                         productName: "Five Gallon Deposit(cancel)",
@@ -582,7 +586,7 @@ if (!isValidService) continue;
                     productsList.push({
                         productName: "Five Gallon(cancel)",
                         category: "Five Gallon(cancel)",
-                        price: 0.0,
+                        price: agreementType === "CANCEL" ? 0.0 : 20.0,
                         qty: toDouble(facilityCount),
                         agreementType,
                         plan: "",
@@ -646,7 +650,8 @@ if (!isValidService) continue;
             timeVal = data.ADDED_BY_DATE;
         }
 
-        if (agreementType === "CANCEL" && fromWhere !== "LOST") {
+        if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
+            console.log("eeeeeeeeeeeeeee");
             customersByPaymentTypeList.push({
                 "customer name": data.CUSTOMER_NAME || "",
                 route: data.ROUTE_NUMBER || "",
@@ -659,6 +664,7 @@ if (!isValidService) continue;
                 products: productsList,
             });
         } else if (agreementType === "LOST") {
+            console.log("fffffffffffffffff");
             customersByPaymentTypeList.push({
                 "customer name": data.CUSTOMER_NAME || "",
                 route: data.ROUTE_NUMBER || "",
@@ -670,6 +676,9 @@ if (!isValidService) continue;
                 time: timeVal,
                 products: productsList,
             });
+        } else {
+            console.log("rggggggggggggggggg");
+            continue;
         }
     }
 

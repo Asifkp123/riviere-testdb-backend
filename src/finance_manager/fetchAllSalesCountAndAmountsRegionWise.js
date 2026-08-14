@@ -83,6 +83,7 @@ async function fetchAllSalesCountAndAmountsRegionWise({ startDate, endDate, regi
         totalCountByCard: 0,
         totalSalesByOnlineAmount: 0,
         totalCountByOnline: 0,
+        couponLeafCount: 0,
     };
 
     try {
@@ -304,6 +305,15 @@ async function fetchAllSalesCountAndAmountsRegionWise({ startDate, endDate, regi
                 .where("BANK_AMOUNT", ">", 0)
                 .count()
                 .get(),
+
+            // 24: BILLS - COUPON_COUNT sum
+            db.collection("BILLS")
+                .where("REGION_ID", "==", regionId)
+                .where("STATUS", "==", "COMPLETED")
+                .where("ADDED_BY_DATE", ">=", startOfDay)
+                .where("ADDED_BY_DATE", "<=", endOfDay)
+                .aggregate({ sumVal: AggregateField.sum("COUPON_COUNT") })
+                .get(),
         ]);
 
         result.totalSalesAmount = toDouble(results[0].data().sumVal);
@@ -317,8 +327,11 @@ async function fetchAllSalesCountAndAmountsRegionWise({ startDate, endDate, regi
         result.totalPenaltyCount = toInt(results[8].data().count);
         result.totalStaffCount = toInt(results[9].data().count);
         result.totalCompletedStaffCount = toInt(results[10].data().count);
-        result.depositReturnedAmount = toDouble(results[11].data().sumVal);
-        result.depositReturnedCount = toInt(results[12].data().count);
+        // NOTE: results[11]/results[12] (RETURN_AMOUNT sum / RETURN-CANCEL count) are
+        // intentionally NOT used here anymore. depositReturnedAmount and
+        // depositReturnedCount are computed further below from depositReturnSnapshot,
+        // which matches the cashier report's logic and avoids relying on this
+        // aggregate query's result (kept in place only to preserve query order/index usage).
         const creditSumRaw = toDouble(results[13].data().sumVal);
         result.salesByCreditCountInfo = toInt(results[14].data().count);
         result.totalSalesCouponAmount = toDouble(results[15].data().sumVal);
@@ -329,8 +342,10 @@ async function fetchAllSalesCountAndAmountsRegionWise({ startDate, endDate, regi
         result.couponReceivedCash = toDouble(results[19].data().sumVal);
         result.cashToCardTransfer = toDouble(results[20].data().sumVal);
         result.cardToCashTransfer = toDouble(results[21].data().sumVal);
-result.totalSalesByOnlineAmount = toDouble(results[22].data().sumVal);
-result.totalCountByOnline       = toInt(results[23].data().count);
+        result.totalSalesByOnlineAmount = toDouble(results[22].data().sumVal);
+        result.totalCountByOnline = toInt(results[23].data().count);
+        result.couponLeafCount = toInt(results[24].data().sumVal);
+
         // Coupon sales query and loop
         const couponSaleBills = await db
             .collection("BILLS")
@@ -342,13 +357,30 @@ result.totalCountByOnline       = toInt(results[23].data().count);
 
         couponSaleBills.docs.forEach((doc) => {
             const data = doc.data();
-            const couponCount = toDouble(data.COUPON_COUNT);
-            const unitPrice = toDouble(data.COUPON_LEAF_PRICE);
 
-            if (couponCount > 0 && unitPrice > 0) {
-                const couponSaleAmount = couponCount * unitPrice;
-                result.saleByCouponAmount += couponSaleAmount;
-                console.log(`Bill ${doc.id}: ${couponCount} bottles × ${unitPrice} = ${couponSaleAmount} AED`);
+            if (Array.isArray(data.COUPON_DETAILS)) {
+                data.COUPON_DETAILS.forEach((coupon) => {
+                    const redeemedCount = toDouble(coupon.redeemed_count);
+                    const leafPrice = toDouble(coupon.leaf_price);
+                    const couponName = (coupon.coupon_name || "").toString();
+
+                    if (redeemedCount > 0) {
+                        const amount = redeemedCount * leafPrice;
+                        result.couponLeafCount += redeemedCount;
+                        result.saleByCouponAmount += amount;
+                        console.log(`Bill ${doc.id} → ${couponName} : ${redeemedCount} × ${leafPrice} = ${amount} AED`);
+                    }
+                });
+            } else {
+                const couponCount = toDouble(data.COUPON_COUNT);
+                const unitPrice = toDouble(data.COUPON_LEAF_PRICE);
+
+                if (couponCount > 0 && unitPrice > 0) {
+                    const couponSaleAmount = couponCount * unitPrice;
+                    result.couponLeafCount += couponCount;
+                    result.saleByCouponAmount += couponSaleAmount;
+                    console.log(`Bill ${doc.id}: ${couponCount} bottles × ${unitPrice} = ${couponSaleAmount} AED`);
+                }
             }
         });
 
@@ -402,9 +434,23 @@ result.totalCountByOnline       = toInt(results[23].data().count);
             .where("AGREEMENT_TYPE", "in", ["RETURN", "CANCEL"])
             .get();
 
+        let depositReturnedAmount = 0;
+        let depositReturnedCount = 0;
+
         depositReturnSnapshot.docs.forEach((doc) => {
             const data = doc.data();
             console.log(`ddaaaaaaaaaaaaaaad: ${doc.id}`);
+
+            // Amount is summed independently of bottle count — matches the
+            // cashier report, which sums RETURN_AMOUNT for every RETURN/CANCEL
+            // doc with RETURN_AMOUNT < 0, regardless of FIVE_GALLON_BOTTLE data.
+            const returnAmount = toDouble(data.RETURN_AMOUNT);
+            if (returnAmount < 0) {
+                depositReturnedAmount += returnAmount;
+            }
+
+            // Count / bottle totals stay gated on a valid bottle deposit,
+            // same as the cashier report's loop.
             let bottleCount = 0;
             if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
                 const depositValue = data.FIVE_GALLON_BOTTLE.DEPOSIT;
@@ -414,10 +460,17 @@ result.totalCountByOnline       = toInt(results[23].data().count);
                     bottleCount = parseInt(depositValue.toString(), 10) || 0;
                 }
             }
+            if (bottleCount <= 0) return; // matches cashier's `if (bottleCount <= 0) continue;`
+
+            depositReturnedCount += 1;
             result.totalDepositReturnBottles += 20.0 * bottleCount;
+
             console.log(result.totalDepositReturnBottles);
             console.log("corectvaluessssssssssssssssssss");
         });
+
+        result.depositReturnedAmount = depositReturnedAmount;
+        result.depositReturnedCount = depositReturnedCount;
 
         // Coupon Book details list query
         const [
@@ -503,6 +556,7 @@ result.totalCountByOnline       = toInt(results[23].data().count);
         console.log(`totalSalesByCardAmount: ${result.totalSalesByCardAmount}`);
         console.log(`shortageAmount: ${result.shortageAmount}`);
         console.log(`depositReturnedAmount (abs): ${Math.abs(result.depositReturnedAmount)}`);
+        console.log(`depositReturnedCount: ${result.depositReturnedCount}`);
         console.log("------------------------------------------");
         console.log(`FINAL COUPON AMOUNT : ${result.totalCouponBookSaleAmount}`);
         console.log("==========================================");
