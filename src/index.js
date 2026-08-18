@@ -98,7 +98,9 @@ const incrementInStockExecutiveTest = require("./salesExecutiveStockUpdate-Test/
 const fetchCashierSettlementReport = require("./general_manager/fetchCashierSettlementReport");
 const fetchCreditSettlementGm = require("./general_manager/fetchCreditSettlementGm");
 const settlementReportExcelGM = require("./general_manager/settlement_report_excel_GM");
+const settlementReportExcelBM = require("./branch_manager/settlement_report_excel_BM");
 const creditSettlementReportExcelGM = require("./general_manager/credit_settlement_report_excel_GM");
+const creditSettlementReportExcelBM = require("./branch_manager/credit_settlement_report_excel_BM");
 const app = express();
 app.use(cors({
   origin: true,
@@ -220,8 +222,10 @@ app.use("/api/price-foc-gm", priceFocExcelGM);//sreerag
 app.use("/api/price-foc-admin", priceFocExcelAdmin);
 app.use("/api/settlement-report", settlementReportExcelGM);
 app.use("/api/general-manager/settlement-report", settlementReportExcelGM);
+app.use("/api/branch-manager/settlement-report", settlementReportExcelBM);
 app.use("/api/credit-settlement-report", creditSettlementReportExcelGM);
 app.use("/api/general-manager/credit-settlement-report", creditSettlementReportExcelGM);
+app.use("/api/branch-manager/credit-settlement-report", creditSettlementReportExcelBM);
 app.post("/api/increment-receiver-stock-driver", (req, res) => incrementReceiverStockDriver(req, res));
 app.post("/api/approve-executive-coupon-transfer", (req, res) => couponStockTransfer.approveExecutiveCouponTransfer(req, res));
 app.post("/api/approve-driver-coupon-transfer", (req, res) => couponStockTransfer.approveDriverCouponTransfer(req, res));
