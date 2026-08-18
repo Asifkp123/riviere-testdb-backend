@@ -3,6 +3,7 @@
 const multer = require("multer");
 const XLSX = require("xlsx");
 const admin = require("../firebase");
+const db = admin.firestore();
 
 
 
@@ -49,7 +50,7 @@ function capitalizeFirstLetter(string) {
 }
 
 // Generate searchable prefix fields (trigrams prefix logic)
-function generateSearchableFields({ id, name, phone, buildingName, region, locationName }) {
+function generateSearchableFields({ id, name, phone, buildingName, region, locationName, customerCode }) {
   const keywords = new Set();
   function addPrefixes(input) {
     if (!input) return;
@@ -59,6 +60,7 @@ function generateSearchableFields({ id, name, phone, buildingName, region, locat
     }
   }
   addPrefixes(id);
+  addPrefixes(customerCode);
   addPrefixes(name);
   addPrefixes(buildingName);
   addPrefixes(region);
@@ -81,7 +83,6 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
   console.log(`   streetName   : "${streetName}"`);
   console.log(`   sheetData rows: ${sheetData.length}`);
 
-  // ⭐ DEBUG: Print ALL column headers found in the Excel
   if (sheetData.length > 0) {
     const allColumns = Object.keys(sheetData[0]);
     console.log("\n========== EXCEL COLUMN DEBUG ==========");
@@ -98,6 +99,7 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
   const yesterdayTs = admin.firestore.Timestamp.fromDate(yesterday);
+
   const buildingMap = {};
   const locationMap = {};
   const staffMap = {};
@@ -105,20 +107,41 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
   const buildingOrderData = {};
   let rowIndex = 0;
 
+  const dayNameMap = {
+    "SUN": "Sunday", "SUNDAY": "Sunday",
+    "MON": "Monday", "MONDAY": "Monday",
+    "TUE": "Tuesday", "TUESDAY": "Tuesday",
+    "WED": "Wednesday", "WEDNESDAY": "Wednesday",
+    "THU": "Thursday", "THURSDAY": "Thursday",
+    "FRI": "Friday", "FRIDAY": "Friday",
+    "SAT": "Saturday", "SATURDAY": "Saturday"
+  };
+
+  const PET_PRODUCT_MAP = {
+    "1500 (6 pcs)": { NAME: "1500ml (6 Pcs)", CATEGORY: "Pet Bottles", PLAN: "One Time", PRODUCT_ID: "1756364328864" },
+    "500 ( 12 pcs)": { NAME: "500ml (12 Pcs)", CATEGORY: "Pet Bottles", PLAN: "One Time", PRODUCT_ID: "1756364450306" },
+    "330 (12 pcs)": { NAME: "330ml (12 Pcs)", CATEGORY: "Pet Bottles", PLAN: "One Time", PRODUCT_ID: "1756364675893" },
+    "1500 (12 pcs)": { NAME: "1500ml (12 Pcs)", CATEGORY: "Pet Bottles", PLAN: "One Time", PRODUCT_ID: "1756364394280" },
+    "500(24 pcs)": { NAME: "500ml (24 Pcs)", CATEGORY: "Pet Bottles", PLAN: "One Time", PRODUCT_ID: "1756364522942" },
+    "330(24 pcs)": { NAME: "330ml (24 Pcs)", CATEGORY: "Pet Bottles", PLAN: "One Time", PRODUCT_ID: "1756365900874" },
+    "200 (30 pcs)": { NAME: "30x200ml", CATEGORY: "Pet Bottles", PLAN: "One Time", PRODUCT_ID: "1756366044032" },
+    "4 Gallon Bottle": { NAME: "4 Gallon Bottle", CATEGORY: "Accessories", PLAN: "One Time", PRODUCT_ID: "1747820112305" },
+    "Tissue (5pcs)": { NAME: "Tissue (5pcs)", CATEGORY: "Accessories", PLAN: "One Time", PRODUCT_ID: "1747820280804" }
+  };
+
   console.log("\n🏢 STEP 1: Collecting unique buildings, locations, staff from Excel...");
 
   for (let data of sheetData) {
     rowIndex++;
-    // Extract Building Name and Number
+
     let buildingName = (data["BUILDING"] || data["Building"] || data["BLDG NAME"] || data["Bldg Name"] || "").toString().trim();
     let buildingNumber = (data["BLD.NO"] || data[" BLD.NO"] || data[" BLD.NO "] || data["BLD.NO "] || data["BLD NO"] || data["BLDG NO"] || data["Bldg No"] || "").toString().trim();
+
     if (!buildingName && buildingNumber) buildingName = buildingNumber;
     if (!buildingNumber && buildingName) buildingNumber = buildingName;
 
-    // Extract Location
     const currentLocName = (data["LOCAT."] || data["LOCAT"] || data["LOCATION"] || data["Location"] || "").toString().trim();
 
-    // ⭐ DEBUG: Log raw + extracted fields for first 5 rows
     if (rowIndex <= 5) {
       console.log(`\n🔍 [Row ${rowIndex}] RAW DATA: ${JSON.stringify(data)}`);
       console.log(`🔍 [Row ${rowIndex}] Extracted -> buildingName="${buildingName}", buildingNumber="${buildingNumber}", location="${currentLocName}"`);
@@ -138,17 +161,8 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
           console.log(`✅ [Row ${rowIndex}] New building added to map: "${buildingName}" (${buildingNumber}) | key="${buildingKey}"`);
         }
       }
-      // Collect Delivery Days and Sort Orders
+
       const deliveryDayCode = (data["DAY"] || data["Day"] || data[" DELV DAY"] || data["DELIVERY DAY"] || "").toString().trim().toUpperCase();
-      const dayNameMap = {
-        "SUN": "Sunday", "SUNDAY": "Sunday",
-        "MON": "Monday", "MONDAY": "Monday",
-        "TUE": "Tuesday", "TUESDAY": "Tuesday",
-        "WED": "Wednesday", "WEDNESDAY": "Wednesday",
-        "THU": "Thursday", "THURSDAY": "Thursday",
-        "FRI": "Friday", "FRIDAY": "Friday",
-        "SAT": "Saturday", "SATURDAY": "Saturday"
-      };
       let deliveryDays = [];
       if (deliveryDayCode === "ALL") {
         deliveryDays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -161,20 +175,18 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
           }
         }
       }
-      if (rowIndex <= 5) {
-        console.log(`📅 [Row ${rowIndex}] deliveryDayCode="${deliveryDayCode}" -> deliveryDays=${JSON.stringify(deliveryDays)}`);
-      }
 
       let sortOrderRaw = data["SORT ORDER"] || data["SORT ORDER "] || data[" SORT ORDER"] || null;
       if (!sortOrderRaw) {
         sortOrderRaw = data["SORT_ORDER"] || data["SORT NO"] || data["SORT NO."] || data["SORT_NO"] || null;
       }
       if (sortOrderRaw && parseInt(sortOrderRaw) === rowIndex) {
-        console.log(`⚠️ [Row ${rowIndex}] SORT ORDER value (${sortOrderRaw}) matches row number — ignoring as likely wrong column.`);
+        console.log(`⚠️ [Row ${rowIndex}] SORT ORDER value (${sortOrderRaw}) matches row number — ignoring.`);
         sortOrderRaw = null;
       }
       const sortOrderStr = sortOrderRaw ? sortOrderRaw.toString().trim() : "";
       const sortOrder = sortOrderStr ? parseInt(sortOrderStr, 10) : 0;
+
       deliveryDays.forEach(day => {
         if (day && sortOrder > 0) {
           if (!buildingOrderData[buildingKey]) {
@@ -188,16 +200,14 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
           }
         }
       });
-    } else if (rowIndex <= 5) {
-      console.log(`⚠️ [Row ${rowIndex}] No buildingName found — skipping building map entry.`);
     }
 
-    // Extract Staff (Prioritize SUPR/Supervisor over SAL.EXE)
     const supr = (data["SUPR"] || "").toString().trim();
     const salExe = (data["SAL.EXE"] || "").toString().trim();
     let staffName = "";
     let staffJobRole = "";
     let staffJobRoleId = "";
+
     if (supr) {
       staffName = supr;
       staffJobRole = "Salesman";
@@ -207,9 +217,7 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       staffJobRole = "Sales Executive";
       staffJobRoleId = "JOBROLL1739354017421000";
     }
-    if (rowIndex <= 5) {
-      console.log(`👤 [Row ${rowIndex}] SUPR="${supr}", SAL.EXE="${salExe}" -> staffName="${staffName}", role="${staffJobRole}"`);
-    }
+
     if (staffName) {
       const staffKey = `${staffName}_${staffJobRole}_${routeId}_${regionId}`;
       if (!staffMap[staffKey]) {
@@ -232,7 +240,6 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       }
     }
 
-    // Extract Location Name
     if (currentLocName) {
       const locationKey = `${currentLocName.toLowerCase().replace(/\s+/g, "")}_${regionId}_${routeId}`;
       if (!locationMap[locationKey]) {
@@ -243,9 +250,6 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
           LOCATION_ROUTE: routeNumber,
           LOCATION_ROUTE_ID: routeId
         };
-        if (Object.keys(locationMap).length <= 10) {
-          console.log(`✅ [Row ${rowIndex}] New location added: "${currentLocName}" | key="${locationKey}"`);
-        }
       }
     }
   }
@@ -255,7 +259,6 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
   console.log(`   Unique locations found : ${Object.keys(locationMap).length}`);
   console.log(`   Unique staff found     : ${Object.keys(staffMap).length}`);
 
-  // Map Salesman Sections (Alternates A/B for each salesman found)
   console.log("\n📋 STEP 1.5: Assigning Salesman -> Section (A/B alternating)...");
   const uniqueSalesmen = new Set();
   for (let data of sheetData) {
@@ -274,11 +277,9 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       staffData.SECTION = "Section A";
     }
   }
-  console.log(`✅ Section mapping created for ${salesmenArray.length} unique salesmen`);
 
   const batchMgr = new BatchManager(db);
 
-  // STEP 2: Write BUILDINGS
   console.log("\n🏢 STEP 2: Writing BUILDINGS collection...");
   let buildingsCreated = 0;
   const buildingIdMap = {};
@@ -293,8 +294,8 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       BUILDING_NAME: buildingData.BUILDING_NAME,
       BUILDING_NUMBER: buildingData.BUILDING_NUMBER,
       LOCATION: buildingData.LOCATION || "",
-      STREET_NAME: streetName,
-      STREET: streetName,
+      STREET_NAME: streetName || "",
+      STREET: streetName || "",
       LATITUDE: 0.0,
       LONGITUDE: 0.0,
       ADDED_BY: "Admin",
@@ -317,9 +318,6 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
         buildingDoc[orderField] = orderNumber;
       }
     }
-    if (buildingsCreated < 5) {
-      console.log(`   📄 Building doc #${buildingsCreated + 1}: ${JSON.stringify(buildingDoc)}`);
-    }
     const ref = db.collection("BUILDINGS").doc(buildingId);
     await batchMgr.set(ref, buildingDoc);
     buildingsCreated++;
@@ -327,7 +325,6 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
   await batchMgr.commit();
   console.log(`✅ STEP 2 DONE: ${buildingsCreated} buildings written to BUILDINGS collection`);
 
-  // STEP 2.5: Write LOCATIONS
   console.log("\n📍 STEP 2.5: Writing LOCATIONS collection...");
   let locationsCreated = 0;
   const locationIdMap = {};
@@ -344,9 +341,6 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       ADDED_BY: "Admin",
       ADDED_DATE: yesterdayTs
     };
-    if (locationsCreated < 5) {
-      console.log(`   📄 Location doc #${locationsCreated + 1}: ${JSON.stringify(locDoc)}`);
-    }
     const ref = db.collection("LOCATIONS").doc(locId);
     await batchMgr.set(ref, locDoc);
     locationsCreated++;
@@ -354,7 +348,6 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
   await batchMgr.commit();
   console.log(`✅ STEP 2.5 DONE: ${locationsCreated} locations written to LOCATIONS collection`);
 
-  // STEP 3: Write STAFF_DETAILS and setup STOCKS
   console.log("\n👤 STEP 3: Writing STAFF_DETAILS + STOCKS collections...");
   let staffCreated = 0;
   const staffIdMap = {};
@@ -382,7 +375,6 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       STAFF_ROUTE_LOWERCASE: [routeNumber.toLowerCase()],
       STAFF_ROUTE_ID: [routeId]
     };
-    console.log(`   📄 Staff doc: ${JSON.stringify(staffDoc)}`);
     const staffRef = db.collection("STAFF_DETAILS").doc(generatedStaffId);
     await batchMgr.set(staffRef, staffDoc);
     const stockDoc = {
@@ -400,7 +392,6 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       ROUTE: [routeNumber],
       ROUTE_ID: [routeId]
     };
-    console.log(`   📄 Stock doc: ${JSON.stringify(stockDoc)}`);
     const stockRef = db.collection("STOCKS").doc(generatedStaffId);
     await batchMgr.set(stockRef, stockDoc);
     staffCreated++;
@@ -408,35 +399,30 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
   await batchMgr.commit();
   console.log(`✅ STEP 3 DONE: ${staffCreated} staff + stock docs written`);
 
-  // STEP 4: Write CUSTOMERS
   console.log("\n👥 STEP 4: Writing CUSTOMERS collection (this is the main loop)...");
   let customersProcessed = 0;
   let customersSkipped = 0;
   const errorRecords = [];
   let customerIndex = 0;
+
   for (let data of sheetData) {
     customerIndex++;
     try {
       if (typeof data !== "object") {
-        console.log(`⚠️ [Customer Row ${customerIndex}] Invalid row (not an object) — SKIPPED`);
+        console.log(`⚠️ [Customer Row ${customerIndex}] Invalid row — SKIPPED`);
         customersSkipped++;
         continue;
       }
 
-      if (customerIndex <= 5) {
-        console.log(`\n📋 [Customer Row ${customerIndex}] RAW DATA: ${JSON.stringify(data)}`);
-      }
-
-      // Name & Phone Extraction with fallbacks
-      let customerName = (data["CUST.NAME"] || data["CUST. NAME"] || data["CUSTNAME"] || data["CUSTOMER NAME"] || "").toString().trim();
+      let customerName = (data["CUST.NAME"] || data["CUST. NAME"] || data["CUSTNAME"] || data["CUSTOMER NAME"] || data["Customer Name"] || "").toString().trim();
       const phoneNumbers = [];
       for (let mIdx = 1; mIdx <= 4; mIdx++) {
-        const val = (data[`MOBILE ${mIdx}`] || data[`Mobile ${mIdx}`] || "")
+        const val = (data[`MOBILE ${mIdx}`] || data[`Mobile ${mIdx}`] || data[`MOBILE${mIdx}`] || "")
           .toString().replace(/[\s-]/g, "").trim();
         if (val) phoneNumbers.push(val);
       }
       if (phoneNumbers.length === 0) {
-        const fallback = (data["MOBILE #"] || data["MOBILE"] || data["Mobile"] || "")
+        const fallback = (data["MOBILE #"] || data["MOBILE#"] || data["MOBILE"] || data["PHONE"] || data["Mobile"] || "")
           .toString().replace(/[\s-]/g, "").trim();
         if (fallback) phoneNumbers.push(fallback);
       }
@@ -444,104 +430,136 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       let finalCustomerName = customerName || customerPhone || `Customer-${customerIndex}`;
       const customerCode = (data["CODE"] || data["Code"] || "").toString().trim();
 
-      if (customerIndex <= 5) {
-        console.log(`   👤 name="${finalCustomerName}", phones=${JSON.stringify(phoneNumbers)}, code="${customerCode}"`);
-      }
-
-      // Building reference lookup
-      let buildingNameVal = (data["BUILDING"] || data["Building"] || data["BLDG NAME"] || "").toString().trim();
-      let buildingNumVal = (data["BLD.NO"] || data["BLD NO"] || data["Bldg No"] || "").toString().trim();
+      let buildingNameVal = (data["BUILDING"] || data["Building"] || data["BLDG NAME"] || data["Bldg Name"] || "").toString().trim();
+      let buildingNumVal = (data["BLD.NO"] || data["BLD NO"] || data["BLDG NO"] || data["Bldg No"] || "").toString().trim();
       if (!buildingNameVal && buildingNumVal) buildingNameVal = buildingNumVal;
       if (!buildingNumVal && buildingNameVal) buildingNumVal = buildingNameVal;
       if (!buildingNameVal) {
         buildingNameVal = `UNKNOWN BLD ${customerIndex}`;
         buildingNumVal = `UNKNOWN BLD ${customerIndex}`;
-        console.log(`⚠️ [Customer Row ${customerIndex}] No building found — using fallback "${buildingNameVal}"`);
       }
-      const locationVal = (data["LOCAT."] || data["LOCAT"] || data["LOCATION"] || "").toString().trim();
+      const locationVal = (data["LOCAT."] || data["LOCAT"] || data["LOCATION"] || data["Location"] || "").toString().trim();
       const normalizedLoc = locationVal.toLowerCase().replace(/\s+/g, "");
       const buildingKey = `${buildingNameVal}_${buildingNumVal}_${routeNumber}_${normalizedLoc}`;
       const buildingId = buildingIdMap[buildingKey] || `BID${Date.now()}${customerIndex}`;
-      if (!buildingIdMap[buildingKey]) {
-        console.log(`⚠️ [Customer Row ${customerIndex}] Building key NOT FOUND in buildingIdMap: "${buildingKey}" — using fallback ID "${buildingId}"`);
-      }
 
-      // Staff reference lookup
       let salesmanName = (data["SUPR"] || data["SUPERVISOR"] || "").toString().trim();
       let jobRole = "Salesman";
       if (!salesmanName) {
-        salesmanName = (data["SAL.EXE"] || "").toString().trim();
+        salesmanName = (data["SAL.EXE"] || data["SALESMAN"] || "").toString().trim();
         jobRole = "Sales Executive";
       }
       let addedById = "";
       if (salesmanName) {
         const staffKey = `${salesmanName}_${jobRole}_${routeId}_${regionId}`;
         addedById = staffIdMap[staffKey] || "";
-        if (!addedById) {
-          console.log(`⚠️ [Customer Row ${customerIndex}] Staff key NOT FOUND in staffIdMap: "${staffKey}"`);
-        }
       }
 
-      // VAT logic
-      const vatExclude = (data["VAT Exclude"] || data["VAT EXCLUDE"] || "").toString().trim();
-      const taxCategory = (vatExclude && vatExclude.length > 0) ? "EXCLUDING" : "INCLUDING";
+      const vatInclude = (data["VAT Include"] || data["VAT INCLUDE"] || data["VAT_INCLUDE"] || "").toString().trim();
+      const vatExclude = (data["VAT Exclude"] || data["VAT EXCLUDE"] || data["VAT_EXCLUDE"] || "").toString().trim();
+      let taxCategory = "INCLUDING";
+      if (vatExclude && vatExclude.length > 0) {
+        taxCategory = "EXCLUDING";
+      } else if (vatInclude && vatInclude.length > 0) {
+        taxCategory = "INCLUDING";
+      }
 
-      // Status
+      const activeStatus = (data["ACTIVE"] || "").toString().trim();
       const inactiveStatus = (data["INACTIVE"] || data["INACTIVE STATUS"] || "").toString().trim();
-      const customerStatus = (inactiveStatus && inactiveStatus.length > 0) ? "INACTIVE" : "ACTIVE";
+      let customerStatus = "ACTIVE";
+      if (inactiveStatus && inactiveStatus.length > 0) {
+        customerStatus = "INACTIVE";
+      } else if (activeStatus && activeStatus.length > 0) {
+        customerStatus = "ACTIVE";
+      }
+
       let inactiveDate = "";
-      let inactiveDateRaw = data["IN ACTIVE DATE"] || data["INACTIVE DATE"] || "";
+      let inactiveDateRaw = data["IN ACTIVE DATE"] || data["IN ACTIVE DATE?"] || data["INACTIVE DATE"] || data["INACTIVE_DATE"] || "";
       if (inactiveDateRaw) {
         const parsed = new Date(inactiveDateRaw);
         inactiveDate = !isNaN(parsed.getTime()) ? admin.firestore.Timestamp.fromDate(parsed) : inactiveDateRaw.toString().trim();
       }
-      const floor = (data["FLR"] || data["FLOOR"] || "").toString();
-      const room = (data["ROOM#"] || data["ROOM"] || "").toString();
-      const rawCategory = (data["CUST- CATEGORY"] || data["CUST CATEGORY"] || "Residence Customer").toString().trim();
+
+      const floor = (data["FLR"] || data["FLOOR"] || data["Floor"] || "").toString();
+      const room = (data["ROOM#"] || data["ROOM #"] || data["ROOM"] || data["Room"] || "").toString();
+
+      const rawCategory = (data["CUST- CATEGORY"] || data["CUST-CATEGORY"] || data["CUST CATEGORY"] || data["CUSTOMER CATEGORY"] || "Residence Customer").toString().trim();
       let currentCategory = "Residence Customer";
-      const catUpper = rawCategory.toUpperCase();
-      if (catUpper.includes("WATCHMAN")) currentCategory = "Watchman";
+      const catUpper = rawCategory.toUpperCase().trim();
+      if (catUpper === "RESIDENCE" || catUpper === "RESIDENCE CUSTOMER") currentCategory = "Residence Customer";
+      else if (catUpper === "WATCHMAN") currentCategory = "Watchman";
       else if (catUpper.includes("OFFICE") || catUpper.includes("CORPORATE")) currentCategory = "Corporate Customer";
       else if (catUpper.includes("SHOP")) currentCategory = "Shop";
-      const customerPrice = parseFloat(data["CUST _ PRICE"] || data["CUST_PRICE"] || 6.5) || 6.5;
-      const focBottles = parseInt(data["FOC"] || 0) || 0;
-      const mFocBottles = parseInt(data["M-FOC"] || data["MFOC"] || 0) || 0;
+      else currentCategory = rawCategory;
 
-      // Bottle counts
+      const customerPrice = parseFloat(data["CUST _ PRICE"] || data["CUST_PRICE"] || data["CUST PRICE"] || data["PRICE"] || data["Rate"] || 6.5) || 6.5;
+      const focBottles = parseInt(data["FOC"] || data["Foc"] || 0) || 0;
+      const mFocBottles = parseInt(data["M-FOC"] || data["M_FOC"] || data["M FOC"] || data["MFOC"] || 0) || 0;
+
       const depositBottleFromExcel = parseInt(data["BD"] || data["DEPOSIT"] || 0) || 0;
       let depositBottle = depositBottleFromExcel > 0 ? depositBottleFromExcel : 0;
       let facilityBottle = parseInt(data["BN"] || data["FACILITY"] || 0) || 0;
       let dsrBottle = parseInt(data["BT"] || 0) || (depositBottle + facilityBottle);
+
       const btBnHeader = Object.keys(data).find(k => k.trim().replace(/\s+/g, "") === "BT/BN");
       if (btBnHeader && data[btBnHeader]) {
         const parts = data[btBnHeader].toString().split("/");
         if (parts.length >= 2) {
-          facilityBottle = parseInt(parts[1].trim()) || 0;
-          depositBottle = Math.max(0, (parseInt(parts[0].trim()) || 0) - facilityBottle);
-          dsrBottle = parseInt(parts[0].trim()) || 0;
+          const parsedBt = parseInt(parts[0].trim()) || 0;
+          const parsedBn = parseInt(parts[1].trim()) || 0;
+          facilityBottle = parsedBn;
+          depositBottle = Math.max(0, parsedBt - parsedBn);
+          dsrBottle = parsedBt;
+        } else {
+          const parsedBt = parseInt(data[btBnHeader]) || 0;
+          facilityBottle = parsedBt;
+          dsrBottle = parsedBt;
+          depositBottle = 0;
         }
       }
-      // Subtract FOC & MFOC from facilityBottle and total dsrBottle
+
       const totalFocMfoc = focBottles + mFocBottles;
       if (totalFocMfoc > 0) {
         facilityBottle = Math.max(0, facilityBottle - totalFocMfoc);
         dsrBottle = Math.max(0, dsrBottle - totalFocMfoc);
       }
 
-      if (customerIndex <= 5) {
-        console.log(`   🍾 depositBottle=${depositBottle}, facilityBottle=${facilityBottle}, dsrBottle=${dsrBottle}, focBottles=${focBottles}, mFocBottles=${mFocBottles}`);
-      }
+      let btlDepositPrice = parseFloat(data["BTL DST PRICE"] || 20) || 20;
 
-      // Accessories
       let minidispensorDeposit = parseInt(data["DD"] || 0) || 0;
       let minidispensorFacility = parseInt(data["DN"] || 0) || 0;
       let coolerDeposit = parseInt(data["CD"] || 0) || 0;
       let coolerFacility = parseInt(data["CN"] || 0) || 0;
-      let pumpDeposit = parseInt(data["PD"] || 0) || 0;
+      let pumpDeposit = parseInt(data["PD"] || data["PT"] || 0) || 0;
       let pumpFacility = parseInt(data["PN"] || 0) || 0;
+
       let dispenserPrice = parseFloat(data["DISPENSER PRICE"] || 0) || 0;
       let coolerPrice = parseFloat(data["COOLER PRICE"] || 0) || 0;
       let pumpPrice = parseFloat(data["PUMP PRICE"] || 0) || 0;
+      let rakPrice = parseFloat(data["RAK PRICE"] || 0) || 0;
+
+      const equipPricesHeader = Object.keys(data).find(k => k.trim().replace(/\s+/g, "").toLowerCase() === "equipmentprices");
+      if (equipPricesHeader && data[equipPricesHeader]) {
+        const equipStr = data[equipPricesHeader].toString();
+        const lines = equipStr.split(/[\r\n]+/).map(l => l.trim()).filter(Boolean);
+        const parsedEquip = {};
+        if (lines.length > 1) {
+          for (const line of lines) {
+            const parts = line.split(":");
+            if (parts.length >= 2) {
+              const name = parts[0].trim().toLowerCase();
+              const price = parseFloat(parts.slice(1).join(":").trim()) || 0;
+              parsedEquip[name] = price;
+            }
+          }
+        }
+        if (parsedEquip["bottle deposit"] !== undefined) btlDepositPrice = parsedEquip["bottle deposit"];
+        if (parsedEquip["cooler"] !== undefined) coolerPrice = parsedEquip["cooler"];
+        if (parsedEquip["dispenser"] !== undefined) dispenserPrice = parsedEquip["dispenser"];
+        if (parsedEquip["pump"] !== undefined) pumpPrice = parsedEquip["pump"];
+        if (parsedEquip["rak"] !== undefined) rakPrice = parsedEquip["rak"];
+      }
+
       const productsMap = {};
       const addProduct = (id, name, price, qty, plan, returnProductId) => {
         if (qty > 0) {
@@ -564,8 +582,80 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       addProduct("1747819407171", "Fresh Manual Pump", pumpPrice, pumpDeposit, "Sale", "1747819381960");
       addProduct("1747819407171", "Fresh Manual Pump", pumpPrice, pumpFacility, "Facility", "1747819381960");
 
-      if (customerIndex <= 5 && Object.keys(productsMap).length > 0) {
-        console.log(`   🛒 productsMap: ${JSON.stringify(productsMap)}`);
+      const productPricesHeader = Object.keys(data).find(k => k.trim().replace(/\s+/g, "").toLowerCase() === "productprices");
+      const productPricesVal = productPricesHeader ? data[productPricesHeader] : null;
+
+      if (productPricesVal && productPricesVal.toString().trim()) {
+        const valStr = productPricesVal.toString();
+        const normalizedStr = valStr.toLowerCase().replace(/\s+/g, "");
+        const matches = [];
+        for (const [header, info] of Object.entries(PET_PRODUCT_MAP)) {
+          const normalizedHeader = header.toLowerCase().replace(/\s+/g, "");
+          let index = normalizedStr.indexOf(normalizedHeader);
+          while (index !== -1) {
+            matches.push({ index, length: normalizedHeader.length, header, info });
+            index = normalizedStr.indexOf(normalizedHeader, index + 1);
+          }
+        }
+        matches.sort((a, b) => a.index - b.index);
+        for (let j = 0; j < matches.length; j++) {
+          const curr = matches[j];
+          const startIndex = curr.index + curr.length;
+          const endIndex = (j + 1 < matches.length) ? matches[j + 1].index : normalizedStr.length;
+          let priceSubStr = normalizedStr.substring(startIndex, endIndex).replace(/^[^0-9.]+/, "");
+          const priceMatch = priceSubStr.match(/^([0-9.]+)/);
+          const productPrice = priceMatch ? parseFloat(priceMatch[1]) : 0;
+          productsMap[curr.info.NAME] = {
+            PRODUCT_ID: curr.info.PRODUCT_ID,
+            NAME: curr.info.NAME,
+            PRICE: productPrice,
+            IMAGE_URL: "...",
+            QUANTITY: 1,
+            PLAN: curr.info.PLAN,
+            CATEGORY: curr.info.CATEGORY,
+            RETURN_PRODUCT_ID: ""
+          };
+        }
+      } else {
+        for (const [header, info] of Object.entries(PET_PRODUCT_MAP)) {
+          const actualHeader = Object.keys(data).find(k => k.trim().toLowerCase() === header.toLowerCase());
+          const val = actualHeader ? data[actualHeader] : null;
+          if (val) {
+            const productPrice = parseFloat(val) || 0;
+            productsMap[info.NAME] = {
+              APPROVAL_STATUS: "APPROVED",
+              CATEGORY: info.CATEGORY,
+              NAME: info.NAME,
+              PLAN: info.PLAN,
+              PRICE: productPrice,
+              PRODUCT_ID: info.PRODUCT_ID,
+              QUANTITY: 1
+            };
+          }
+        }
+      }
+
+      let deliveryDayCode = (data["DAY"] || data["Day"] || data[" DELV DAY"] || data["DELIVERY DAY"] || "").toString().trim().toUpperCase();
+      let deliveryDay = [];
+      if (deliveryDayCode === "ALL") {
+        deliveryDay = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+      } else if (deliveryDayCode) {
+        const tokens = deliveryDayCode.split(/[\s,;/]+/).filter(Boolean);
+        for (const token of tokens) {
+          const mapped = dayNameMap[token];
+          if (mapped && !deliveryDay.includes(mapped)) {
+            deliveryDay.push(mapped);
+          } else if (!mapped) {
+            // Capitalize token fallback (e.g. "Tuesday", "Monday")
+            const capToken = token.charAt(0).toUpperCase() + token.slice(1).toLowerCase();
+            if (Object.values(dayNameMap).includes(capToken) && !deliveryDay.includes(capToken)) {
+              deliveryDay.push(capToken);
+            }
+          }
+        }
+      }
+      if (deliveryDay.length === 0) {
+        deliveryDay = ["Monday"];
       }
 
       const custId = `CT${Date.now()}${customerIndex}`;
@@ -575,10 +665,14 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
         phone: customerPhone,
         buildingName: buildingNameVal,
         region: regionName,
-        locationName: locationVal
+        locationName: locationVal,
+        customerCode: customerCode
       });
+
       const customerDoc = {
         CUSTOMER_ID: custId,
+        CUSTOMER_CODE: customerCode,
+        customerCode: customerCode,
         CUSTOMER_NAME: finalCustomerName,
         CUSTOMER_NAME_LOWERCASE: finalCustomerName.toLowerCase(),
         CUSTOMER_PHONE: customerPhone,
@@ -609,7 +703,8 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
         INACTIVE_DATE: inactiveDate,
         CUSTOMER_PRICE: customerPrice,
         REMARKS: "Imported via Flutter Client Web",
-        DELIVERY_DAY: data["DAY"] || "Monday",
+        DELIVERY_DAY: deliveryDay,
+        DELIVERY_DAYS: deliveryDay,
         CUSTOMER_CATEGORY: currentCategory,
         TAX_CATEGORY: taxCategory,
         CREDIT_CUSTOMER: currentCategory === "Corporate Customer" ? "YES" : "NO",
@@ -619,9 +714,9 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
         FIVE_GALLON_BOTTLE: {
           DEPOSIT: depositBottle,
           FACILITY: facilityBottle,
-          TOTAL_PRICE: (depositBottle * 20) + (facilityBottle * customerPrice),
+          TOTAL_PRICE: (depositBottle * btlDepositPrice) + (facilityBottle * customerPrice),
           TOTAL_COUNT: depositBottle + facilityBottle,
-          DEPOSIT_PRICE: 20,
+          DEPOSIT_PRICE: btlDepositPrice,
           FACILITY_PRICE: customerPrice
         },
         PRODUCTS: productsMap,
@@ -749,5 +844,5 @@ async function customersPortalHandler(req, res) {
 module.exports = {
   customersPortalHandler,
   upload,
-  processImportData 
+  processImportData
 };
