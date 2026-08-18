@@ -92,7 +92,17 @@ async function fetchCouponReportsFM({ startDate, endDate, regionID, from, staffI
 
     for (const doc of snap.docs) {
         const data = doc.data();
+
+        // ✅ Extract COUPON_DETAILS array (new multi-coupon structure)
+        const couponDetailsList = Array.isArray(data.COUPON_DETAILS) ? data.COUPON_DETAILS : [];
+
+        if (couponDetailsList.length === 0) {
+            console.log(`⚠️ Skipping bill ${data.BILL_ID ?? "Unknown"}: no COUPON_DETAILS found`);
+            continue;
+        }
+
         const customerPhone = (data.CUSTOMER_PHONE ?? "").toString().trim();
+        const customerName = data.CUSTOMER_NAME ?? "Unknown";
 
         // Resolve sale date
         let saleDate = new Date();
@@ -105,13 +115,12 @@ async function fetchCouponReportsFM({ startDate, endDate, regionID, from, staffI
             }
         }
 
+        // ✅ Add to unique customers set
         if (customerPhone.length > 0) {
             uniqueCustomerPhones.add(customerPhone);
         }
 
-        // Multi-coupon aggregation
-        const couponDetailsList = Array.isArray(data.COUPON_DETAILS) ? data.COUPON_DETAILS : [];
-
+        // ✅ Iterate each coupon entry in the array
         for (const couponEntry of couponDetailsList) {
             if (!couponEntry || typeof couponEntry !== "object") continue;
 
@@ -119,19 +128,23 @@ async function fetchCouponReportsFM({ startDate, endDate, regionID, from, staffI
             const couponName    = (couponEntry.coupon_name  ?? "").toString().trim();
             const redeemedCount = toInt(couponEntry.redeemed_count ?? 0);
             const unitPrice     = toDouble(couponEntry.leaf_price  ?? 0.0);
+            const lineTotal     = couponEntry.total_amount !== undefined ? toDouble(couponEntry.total_amount) : (redeemedCount * unitPrice);
 
-            if (redeemedCount <= 0 || couponName.length === 0) continue;
+            if (redeemedCount <= 0 || couponName.length === 0) {
+                console.log(`⚠️ Skipping coupon entry in bill ${data.BILL_ID ?? "Unknown"}: redeemedCount=${redeemedCount}, couponName='${couponName}'`);
+                continue;
+            }
 
-            const lineTotal   = redeemedCount * unitPrice;
-            const key         = `${couponName.toUpperCase()}_${unitPrice.toFixed(4)}`;
-
+            // ✅ Create bill detail for this coupon entry
             const billDetail = {
-                customerName:  data.CUSTOMER_NAME ?? "Unknown",
+                customerName:  customerName,
                 customerPhone: customerPhone,
                 quantity:      redeemedCount,
                 totalPrice:    lineTotal,
                 time:          saleDate,
             };
+
+            const key = `${couponName.toUpperCase()}_${unitPrice.toFixed(2)}`;
 
             if (couponLeafWiseReportMap[key]) {
                 const existing = couponLeafWiseReportMap[key];

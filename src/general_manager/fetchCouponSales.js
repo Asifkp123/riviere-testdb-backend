@@ -19,32 +19,110 @@ async function fetchCouponSales({ startDate, endDate }) {
     console.log({ startDate, endDate });
 
     const start = toDateObj(startDate);
-    const end   = toDateObj(endDate);
+    const end = toDateObj(endDate);
 
     if (!start || !end) {
         throw new Error("Invalid startDate or endDate");
     }
 
-    const startTimestamp = admin.firestore.Timestamp.fromDate(
-        new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0)
-    );
-    const endTimestamp = admin.firestore.Timestamp.fromDate(
-        new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999)
-    );
+    const pad = (n) => String(n).padStart(2, '0');
+    const startOfDay = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())} 00:00:00`;
+    const endOfDay = `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())} 23:59:59`;
 
     const snapshot = await db.collection("BILLS")
         .where("STATUS", "==", "COMPLETED")
-        .where("COUPON", ">", 0)
-        .where("ADDED_BY_DATE", ">=", startTimestamp)
-        .where("ADDED_BY_DATE", "<=", endTimestamp)
+        .where("COUPON_COUNT", ">", 0)
+        .where("ADDED_BY_DATE", ">=", startOfDay)
+        .where("ADDED_BY_DATE", "<=", endOfDay)
         .get();
 
     console.log(`Total docs fetched: ${snapshot.docs.length}`);
 
-    const couponReportList = snapshot.docs.map(doc => doc.data());
+    const couponLeafWiseReportMap = {};
+    let totalCouponQuantity = 0;
+    let totalCouponPrice = 0.0;
+    const uniqueCustomerPhones = new Set();
+
+    for (const doc of snapshot.docs) {
+        const data = doc.data();
+        const couponDetailsList = Array.isArray(data["COUPON_DETAILS"]) ? data["COUPON_DETAILS"] : [];
+
+        if (couponDetailsList.length === 0) {
+            console.log(`⚠️ Skipping bill ${data["BILL_ID"]}: no COUPON_DETAILS found`);
+            continue;
+        }
+
+        const customerPhone = (data["CUSTOMER_PHONE"]?.toString() || "").trim();
+        const customerName = data["CUSTOMER_NAME"] || "Unknown";
+
+        let saleDateStr = new Date().toISOString();
+        if (data["ADDED_BY_DATE"]) {
+            if (typeof data["ADDED_BY_DATE"].toDate === "function") {
+                saleDateStr = data["ADDED_BY_DATE"].toDate().toISOString();
+            } else {
+                const parsed = new Date(data["ADDED_BY_DATE"]);
+                saleDateStr = isNaN(parsed) ? new Date().toISOString() : parsed.toISOString();
+            }
+        }
+
+        if (customerPhone) {
+            uniqueCustomerPhones.add(customerPhone);
+        }
+
+        for (const couponMap of couponDetailsList) {
+            const couponId = (couponMap["coupon_id"]?.toString() || "").trim();
+            const couponName = (couponMap["coupon_name"]?.toString() || "").trim();
+            const redeemedCount = parseInt(couponMap["redeemed_count"], 10) || 0;
+            const unitPrice = parseFloat(couponMap["leaf_price"]) || 0.0;
+            const lineTotal = parseFloat(couponMap["total_amount"]) || 0.0;
+
+            if (redeemedCount === 0 || !couponName) {
+                console.log(`⚠️ Skipping coupon entry in bill ${data["BILL_ID"]}: redeemedCount=${redeemedCount}, couponName='${couponName}'`);
+                continue;
+            }
+
+            const billDetail = {
+                customerName,
+                customerPhone,
+                quantity: redeemedCount,
+                totalPrice: lineTotal,
+                time: saleDateStr,
+            };
+
+            const key = `${couponName.toUpperCase()}_${unitPrice.toFixed(2)}`;
+
+            if (couponLeafWiseReportMap[key]) {
+                const existing = couponLeafWiseReportMap[key];
+                existing.couponCount += redeemedCount;
+                existing.totalPrice += lineTotal;
+                existing.billDetails.push(billDetail);
+            } else {
+                couponLeafWiseReportMap[key] = {
+                    billId: data["BILL_ID"] || "",
+                    couponId,
+                    couponName,
+                    unitPrice,
+                    couponCount: redeemedCount,
+                    totalPrice: lineTotal,
+                    saleDate: saleDateStr,
+                    billDetails: [billDetail]
+                };
+            }
+        }
+    }
+
+    totalCouponQuantity = Object.values(couponLeafWiseReportMap).reduce((sum, item) => sum + item.couponCount, 0);
+    totalCouponPrice = Object.values(couponLeafWiseReportMap).reduce((sum, item) => sum + item.totalPrice, 0);
+    const totalUniqueCustomers = uniqueCustomerPhones.size;
+
+    console.log(`✅ Aggregated ${snapshot.docs.length} bills into ${Object.keys(couponLeafWiseReportMap).length} unique coupon types`);
+    console.log(`📊 Total Qty: ${totalCouponQuantity} | Total Price: ${totalCouponPrice.toFixed(2)} | Unique Customers: ${totalUniqueCustomers}`);
 
     return {
-        couponReportList,
+        couponLeafWiseReportMap,
+        totalCouponQuantity,
+        totalCouponPrice,
+        totalUniqueCustomers,
     };
 }
 
