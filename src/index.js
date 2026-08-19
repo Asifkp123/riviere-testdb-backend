@@ -19,6 +19,7 @@ const { fetchSalesClearance, deleteSaleBackend } = require("./sales-clearance");
 const decrementInStockTest = require("./decrementInStockTest");
 const searchCustomersOrBuildingInDriver = require("./customer-building-search-in-driver");
 const selectAllCustomersId = require("./fetchAllCustomerIdBulkChange");
+const { fetchPendingTasksHeaderCount } = require("./pendingTasksHeaderCount");
 const { fetchInitialCouponCustomers, fetchCouponCustomerAtPage } = require("./fetch-coupon-customer-report-fetch"); // ADD THIS LINE
 const updateFiveGallonStockTest = require("./updateFivegallonStockTest");
 const customerRoutes = require("./customer-excel-downloade/customerRoutes");
@@ -91,6 +92,8 @@ const fetchCouponSalesForBM = require("./branch_manager/fetchCouponSalesForBM");
 const priceFocExcel = require("./branch_manager/price_foc_excel");
 const priceFocExcelGM = require("./general_manager/price_foc_excel_GM");
 const priceFocExcelAdmin = require("./admin/price_foc_excel_admin.js");
+const { fetchCancelledOrdersStatusCounts } = require("./admin/fetchCancelledOrdersStatusCounts");
+const { fetchRescheduledOrdersStatusCounts } = require("./admin/fetchRescheduledOrdersStatusCounts");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
 const incrementReceiverStockDriverTest = require("./Driver-StockUpdating-Testing/incrementReceiverStockDriver-Test");
@@ -116,13 +119,10 @@ app.use(cors({
   exposedHeaders: ["Content-Length", "X-Requested-With"]
 }));
 app.use(express.json()); 
-const { fetchPendingTasksHeaderCount } = require("./pendingTasksHeaderCount");
 app.post("/api/fetch-cashier-settlement-report", fetchCashierSettlementReport);
 app.post("/api/fetch-credit-settlement-report", fetchCreditSettlementGm);
 app.post("/api/increment-receiver-stock-driver-test", incrementReceiverStockDriverTest);
 app.post("/api/increment-in-stock-executive-test", incrementInStockExecutiveTest);
-app.get("/api/pending-tasks-header-count", fetchPendingTasksHeaderCount);
-app.post("/api/pending-tasks-header-count", fetchPendingTasksHeaderCount);
 
 
 app.use(compression({
@@ -1632,6 +1632,15 @@ app.get("/api/general-manager/coupon-sales", async (req, res) => {
     });
   }
 });
+
+app.post("/api/pending-tasks-header-count", fetchPendingTasksHeaderCount);
+app.get("/api/pending-tasks-header-count", fetchPendingTasksHeaderCount);
+
+app.get("/api/admin/cancelled-orders-status-counts", fetchCancelledOrdersStatusCounts);
+app.post("/api/admin/cancelled-orders-status-counts", fetchCancelledOrdersStatusCounts);
+
+app.get("/api/admin/rescheduled-orders-status-counts", fetchRescheduledOrdersStatusCounts);
+app.post("/api/admin/rescheduled-orders-status-counts", fetchRescheduledOrdersStatusCounts);
 
 const PORT = process.env.PORT || 8080;
 

@@ -1,19 +1,28 @@
 const { BigQuery } = require("@google-cloud/bigquery");
 const path = require("path");
+const fs = require("fs");
 
 let bigquery;
 try {
-  bigquery = new BigQuery({
+  const keyFilePath = path.join(__dirname, "../serviceAccountKey.json");
+  const options = {
     projectId: process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4",
-    keyFilename: path.join(__dirname, "../serviceAccountKey.json"),
-  });
+  };
+  if (fs.existsSync(keyFilePath)) {
+    options.keyFilename = keyFilePath;
+  }
+  bigquery = new BigQuery(options);
 } catch (err) {
-  console.error("Error initializing BigQuery client:", err);
+  console.error("Error initializing BigQuery client in pendingTasksHeaderCount:", err);
 }
 
-const DATASET_ID = process.env.BIGQUERY_DATASET_ID || "firestore_export";
-const PENDING_TABLE = process.env.BIGQUERY_PENDING_TASKS_TABLE || "CUSTOMER_CARE_PENDING_TASKS_raw_latest";
-const LOGS_TABLE = process.env.BIGQUERY_LOGS_TABLE || "CUSTOMER_CARE_LOGS_raw_latest";
+const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
+const T_PENDING =
+  process.env.BIGQUERY_PENDING_TASKS_TABLE ||
+  `${BQ_PROJECT}.CUSTOMER_CARE_PENDING_TASKS.CUSTOMER_CARE_PENDING_TASKS_raw_changelog`;
+const T_LOGS =
+  process.env.BIGQUERY_LOGS_TABLE ||
+  `${BQ_PROJECT}.CUSTOMER_CARE_LOGS.CUSTOMER_CARE_LOGS_raw_changelog`;
 
 /**
  * Endpoint handler to compute pending tasks header count via BigQuery.
@@ -22,7 +31,7 @@ const LOGS_TABLE = process.env.BIGQUERY_LOGS_TABLE || "CUSTOMER_CARE_LOGS_raw_la
  */
 async function fetchPendingTasksHeaderCount(req, res) {
   try {
-    const userID = req.query.userID || req.body.userID || "Unknown";
+    const userID = req.query.userID || req.body?.userID || "Unknown";
 
     if (!bigquery) {
       return res.status(500).json({
@@ -31,140 +40,138 @@ async function fetchPendingTasksHeaderCount(req, res) {
       });
     }
 
-    const sqlQuery = `
-      WITH pending_parsed AS (
-        SELECT 
-          COALESCE(
-            SAFE_CAST(CALL_TYPE AS STRING),
-            JSON_VALUE(data, '$.CALL_TYPE')
-          ) AS CALL_TYPE,
-          COALESCE(
-            SAFE_CAST(PHONE_ORDER_STATUS AS STRING),
-            JSON_VALUE(data, '$.PHONE_ORDER_STATUS')
-          ) AS PHONE_ORDER_STATUS,
-          COALESCE(
-            SAFE_CAST(CALLED_STATUS AS STRING),
-            JSON_VALUE(data, '$.CALLED_STATUS')
-          ) AS CALLED_STATUS,
-          COALESCE(
-            SPECIFIED_ASSIGNED_ID,
-            JSON_QUERY_ARRAY(data, '$.SPECIFIED_ASSIGNED_ID')
-          ) AS SPECIFIED_ASSIGNED_ID
-        FROM \`${bigquery.projectId}.${DATASET_ID}.${PENDING_TABLE}\`
-      ),
-      logs_parsed AS (
+    const pendingQuery = `
+      WITH latest_pending AS (
         SELECT
-          COALESCE(
-            SAFE_CAST(CALL_TYPE AS STRING),
-            JSON_VALUE(data, '$.CALL_TYPE')
-          ) AS CALL_TYPE,
-          COALESCE(
-            SAFE_CAST(PHONE_ORDER_STATUS AS STRING),
-            JSON_VALUE(data, '$.PHONE_ORDER_STATUS')
-          ) AS PHONE_ORDER_STATUS,
-          COALESCE(
-            SAFE_CAST(CANCELLED_BY_DESIGNATION AS STRING),
-            JSON_VALUE(data, '$.CANCELLED_BY_DESIGNATION')
-          ) AS CANCELLED_BY_DESIGNATION,
-          COALESCE(
-            SAFE_CAST(CALLED_STATUS AS STRING),
-            JSON_VALUE(data, '$.CALLED_STATUS')
-          ) AS CALLED_STATUS
-        FROM \`${bigquery.projectId}.${DATASET_ID}.${LOGS_TABLE}\`
+          JSON_VALUE(data, '$.CALL_TYPE') AS call_type,
+          JSON_VALUE(data, '$.PHONE_ORDER_STATUS') AS phone_order_status,
+          JSON_VALUE(data, '$.CALLED_STATUS') AS called_status,
+          JSON_QUERY(data, '$.SPECIFIED_ASSIGNED_ID') AS specified_assigned_id_json,
+          data
+        FROM (
+          SELECT 
+            document_id,
+            data,
+            operation,
+            timestamp,
+            ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY timestamp DESC) as rn
+          FROM \`${T_PENDING}\`
+        )
+        WHERE rn = 1 AND (operation IS NULL OR operation != 'DELETE')
       )
       SELECT
-        COUNTIF(CALL_TYPE = 'MARK VACATION') AS count_MARK_VACATION,
-        COUNTIF(CALL_TYPE = 'TICKET') AS count_TICKET,
-        COUNTIF(CALL_TYPE = 'OTHERCALL') AS count_OTHERCALL,
-        COUNTIF(CALL_TYPE = 'SHIFT_LOCATION') AS count_SHIFT_LOCATION,
-        COUNTIF(CALL_TYPE = 'EXISTING CUSTOMER') AS count_EXISTING_CUSTOMER,
-        COUNTIF(CALL_TYPE = 'SERVICE_REQUEST') AS count_SERVICE_REQUEST,
-        COUNTIF(CALL_TYPE = 'CANCELLED_ORDER') AS count_CANCELLED_ORDER,
-        COUNTIF(CALL_TYPE = 'NEW CUSTOMER') AS count_NEW_CUSTOMER,
-        COUNTIF(CALL_TYPE = 'NEW_CONNECTION') AS count_NEW_CONNECTION,
-        COUNTIF(CALL_TYPE = 'PRODUCT RETURN') AS count_PRODUCT_RETURN,
-        
+        COUNTIF(call_type = 'MARK VACATION') AS mark_vacation,
+        COUNTIF(call_type = 'TICKET') AS ticket,
+        COUNTIF(call_type = 'OTHERCALL') AS othercall,
+        COUNTIF(call_type = 'SHIFT_LOCATION') AS shift_location,
+        COUNTIF(call_type = 'EXISTING CUSTOMER') AS existing_customer,
+        COUNTIF(call_type = 'SERVICE_REQUEST') AS service_request,
+        COUNTIF(call_type = 'CANCELLED_ORDER') AS cancelled_order,
+        COUNTIF(call_type = 'NEW CUSTOMER') AS new_customer,
+        COUNTIF(call_type = 'NEW_CONNECTION') AS new_connection,
+        COUNTIF(call_type = 'PRODUCT RETURN') AS product_return,
         COUNTIF(
-          CALL_TYPE = 'PHONEORDER' 
-          AND (PHONE_ORDER_STATUS IS NULL OR PHONE_ORDER_STATUS NOT IN ('CANCELLED', 'Rescheduled'))
-        ) AS count_PHONEORDER,
-        
+          call_type = 'PHONEORDER' 
+          AND (phone_order_status IS NULL OR phone_order_status NOT IN ('CANCELLED', 'Rescheduled'))
+        ) AS phoneorder,
         COUNTIF(
-          CALL_TYPE = 'CALL_BACK'
-          AND (CALLED_STATUS IS NULL OR CALLED_STATUS != 'Completed')
+          call_type = 'CALL_BACK'
+          AND (called_status IS NULL OR called_status != 'Completed')
           AND (
-            SPECIFIED_ASSIGNED_ID IS NULL 
-            OR ARRAY_LENGTH(SPECIFIED_ASSIGNED_ID) = 0 
-            OR @userID IN UNNEST(ARRAY(SELECT JSON_VALUE(x) FROM UNNEST(SPECIFIED_ASSIGNED_ID) AS x))
-            OR @userID IN UNNEST(ARRAY(SELECT SAFE_CAST(x AS STRING) FROM UNNEST(SPECIFIED_ASSIGNED_ID) AS x))
+            specified_assigned_id_json IS NULL
+            OR EXISTS (
+              SELECT 1 
+              FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.SPECIFIED_ASSIGNED_ID')) AS elem
+              WHERE JSON_VALUE(elem) = @userID OR TRIM(CAST(elem AS STRING), '"') = @userID
+            )
           )
-        ) AS count_CALL_BACK,
-
-        (
-          SELECT COUNTIF(
-            CALL_TYPE = 'PHONEORDER' 
-            AND PHONE_ORDER_STATUS = 'CANCELLED' 
-            AND (CANCELLED_BY_DESIGNATION IS NULL OR CANCELLED_BY_DESIGNATION != 'Customer Care')
-          ) FROM logs_parsed
-        ) AS cancelledCount,
-
-        (
-          SELECT COUNTIF(CALLED_STATUS = 'Rescheduled') FROM logs_parsed
-        ) AS rescheduledCount
-      FROM pending_parsed
+        ) AS call_back
+      FROM latest_pending;
     `;
 
-    const options = {
-      query: sqlQuery,
+    const logsQuery = `
+      WITH latest_logs AS (
+        SELECT
+          JSON_VALUE(data, '$.CALL_TYPE') AS call_type,
+          JSON_VALUE(data, '$.PHONE_ORDER_STATUS') AS phone_order_status,
+          JSON_VALUE(data, '$.CALLED_STATUS') AS called_status,
+          JSON_VALUE(data, '$.CANCELLED_BY_DESIGNATION') AS cancelled_by_designation
+        FROM (
+          SELECT 
+            document_id,
+            data,
+            operation,
+            timestamp,
+            ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY timestamp DESC) as rn
+          FROM \`${T_LOGS}\`
+        )
+        WHERE rn = 1 AND (operation IS NULL OR operation != 'DELETE')
+      )
+      SELECT
+        COUNTIF(
+          call_type = 'PHONEORDER'
+          AND phone_order_status = 'CANCELLED'
+          AND (cancelled_by_designation IS NULL OR cancelled_by_designation != 'Customer Care')
+        ) AS cancelled_count,
+        COUNTIF(called_status = 'Rescheduled') AS rescheduled_count
+      FROM latest_logs;
+    `;
+
+    const queryOptionsPending = {
+      query: pendingQuery,
       params: { userID },
     };
 
-    const [rows] = await bigquery.query(options);
-    const result = rows[0] || {};
-
-    const callTypeCounts = {
-      'MARK VACATION': parseInt(result.count_MARK_VACATION || 0, 10),
-      'TICKET': parseInt(result.count_TICKET || 0, 10),
-      'OTHERCALL': parseInt(result.count_OTHERCALL || 0, 10),
-      'SHIFT_LOCATION': parseInt(result.count_SHIFT_LOCATION || 0, 10),
-      'PHONEORDER': parseInt(result.count_PHONEORDER || 0, 10),
-      'EXISTING CUSTOMER': parseInt(result.count_EXISTING_CUSTOMER || 0, 10),
-      'SERVICE_REQUEST': parseInt(result.count_SERVICE_REQUEST || 0, 10),
-      'CALL_BACK': parseInt(result.count_CALL_BACK || 0, 10),
-      'CANCELLED_ORDER': parseInt(result.count_CANCELLED_ORDER || 0, 10),
-      'NEW CUSTOMER': parseInt(result.count_NEW_CUSTOMER || 0, 10),
-      'NEW_CONNECTION': parseInt(result.count_NEW_CONNECTION || 0, 10),
-      'PRODUCT RETURN': parseInt(result.count_PRODUCT_RETURN || 0, 10),
+    const queryOptionsLogs = {
+      query: logsQuery,
     };
 
-    const cancelledCount = parseInt(result.cancelledCount || 0, 10);
-    const rescheduledCount = parseInt(result.rescheduledCount || 0, 10);
+    const [[pendingRows], [logsRows]] = await Promise.all([
+      bigquery.query(queryOptionsPending),
+      bigquery.query(queryOptionsLogs),
+    ]);
 
-    callTypeCounts['Cancelled & Rescheduled Phone Orders'] = cancelledCount + rescheduledCount;
-    callTypeCounts['Cancelled'] = cancelledCount;
-    callTypeCounts['Rescheduled'] = rescheduledCount;
+    const pendingRow = pendingRows[0] || {};
+    const logsRow = logsRows[0] || {};
 
-    let totalAssignToCallCenterCount = 0;
-    Object.keys(callTypeCounts).forEach((key) => {
-      if (
-        key !== 'CALL_BACK' &&
-        key !== 'CANCELLED_ORDER' &&
-        key !== 'Cancelled & Rescheduled Phone Orders'
-      ) {
-        totalAssignToCallCenterCount += callTypeCounts[key];
-      }
-    });
+    const cancelledCount = Number(logsRow.cancelled_count || 0);
+    const rescheduledCount = Number(logsRow.rescheduled_count || 0);
 
-    let totalallCount = 0;
-    Object.keys(callTypeCounts).forEach((key) => {
-      if (
-        key !== 'Cancelled' &&
-        key !== 'Rescheduled' &&
-        key !== 'Cancelled & Rescheduled Phone Orders'
-      ) {
-        totalallCount += callTypeCounts[key];
-      }
-    });
+    const callTypeCounts = {
+      "MARK VACATION": Number(pendingRow.mark_vacation || 0),
+      "TICKET": Number(pendingRow.ticket || 0),
+      "OTHERCALL": Number(pendingRow.othercall || 0),
+      "SHIFT_LOCATION": Number(pendingRow.shift_location || 0),
+      "PHONEORDER": Number(pendingRow.phoneorder || 0),
+      "EXISTING CUSTOMER": Number(pendingRow.existing_customer || 0),
+      "SERVICE_REQUEST": Number(pendingRow.service_request || 0),
+      "CALL_BACK": Number(pendingRow.call_back || 0),
+      "CANCELLED_ORDER": Number(pendingRow.cancelled_order || 0),
+      "NEW CUSTOMER": Number(pendingRow.new_customer || 0),
+      "NEW_CONNECTION": Number(pendingRow.new_connection || 0),
+      "PRODUCT RETURN": Number(pendingRow.product_return || 0),
+      "Cancelled & Rescheduled Phone Orders": cancelledCount + rescheduledCount,
+      "Cancelled": cancelledCount,
+      "Rescheduled": rescheduledCount,
+    };
+
+    const totalAssignToCallCenterCount = Object.entries(callTypeCounts)
+      .filter(
+        ([key]) =>
+          key !== "CALL_BACK" &&
+          key !== "CANCELLED_ORDER" &&
+          key !== "Cancelled & Rescheduled Phone Orders"
+      )
+      .reduce((sum, [, val]) => sum + val, 0);
+
+    const totalallCount = Object.entries(callTypeCounts)
+      .filter(
+        ([key]) =>
+          key !== "Cancelled" &&
+          key !== "Rescheduled" &&
+          key !== "Cancelled & Rescheduled Phone Orders"
+      )
+      .reduce((sum, [, val]) => sum + val, 0);
 
     return res.status(200).json({
       success: true,
@@ -175,10 +182,10 @@ async function fetchPendingTasksHeaderCount(req, res) {
       },
     });
   } catch (error) {
-    console.error("Error in fetchPendingTasksHeaderCount (BigQuery):", error);
+    console.error("Error in fetchPendingTasksHeaderCount:", error);
     return res.status(500).json({
       success: false,
-      message: error.message,
+      message: error.message || "Failed to fetch pending tasks header count",
     });
   }
 }
