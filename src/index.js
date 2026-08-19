@@ -116,10 +116,13 @@ app.use(cors({
   exposedHeaders: ["Content-Length", "X-Requested-With"]
 }));
 app.use(express.json()); 
+const { fetchPendingTasksHeaderCount } = require("./pendingTasksHeaderCount");
 app.post("/api/fetch-cashier-settlement-report", fetchCashierSettlementReport);
 app.post("/api/fetch-credit-settlement-report", fetchCreditSettlementGm);
 app.post("/api/increment-receiver-stock-driver-test", incrementReceiverStockDriverTest);
 app.post("/api/increment-in-stock-executive-test", incrementInStockExecutiveTest);
+app.get("/api/pending-tasks-header-count", fetchPendingTasksHeaderCount);
+app.post("/api/pending-tasks-header-count", fetchPendingTasksHeaderCount);
 
 
 app.use(compression({

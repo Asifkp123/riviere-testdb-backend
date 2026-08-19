@@ -20,6 +20,7 @@
   "author": "Spinecodes",
   "license": "ISC",
   "dependencies": {
+    "@google-cloud/bigquery": "^7.9.0",
     "algoliasearch": "^4.27.0",
     "compression": "^1.8.1",
     "cors": "^2.8.6",
