@@ -17,6 +17,7 @@ const updateFiveGallonStock = require("./stock-update");
 const decrementInStocks = require("./decrementInStock.js");
 const { fetchSalesClearance, deleteSaleBackend } = require("./sales-clearance");
 const decrementInStockTest = require("./decrementInStockTest");
+const searchCustomersOrBuildingInDriver = require("./customer-building-search-in-driver");
 const selectAllCustomersId = require("./fetchAllCustomerIdBulkChange");
 const { fetchInitialCouponCustomers, fetchCouponCustomerAtPage } = require("./fetch-coupon-customer-report-fetch"); // ADD THIS LINE
 const updateFiveGallonStockTest = require("./updateFivegallonStockTest");
@@ -63,6 +64,7 @@ const enquiryReportExcel = require("./new-enquiry-excel");
 const phoneOrderReportExcel = require("./phone-order-report-excel");
 const sameCustomerReportExcel = require("./same-customer-report-excel");
 const fetchDeliveryOrderReport = require("./store_manager/fetchDeliveryOrderReport");
+const downloadDeliveryOrderReportExcel = require("./store_manager/downloadDeliveryOrderReportExcel");
 const updateAgreementReportExcel = require("./update-agreement-report-excel");
 const dsrClearanceExcelAdmin = require("./dsr-clearance-excel");
 const bulkChangeExcel = require("./bulk-change-excel");
@@ -87,15 +89,21 @@ const fetchCouponBookSalesForCash = require("./finance_manager/fetchCouponBookSa
 const fetchSalesCountAndAmountsByRegion = require("./branch_manager/fetchSalesCountAndAmountsByRegion");
 const fetchCouponSalesForBM = require("./branch_manager/fetchCouponSalesForBM");
 const priceFocExcel = require("./branch_manager/price_foc_excel");
+const priceFocExcelGM = require("./general_manager/price_foc_excel_GM");
+const priceFocExcelAdmin = require("./admin/price_foc_excel_admin.js");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
+const incrementReceiverStockDriverTest = require("./Driver-StockUpdating-Testing/incrementReceiverStockDriver-Test");
+const incrementInStockExecutiveTest = require("./salesExecutiveStockUpdate-Test/incrementInStockExecutive-Test");
+const fetchCashierSettlementReport = require("./general_manager/fetchCashierSettlementReport");
+const fetchCreditSettlementGm = require("./general_manager/fetchCreditSettlementGm");
+const settlementReportExcelGM = require("./general_manager/settlement_report_excel_GM");
+const settlementReportExcelBM = require("./branch_manager/settlement_report_excel_BM");
+const creditSettlementReportExcelGM = require("./general_manager/credit_settlement_report_excel_GM");
+const creditSettlementReportExcelBM = require("./branch_manager/credit_settlement_report_excel_BM");
+const settlementReportExcelHC = require("./head_cashier/settlement_report_excel_HC");
+const creditSettlementReportExcelHC = require("./head_cashier/credit_settlement_report_excel_HC");
 const app = express();
-
-app.use(compression({
-  level: 6,
-  threshold: 0
-}));
-// app.use(cors());
 app.use(cors({
   origin: true,
   credentials: true,
@@ -109,6 +117,19 @@ app.use(cors({
   ],
   exposedHeaders: ["Content-Length", "X-Requested-With"]
 }));
+app.use(express.json()); 
+app.post("/api/fetch-cashier-settlement-report", fetchCashierSettlementReport);
+app.post("/api/fetch-credit-settlement-report", fetchCreditSettlementGm);
+app.post("/api/increment-receiver-stock-driver-test", incrementReceiverStockDriverTest);
+app.post("/api/increment-in-stock-executive-test", incrementInStockExecutiveTest);
+
+
+app.use(compression({
+  level: 6,
+  threshold: 0
+}));
+// app.use(cors());
+
 
 app.use(express.json());
 
@@ -169,6 +190,7 @@ app.post("/api/decrement-in-stocks", (req, res) => decrementInStocks(req, res));
 app.post("/api/fetch-sales-clearance", (req, res) => fetchSalesClearance(req, res));
 app.post("/api/delete-sale", (req, res) => deleteSaleBackend(req, res));
 app.post("/api/decrement-in-stocks-test", (req, res) => decrementInStockTest(req, res));
+app.post("/api/search-customers", (req, res) => searchCustomersOrBuildingInDriver(req, res)); // ADD THIS LINE
 app.post("/api/select-all-customers-id", (req, res) => selectAllCustomersId(req, res));
 app.post("/api/coupon-customers/initial", (req, res) => fetchInitialCouponCustomers(req, res)); // ADD THIS LINE
 app.post("/api/coupon-customers/page", (req, res) => fetchCouponCustomerAtPage(req, res)); // ADD THIS LINE
@@ -198,6 +220,17 @@ app.use("/api/update-agreement/report", updateAgreementReportExcel);
 app.use("/api/dsr-clearance-admin/report", dsrClearanceExcelAdmin);
 app.use("/api/bulk-change/report", bulkChangeExcel);
 app.use("/api/price-foc", priceFocExcel);
+app.use("/api/price-foc-gm", priceFocExcelGM);//sreerag
+app.use("/api/price-foc-admin", priceFocExcelAdmin);
+app.use("/api/settlement-report", settlementReportExcelGM);
+app.use("/api/general-manager/settlement-report", settlementReportExcelGM);
+app.use("/api/branch-manager/settlement-report", settlementReportExcelBM);
+app.use("/api/credit-settlement-report", creditSettlementReportExcelGM);
+app.use("/api/general-manager/credit-settlement-report", creditSettlementReportExcelGM);
+app.use("/api/branch-manager/credit-settlement-report", creditSettlementReportExcelBM);
+app.use("/api/head-cashier/settlement-report", settlementReportExcelHC);
+app.use("/api/cashier/settlement-report", settlementReportExcelHC);
+app.use("/api/head-cashier/credit-settlement-report", creditSettlementReportExcelHC);
 app.post("/api/increment-receiver-stock-driver", (req, res) => incrementReceiverStockDriver(req, res));
 app.post("/api/approve-executive-coupon-transfer", (req, res) => couponStockTransfer.approveExecutiveCouponTransfer(req, res));
 app.post("/api/approve-driver-coupon-transfer", (req, res) => couponStockTransfer.approveDriverCouponTransfer(req, res));
@@ -244,6 +277,7 @@ app.get("/api/delivery-order-report/data", async (req, res) => {
     });
   }
 });
+app.get("/api/delivery-order-report/excel-direct", downloadDeliveryOrderReportExcel);
 
 
 

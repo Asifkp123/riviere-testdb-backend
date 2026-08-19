@@ -54,7 +54,7 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
     let billsStringSnap = null;
     let billsTimestampSnap = null;
 
-    if (fromWhere === "CASH" || fromWhere === "CARD" || fromWhere === "CREDIT") {
+    if (fromWhere === "CASH" || fromWhere === "CARD" || fromWhere === "CREDIT" || fromWhere === "ONLINE") {
         let billQueryString = db.collection("BILLS")
             .where("ADDED_BY_DATE", ">=", startOfDay)
             .where("ADDED_BY_DATE", "<=", endOfDay);
@@ -63,16 +63,19 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
             .where("ADDED_BY_DATE", ">=", startTimestamp)
             .where("ADDED_BY_DATE", "<=", endTimestamp);
 
-        if (fromWhere === "CASH") {
-            billQueryString = billQueryString.where("CASH", ">", 0);
-            billQueryTimestamp = billQueryTimestamp.where("CASH", ">", 0);
-        } else if (fromWhere === "CARD") {
-            billQueryString = billQueryString.where("CARD", ">", 0);
-            billQueryTimestamp = billQueryTimestamp.where("CARD", ">", 0);
-        } else if (fromWhere === "CREDIT") {
-            billQueryString = billQueryString.where("CUSTOMER_CATEGORY", "in", ["Corporate Customer", "CORPORATE CUSTOMER"]);
-            billQueryTimestamp = billQueryTimestamp.where("CUSTOMER_CATEGORY", "in", ["Corporate Customer", "CORPORATE CUSTOMER"]);
-        }
+   if (fromWhere === "CASH") {
+    billQueryString = billQueryString.where("CASH", ">", 0);
+    billQueryTimestamp = billQueryTimestamp.where("CASH", ">", 0);
+} else if (fromWhere === "CARD") {
+    billQueryString = billQueryString.where("CARD", ">", 0);
+    billQueryTimestamp = billQueryTimestamp.where("CARD", ">", 0);
+} else if (fromWhere === "CREDIT") {
+    billQueryString = billQueryString.where("CUSTOMER_CATEGORY", "in", ["Corporate Customer", "CORPORATE CUSTOMER"]);
+    billQueryTimestamp = billQueryTimestamp.where("CUSTOMER_CATEGORY", "in", ["Corporate Customer", "CORPORATE CUSTOMER"]);
+} else if (fromWhere === "ONLINE") {                                          // ★ NEW
+    billQueryString = billQueryString.where("BANK_AMOUNT", ">", 0);
+    billQueryTimestamp = billQueryTimestamp.where("BANK_AMOUNT", ">", 0);
+}
 
         [billsStringSnap, billsTimestampSnap] = await Promise.all([
             billQueryString.get(),
@@ -126,6 +129,7 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
     // PROCESS BILLS
     // ================================================================
     for (const doc of billsDocs) {
+        console.log(`${doc.id} Document ID`);
         const data = doc.data();
         const agreementType = data.AGREEMENT_TYPE || "";
 
@@ -142,6 +146,8 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
             totalAmount = toDouble(data.TOTAL_PRICE || 0);
         } else if (fromWhere === "CREDIT") {
             totalAmount = toDouble(data.GRAND_TOTAL || 0);
+        } else if (fromWhere === "ONLINE") {                     // ★ NEW
+            totalAmount = toDouble(data.BANK_AMOUNT || 0);
         } else {
             totalAmount = toDouble(data[fromWhere] || 0);
         }
@@ -252,7 +258,7 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
             }
 
             if (mainQty > 0 && agreementType === "LOST") {
-                const name = "Five Gallon Bottle(Lost)";
+                const name = agreementType === "LOST" ? "Five Gallon Bottle(Lost)" : "Water";
                 productsList.push({
                     productName: name,
                     category: name,
@@ -272,7 +278,7 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
                 productsList.push({
                     productName: "Water",
                     category: "Water",
-                    price,
+                    price: price,
                     qty: filled,
                     agreementType,
                     plan: "",
@@ -288,7 +294,7 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
                 productsList.push({
                     productName: "Water",
                     category: "Water",
-                    price,
+                    price: price,
                     qty: filled,
                     agreementType,
                     plan: "",
@@ -402,6 +408,8 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
             "customer id": data.CUSTOMER_ID || "",
             totalAmount: totalAmount,
             products: productsList,
+            paymentMethod: (data.BANK_TYPE && typeof data.BANK_TYPE === "object") ? (data.BANK_TYPE.TYPE || "") : "",
+            cardType: (data.CARD_TYPE && typeof data.CARD_TYPE === "object") ? (data.CARD_TYPE.TYPE || "") : "",
             time: timeVal,
         });
     }
@@ -497,6 +505,7 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
 
         // ---- VALID SERVICE FILTER ----
         const isValidService = agreementType === "CANCEL" || (agreementType === "LOST" && isCancelled && isLost);
+
         if (!isValidService) continue;
 
         const productsList = [];
@@ -558,7 +567,8 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
             }
 
             // CANCEL
-            if (agreementType === "CANCEL" && fromWhere !== "LOST") {
+            if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
+                console.log("wsdffffffffffffff");
                 if (depositCount > 0) {
                     productsList.push({
                         productName: "Five Gallon Deposit(cancel)",
@@ -576,7 +586,7 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
                     productsList.push({
                         productName: "Five Gallon(cancel)",
                         category: "Five Gallon(cancel)",
-                        price: 0.0,
+                        price: agreementType === "CANCEL" ? 0.0 : 20.0,
                         qty: toDouble(facilityCount),
                         agreementType,
                         plan: "",
@@ -640,7 +650,8 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
             timeVal = data.ADDED_BY_DATE;
         }
 
-        if (agreementType === "CANCEL" && fromWhere !== "LOST") {
+        if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
+            console.log("eeeeeeeeeeeeeee");
             customersByPaymentTypeList.push({
                 "customer name": data.CUSTOMER_NAME || "",
                 route: data.ROUTE_NUMBER || "",
@@ -653,6 +664,7 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
                 products: productsList,
             });
         } else if (agreementType === "LOST") {
+            console.log("fffffffffffffffff");
             customersByPaymentTypeList.push({
                 "customer name": data.CUSTOMER_NAME || "",
                 route: data.ROUTE_NUMBER || "",
@@ -664,6 +676,9 @@ async function fetchCustomersByPaymentType({ fromWhere, startDate, endDate }) {
                 time: timeVal,
                 products: productsList,
             });
+        } else {
+            console.log("rggggggggggggggggg");
+            continue;
         }
     }
 

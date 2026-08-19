@@ -64,6 +64,27 @@ function extractFirstNonEmpty(values) {
   return '—';
 }
 
+function getCustomerCodeOrId(data) {
+  if (!data) return '';
+  const code = extractFirstNonEmpty([
+    data.CUSTOMER_CODE,
+    data.customerCode,
+    data.customer_code,
+    data.CODE,
+    data.Code,
+  ]);
+  if (code !== '—') return code;
+
+  const id = extractFirstNonEmpty([
+    data.CUSTOMER_ID,
+    data.customerId,
+    data.customer_id,
+  ]);
+  if (id !== '—') return id;
+
+  return '';
+}
+
 function findFirstDate(candidates) {
   for (const c of candidates) {
     const d = parseDate(c);
@@ -137,7 +158,7 @@ router.get('/price-request-report/excel-direct', async (req, res) => {
         }
 
         const customerName = String(data.CUSTOMER_NAME || '');
-        const customerId = String(data.CUSTOMER_ID || '');
+        const customerId = getCustomerCodeOrId(data);
         const addedByName = String(data.ADDED_BY_NAME || '');
         const customerPhone = String(data.CUSTOMER_PHONE || '');
         const routeNumber = String(data.ROUTE_NUMBER || data.ROUTE || '');
@@ -224,7 +245,7 @@ router.get('/price-request-report/excel-direct', async (req, res) => {
           if (status !== 'ALL' && itemStatus !== status.toUpperCase()) continue;
 
           const customerName = String(data.CUSTOMER_NAME || '');
-          const customerId = String(data.CUSTOMER_ID || '');
+          const customerId = getCustomerCodeOrId(data);
           const addedByName = String(data.ADDED_BY_NAME || '');
           const productName = String(
             productData.PRODUCT_NAME ||
@@ -365,34 +386,32 @@ router.get('/price-request-report/excel-direct', async (req, res) => {
     const headers = isWater
       ? [
           'SL',
+          'Date & Time',
+          'Route',
+          'Staff Name',
           'Customer ID',
           'Customer Name',
-          'Mobile Number',
-          'Route',
-          'Current Price',
+          'Phone',
           'Requested Price',
           ...(isApproved ? ['Approved Price'] : []),
-          'Status',
-          'Requested By',
-          'Requested Date',
           ...(!isPending ? [staffDateHeaderName] : []),
           ...(!isPending ? [dateHeaderName] : []),
+          'Status',
         ]
       : [
           'SL',
+          'Date & Time',
+          'Route',
+          'Staff Name',
           'Customer ID',
           'Customer Name',
-          'Mobile Number',
-          'Route',
-          'Product Name',
-          'Current Price',
+          'Phone',
+          'Product',
           'Requested Price',
           ...(isApproved ? ['Approved Price'] : []),
-          'Status',
-          'Requested By',
-          'Requested Date',
           ...(!isPending ? [staffDateHeaderName] : []),
           ...(!isPending ? [dateHeaderName] : []),
+          'Status',
         ];
 
     const headerRow = sheet.getRow(4);
@@ -414,47 +433,45 @@ router.get('/price-request-report/excel-direct', async (req, res) => {
       if (isWater) {
         const rowValues = [
           idx + 1,
+          item.addedByDate,
+          item.routeNumber,
+          item.addedByName,
           item.customerId,
           item.customerName,
           item.customerPhone,
-          item.routeNumber,
-          item.currentPrice,
-          item.requestedPrice,
+          item.requestedPrice !== undefined && item.requestedPrice !== null
+            ? Number(item.requestedPrice).toFixed(2)
+            : '0.00',
         ];
         if (isApproved) {
           rowValues.push(item.approvedPrice);
         }
-        rowValues.push(
-          item.approvalStatus,
-          item.addedByName,
-          item.addedByDate
-        );
         if (!isPending) {
           rowValues.push(item.approvedByName, item.approvedByDate);
         }
+        rowValues.push(item.approvalStatus);
         row.values = rowValues;
       } else {
         const rowValues = [
           idx + 1,
+          item.addedByDate,
+          item.routeNumber,
+          item.addedByName,
           item.customerId,
           item.customerName,
           item.customerPhone,
-          item.routeNumber,
           item.productName,
-          item.currentPrice,
-          item.requestedPrice,
+          item.requestedPrice !== undefined && item.requestedPrice !== null
+            ? Number(item.requestedPrice).toFixed(2)
+            : '0.00',
         ];
         if (isApproved) {
           rowValues.push(item.approvedPrice);
         }
-        rowValues.push(
-          item.approvalStatus,
-          item.addedByName,
-          item.addedByDate
-        );
         if (!isPending) {
           rowValues.push(item.approvedByName, item.approvedByDate);
         }
+        rowValues.push(item.approvalStatus);
         row.values = rowValues;
       }
       rowIndex++;
@@ -475,15 +492,16 @@ router.get('/price-request-report/excel-direct', async (req, res) => {
     });
 
     const fileName = formatFileName('price_request_report', type, status);
+    const buffer = await workbook.xlsx.writeBuffer();
 
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     );
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Length', buffer.length);
 
-    await workbook.xlsx.write(res);
-    res.end();
+    res.send(buffer);
   } catch (err) {
     console.error('PRICE REQUEST REPORT EXCEL ERROR:', err);
     res.status(500).json({ error: 'Failed to generate Price Request Excel report', details: err.message });
@@ -555,6 +573,7 @@ router.get('/foc-report/excel-direct', async (req, res) => {
       if (status !== 'ALL' && itemStatus !== status.toUpperCase()) return;
 
       const customerName = String(focData.CUSTOMER_NAME || '');
+      const customerId = getCustomerCodeOrId(focData);
       const customerPhone = String(focData.WHATSAPP_NUMBER || focData.CUSTOMER_PHONE || '');
       const routeNumber = String(focData.ROUTE_NUMBER || focData.ROUTE || '');
       const addedByName = String(focData.ADDED_BY_NAME || '');
@@ -602,6 +621,7 @@ router.get('/foc-report/excel-direct', async (req, res) => {
         );
 
         exportList.push({
+          customerId,
           customerName,
           customerPhone,
           routeNumber,
@@ -618,6 +638,7 @@ router.get('/foc-report/excel-direct', async (req, res) => {
         const numberOfBottles = Number(focData.NUMBER_OF_BOTTLES || 0);
 
         exportList.push({
+          customerId,
           customerName,
           customerPhone,
           routeNumber,
@@ -659,8 +680,9 @@ router.get('/foc-report/excel-direct', async (req, res) => {
     if (type === 'PET_BOTTLE_FOC') {
       headers = [
         'SL',
+        'Customer ID',
         'Customer Name',
-        'Customer Phone',
+        'Phone',
         'Route',
         'Product',
         'FOC Qty',
@@ -674,10 +696,11 @@ router.get('/foc-report/excel-direct', async (req, res) => {
     } else {
       headers = [
         'SL',
+        'Customer ID',
         'Customer Name',
-        'Customer Phone',
+        'Phone',
         'Route',
-        'Number of Bottles',
+        'Bottles',
         'Added By',
         'Date',
         ...(isApproved ? ['Approved Price'] : []),
@@ -705,6 +728,7 @@ router.get('/foc-report/excel-direct', async (req, res) => {
       const row = sheet.getRow(rowIndex);
       const rowCells = [
         idx + 1,
+        item.customerId,
         item.customerName,
         item.customerPhone,
         item.routeNumber,
@@ -746,15 +770,16 @@ router.get('/foc-report/excel-direct', async (req, res) => {
     });
 
     const fileName = formatFileName('foc_report', type, status);
+    const buffer = await workbook.xlsx.writeBuffer();
 
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     );
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Length', buffer.length);
 
-    await workbook.xlsx.write(res);
-    res.end();
+    res.send(buffer);
   } catch (err) {
     console.error('FOC REPORT EXCEL ERROR:', err);
     res.status(500).json({ error: 'Failed to generate FOC Excel report', details: err.message });

@@ -33,14 +33,14 @@ async function fetchDepositReturns({ fromWhere, startDate, endDate }) {
     console.log({ fromWhere, startDate, endDate });
 
     const start = toDateObj(startDate);
-    const end   = toDateObj(endDate);
+    const end = toDateObj(endDate);
 
     if (!start || !end) {
         throw new Error("Invalid startDate or endDate");
     }
 
     const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())} 00:00:00`;
-    const endOfDay   = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())} 23:59:59`;
+    const endOfDay = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())} 23:59:59`;
 
     const snapshot = await db
         .collection("SERVICE_AGREEMENTS")
@@ -52,41 +52,44 @@ async function fetchDepositReturns({ fromWhere, startDate, endDate }) {
     console.log(`Total docs fetched: ${snapshot.docs.length}`);
 
     const depositReturnList = [];
-    let totalDepositReturnCount = snapshot.docs.length;
+    let totalDepositReturnCount = 0;
 
     for (const doc of snapshot.docs) {
         const data = doc.data();
-
-        // Parse deposit count from FIVE_GALLON_BOTTLE map
         let depositCount = 0;
-        if (data["FIVE_GALLON_BOTTLE"] && typeof data["FIVE_GALLON_BOTTLE"] === "object") {
-            depositCount = toInt(data["FIVE_GALLON_BOTTLE"]["DEPOSIT"] ?? 0);
+        if (data["FIVE_GALLON_BOTTLE"] != null &&
+            typeof data["FIVE_GALLON_BOTTLE"] === "object") {
+            let depositValue = data["FIVE_GALLON_BOTTLE"]["DEPOSIT"];
+            depositCount = Number.isInteger(depositValue)
+                ? depositValue
+                : (typeof depositValue === 'number'
+                    ? Math.trunc(depositValue)
+                    : parseInt(String(depositValue), 10) || 0);
         }
 
-        // Skip records with no deposit
         if (depositCount <= 0) continue;
-
         totalDepositReturnCount += 1;
-
         const amount = -(toDouble(data["TOTAL_PRICE"] ?? 0));
-
-        // Bottle count: prefer FIVE_GALLON_BOTTLE.DEPOSIT, fallback to DSR_BOTTLES
+        // totalDepositReturnAmount += amount;
         let bottleCount = 0;
-        if (data["FIVE_GALLON_BOTTLE"] && typeof data["FIVE_GALLON_BOTTLE"] === "object") {
+
+        if (data["FIVE_GALLON_BOTTLE"] != null &&
+            typeof data["FIVE_GALLON_BOTTLE"] === "object") {
             bottleCount = toInt(data["FIVE_GALLON_BOTTLE"]["DEPOSIT"] ?? 0);
         } else {
             bottleCount = toInt(data["DSR_BOTTLES"] ?? 0);
         }
 
         depositReturnList.push({
-            "customer name":  data["CUSTOMER_NAME"]  ?? "",
-            "route":          data["ROUTE_NUMBER"]    ?? "",
-            "customer phone": data["CUSTOMER_PHONE"]  ?? "",
-            "customer id":    data["CUSTOMER_ID"]     ?? "",
-            "totalAmount":    amount,
-            "time":           data["ADDED_BY_DATE"]   ?? "",
-            "payment_type":   data["PAYMENT_TYPE"]    ?? [],
-            "product_count":  bottleCount,
+            'customer name': data["CUSTOMER_NAME"] ?? "",
+            'route': data["ROUTE_NUMBER"] ?? "",
+            'customer phone': data["CUSTOMER_PHONE"] ?? "",
+            'customer id': data["CUSTOMER_ID"] ?? "",
+            'totalAmount': amount,
+            // 'time': (data["ADDED_BY_DATE"] as Timestamp).toDate(),
+            'time': data["ADDED_BY_DATE"] ?? '',
+            'payment_type': data["PAYMENT_TYPE"] ?? [],
+            'product_count': bottleCount,
         });
     }
 

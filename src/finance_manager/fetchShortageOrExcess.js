@@ -60,18 +60,11 @@ async function fetchShortageOrExcess({ type, startDate, endDate }) {
         console.log(`Processing docId: ${doc.id}, data:`, data);
 
         const otherProducts = data.OTHER_PRODUCTS || [];
-        
-        let routeNumbers = "";
-        if (Array.isArray(data.ROUTE_NUMBER)) {
-            routeNumbers = data.ROUTE_NUMBER.join(", ");
-        } else if (data.ROUTE_NUMBER !== undefined && data.ROUTE_NUMBER !== null) {
-            routeNumbers = data.ROUTE_NUMBER.toString();
-        }
+        const routeNumbers = Array.isArray(data.ROUTE_NUMBER) ? data.ROUTE_NUMBER.join(", ") : "";
 
         console.log(`Route numbers: ${routeNumbers}, otherProducts count: ${otherProducts.length}`);
 
         for (const product of otherProducts) {
-            if (!product) continue;
             const quantity = toInt(product.quantity || 0);
             const price = toDouble(product.PRICE || 0.0);
 
