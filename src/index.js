@@ -72,12 +72,17 @@ const { customersPortalHandler, upload } = require("./CustomersPortal/customersP
 const fetchAllSalesCountAndAmounts = require("./finance_manager/fetchAllSalesCountAndAmounts");
 const fetchAllSalesCountAndAmountsBigQuery = require("./finance_manager/fetchAllSalesCountAndAmountsBigQuery");
 const fetchAllSalesCountAndAmountsRegionWise = require("./finance_manager/fetchAllSalesCountAndAmountsRegionWise");
+const fetchAllSalesCountAndAmountsRegionWiseBigQuery = require("./finance_manager/fetchAllSalesCountAndAmountsRegionWiseBigQuery");
 const fetchGlobalTotalProductsFromTotalSalesForHC = require("./finance_manager/fetchTotalProductsFromTotalSalesForHC");
 const fetchRegionTotalProductsFromTotalSalesForBM = require("./finance_manager/fetchTotalProductsFromTotalSalesForBM");
 const fetchGlobalCustomersByCashReceivedForHC = require("./finance_manager/fetchCustomersByCashReceivedForHC");
+const fetchGlobalCustomersByCashReceivedForHCBigQuery = require("./finance_manager/fetchCustomersByCashReceivedForHCBigQuery");
 const fetchRegionCustomersByCashReceivedForBM = require("./finance_manager/fetchCustomersByCashReceivedForBM");
+const fetchRegionCustomersByCashReceivedForBMBigQuery = require("./finance_manager/fetchCustomersByCashReceivedForBMBigQuery");
 const fetchGlobalCustomersByPaymentType = require("./finance_manager/fetchCustomersByPaymentType");
+const fetchGlobalCustomersByPaymentTypeBigQuery = require("./finance_manager/fetchCustomersByPaymentTypeBigQuery");
 const fetchRegionCustomersByPaymentTypeForBM = require("./finance_manager/fetchCustomersByPaymentTypeForBM");
+const fetchRegionCustomersByPaymentTypeForBMBigQuery = require("./finance_manager/fetchCustomersByPaymentTypeForBMBigQuery");
 const fetchGlobalShortageOrExcess = require("./finance_manager/fetchShortageOrExcess");
 const fetchRegionShortageOrExcessForBM = require("./finance_manager/fetchShortageOrExcessForBM");
 const fetchCouponReportsFM = require("./finance_manager/fetchCouponReportsFM");
@@ -1142,6 +1147,36 @@ app.get("/api/finance-manager/region-wise-sales-count-and-amounts", async (req, 
   }
 });
 
+app.get("/api/finance-manager/region-wise-sales-count-and-amounts-bq", async (req, res) => {
+  try {
+    const { startDate, endDate, regionId } = req.query;
+
+    if (!startDate || !endDate || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchAllSalesCountAndAmountsRegionWiseBigQuery({
+      startDate,
+      endDate,
+      regionId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-sales-count-and-amounts-bq:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
 app.get("/api/finance-manager/total-products-sales-history", async (req, res) => {
   try {
     const { startDate, endDate } = req.query;
@@ -1201,7 +1236,66 @@ app.get("/api/finance-manager/region-wise-total-products-sales-history", async (
   }
 });
 
-app.get("/api/finance-manager/customers-by-cash-received", async (req, res) => {
+// app.get("/api/finance-manager/customers-by-cash-received", async (req, res) => {
+//   try {
+//     const { startDate, endDate } = req.query;
+// 
+//     if (!startDate || !endDate) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "startDate and endDate are required query parameters",
+//       });
+//     }
+// 
+//     const data = await fetchGlobalCustomersByCashReceivedForHC({
+//       startDate,
+//       endDate,
+//     });
+// 
+//     return res.status(200).json({
+//       success: true,
+//       data,
+//     });
+//   } catch (error) {
+//     console.error("Error in /api/finance-manager/customers-by-cash-received:", error);
+//     return res.status(500).json({
+//       success: false,
+//       message: error.message,
+//     });
+//   }
+// });
+
+// app.get("/api/finance-manager/region-wise-customers-by-cash-received", async (req, res) => {
+//   try {
+//     const { startDate, endDate, regionId } = req.query;
+// 
+//     if (!startDate || !endDate || !regionId) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "startDate, endDate and regionId are required query parameters",
+//       });
+//     }
+// 
+//     const data = await fetchRegionCustomersByCashReceivedForBM({
+//       startDate,
+//       endDate,
+//       regionId,
+//     });
+// 
+//     return res.status(200).json({
+//       success: true,
+//       data,
+//     });
+//   } catch (error) {
+//     console.error("Error in /api/finance-manager/region-wise-customers-by-cash-received:", error);
+//     return res.status(500).json({
+//       success: false,
+//       message: error.message,
+//     });
+//   }
+// });
+
+app.get("/api/finance-manager/customers-by-cash-received-bigquery", async (req, res) => {
   try {
     const { startDate, endDate } = req.query;
 
@@ -1212,7 +1306,7 @@ app.get("/api/finance-manager/customers-by-cash-received", async (req, res) => {
       });
     }
 
-    const data = await fetchGlobalCustomersByCashReceivedForHC({
+    const data = await fetchGlobalCustomersByCashReceivedForHCBigQuery({
       startDate,
       endDate,
     });
@@ -1222,7 +1316,7 @@ app.get("/api/finance-manager/customers-by-cash-received", async (req, res) => {
       data,
     });
   } catch (error) {
-    console.error("Error in /api/finance-manager/customers-by-cash-received:", error);
+    console.error("Error in /api/finance-manager/customers-by-cash-received-bigquery:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
@@ -1230,7 +1324,7 @@ app.get("/api/finance-manager/customers-by-cash-received", async (req, res) => {
   }
 });
 
-app.get("/api/finance-manager/region-wise-customers-by-cash-received", async (req, res) => {
+app.get("/api/finance-manager/region-wise-customers-by-cash-received-bigquery", async (req, res) => {
   try {
     const { startDate, endDate, regionId } = req.query;
 
@@ -1241,7 +1335,7 @@ app.get("/api/finance-manager/region-wise-customers-by-cash-received", async (re
       });
     }
 
-    const data = await fetchRegionCustomersByCashReceivedForBM({
+    const data = await fetchRegionCustomersByCashReceivedForBMBigQuery({
       startDate,
       endDate,
       regionId,
@@ -1252,7 +1346,7 @@ app.get("/api/finance-manager/region-wise-customers-by-cash-received", async (re
       data,
     });
   } catch (error) {
-    console.error("Error in /api/finance-manager/region-wise-customers-by-cash-received:", error);
+    console.error("Error in /api/finance-manager/region-wise-customers-by-cash-received-bigquery:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
@@ -1260,7 +1354,7 @@ app.get("/api/finance-manager/region-wise-customers-by-cash-received", async (re
   }
 });
 
-app.get("/api/finance-manager/customers-by-payment-type", async (req, res) => {
+app.get("/api/finance-manager/customers-by-payment-type-bigquery", async (req, res) => {
   try {
     const { startDate, endDate, fromWhere } = req.query;
 
@@ -1271,7 +1365,7 @@ app.get("/api/finance-manager/customers-by-payment-type", async (req, res) => {
       });
     }
 
-    const data = await fetchGlobalCustomersByPaymentType({
+    const data = await fetchGlobalCustomersByPaymentTypeBigQuery({
       startDate,
       endDate,
       fromWhere,
@@ -1282,7 +1376,7 @@ app.get("/api/finance-manager/customers-by-payment-type", async (req, res) => {
       data,
     });
   } catch (error) {
-    console.error("Error in /api/finance-manager/customers-by-payment-type:", error);
+    console.error("Error in /api/finance-manager/customers-by-payment-type-bigquery:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
@@ -1290,7 +1384,37 @@ app.get("/api/finance-manager/customers-by-payment-type", async (req, res) => {
   }
 });
 
-app.get("/api/finance-manager/region-wise-customers-by-payment-type", async (req, res) => {
+// app.get("/api/finance-manager/customers-by-payment-type", async (req, res) => {
+//   try {
+//     const { startDate, endDate, fromWhere } = req.query;
+// 
+//     if (!startDate || !endDate || !fromWhere) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "startDate, endDate and fromWhere are required query parameters",
+//       });
+//     }
+// 
+//     const data = await fetchGlobalCustomersByPaymentType({
+//       startDate,
+//       endDate,
+//       fromWhere,
+//     });
+// 
+//     return res.status(200).json({
+//       success: true,
+//       data,
+//     });
+//   } catch (error) {
+//     console.error("Error in /api/finance-manager/customers-by-payment-type:", error);
+//     return res.status(500).json({
+//       success: false,
+//       message: error.message,
+//     });
+//   }
+// });
+
+app.get("/api/finance-manager/region-wise-customers-by-payment-type-bigquery", async (req, res) => {
   try {
     const { startDate, endDate, fromWhere, regionId } = req.query;
 
@@ -1301,7 +1425,7 @@ app.get("/api/finance-manager/region-wise-customers-by-payment-type", async (req
       });
     }
 
-    const data = await fetchRegionCustomersByPaymentTypeForBM({
+    const data = await fetchRegionCustomersByPaymentTypeForBMBigQuery({
       startDate,
       endDate,
       fromWhere,
@@ -1313,13 +1437,44 @@ app.get("/api/finance-manager/region-wise-customers-by-payment-type", async (req
       data,
     });
   } catch (error) {
-    console.error("Error in /api/finance-manager/region-wise-customers-by-payment-type:", error);
+    console.error("Error in /api/finance-manager/region-wise-customers-by-payment-type-bigquery:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
     });
   }
 });
+
+// app.get("/api/finance-manager/region-wise-customers-by-payment-type", async (req, res) => {
+//   try {
+//     const { startDate, endDate, fromWhere, regionId } = req.query;
+// 
+//     if (!startDate || !endDate || !fromWhere || !regionId) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "startDate, endDate, fromWhere and regionId are required query parameters",
+//       });
+//     }
+// 
+//     const data = await fetchRegionCustomersByPaymentTypeForBM({
+//       startDate,
+//       endDate,
+//       fromWhere,
+//       regionId,
+//     });
+// 
+//     return res.status(200).json({
+//       success: true,
+//       data,
+//     });
+//   } catch (error) {
+//     console.error("Error in /api/finance-manager/region-wise-customers-by-payment-type:", error);
+//     return res.status(500).json({
+//       success: false,
+//       message: error.message,
+//     });
+//   }
+// });
 
 app.get("/api/finance-manager/shortage-or-excess", async (req, res) => {
   try {
