@@ -370,22 +370,31 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       (reqTitle && reqTitle.toLowerCase().includes("foc")) ||
       (mainIssue && mainIssue.toLowerCase().includes("foc"));
 
-    const isExistingCustomer =
+      const isExistingCustomer =
       reqType === "EXISTING_CUSTOMER" ||
       reqType === "EXISTING CUSTOMER" ||
       (req.body.callType && req.body.callType.toUpperCase().includes("EXISTING")) ||
       (reqTitle && reqTitle.toLowerCase().includes("existing customer")) ||
       (mainIssue && mainIssue.toLowerCase().includes("existing customer"));
 
-    const isNewCustomer =
-      !isExistingCustomer &&
-      (reqType === "NEW_CUSTOMER" ||
-      reqType === "NEW CUSTOMER" ||
+    // 🆕 1. Dedicated New Connection check
+    const isNewConnection =
       reqType === "NEW_CONNECTION" ||
       reqType === "NEW CONNECTION" ||
-      (req.body.callType && (req.body.callType.toUpperCase().includes("NEW_CUSTOMER") || req.body.callType.toUpperCase().includes("CONNECTION"))) ||
+      (req.body.callType && (req.body.callType.toUpperCase().includes("NEW_CONNECTION") || req.body.callType.toUpperCase().includes("CONNECTION"))) ||
+      (reqTitle && (reqTitle.toLowerCase().includes("new connection") || reqTitle.toLowerCase().includes("connection"))) ||
+      (mainIssue && (mainIssue.toLowerCase().includes("new connection") || mainIssue.toLowerCase().includes("connection")));
+
+    // ✏️ 2. Updated New Customer check (excludes New Connection)
+    const isNewCustomer =
+      !isExistingCustomer &&
+      !isNewConnection &&
+      (reqType === "NEW_CUSTOMER" ||
+      reqType === "NEW CUSTOMER" ||
+      (req.body.callType && req.body.callType.toUpperCase().includes("NEW_CUSTOMER")) ||
       (reqTitle && reqTitle.toLowerCase().includes("new customer")) ||
       (mainIssue && mainIssue.toLowerCase().includes("new customer")));
+
 
     const isComplaint =
       reqType === "COMPLAINT" ||
@@ -423,12 +432,13 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       (req.body.callType && req.body.callType.toUpperCase().includes("OTHER")) ||
       (reqTitle && reqTitle.toLowerCase().includes("other"));
 
-    const isTicket =
+        const isTicket =
       reqType === "TICKET" ||
       (reqTitle && reqTitle.toLowerCase().includes("ticket")) ||
       isWaterPriceDiscount ||
       isFocRequest ||
       isExistingCustomer ||
+      isNewConnection || // 🆕 Added here
       isNewCustomer ||
       isShiftLocation ||
       isServiceRequest ||
@@ -437,13 +447,16 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       isComplaint ||
       isServiceAgreement;
 
-    const notificationTitle =
+
+      const notificationTitle =
       isWaterPriceDiscount
         ? "Water Price Change Requested"
         : isFocRequest
         ? "New FOC Requested"
         : isExistingCustomer
         ? "Existing Customer Request"
+        : isNewConnection
+        ? "New Connection Request" // 🆕 Title for New Connection
         : isNewCustomer
         ? "New Customer Request"
         : isComplaint
@@ -462,17 +475,20 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         ? "New Ticket"
         : "Phone Order";
 
+
     const notifType = (isTicket || reqType === "TICKET")
       ? "TICKET"
       : (reqType || (isTicket ? "TICKET" : "PHONE_ORDER"));
 
-    let notificationBody = "";
+        let notificationBody = "";
     if (isWaterPriceDiscount) {
       notificationBody = `Water Price Change Requested for "${customerName}"`;
     } else if (isFocRequest) {
       notificationBody = `New FOC Requested for "${customerName}"`;
     } else if (isExistingCustomer) {
       notificationBody = `Existing Customer Requested for "${customerName}"`;
+    } else if (isNewConnection) {
+      notificationBody = `New Connection Requested for "${customerName}"`; // 🆕 Body for New Connection
     } else if (isNewCustomer) {
       notificationBody = `New Customer Requested for "${customerName}"`;
     } else if (isComplaint) {
@@ -493,6 +509,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       notificationBody = `Phone Order Requested for "${customerName}"`;
     }
 
+
     console.log(`📝 [backend] Generated Title: "${notificationTitle}", Body: "${notificationBody}" (Targets: ${targetStaffIds.length} staff)`);
 
     // 4. Send FCM Push Notification Directly ONCE
@@ -508,7 +525,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
           route_no: routeNo || "",
           customer_name: customerName,
           customer_id: customerId || "",
-          callType: callType || (isFocRequest ? "FOC_REQUEST" : (isExistingCustomer ? "EXISTING_CUSTOMER" : (isNewCustomer ? "NEW_CUSTOMER" : ""))),
+          callType: callType || (isFocRequest ? "FOC_REQUEST" : (isExistingCustomer ? "EXISTING_CUSTOMER" : (isNewConnection ? "NEW_CONNECTION" : (isNewCustomer ? "NEW_CUSTOMER" : "")))),
         },
       });
     }
@@ -525,7 +542,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         route_no: routeNo || "",
         customer_name: customerName,
         customer_id: customerId || "",
-        callType: callType || (isFocRequest ? "FOC_REQUEST" : (isExistingCustomer ? "EXISTING_CUSTOMER" : (isNewCustomer ? "NEW_CUSTOMER" : ""))),
+        callType: callType || (isFocRequest ? "FOC_REQUEST" : (isExistingCustomer ? "EXISTING_CUSTOMER" : (isNewConnection ? "NEW_CONNECTION" : (isNewCustomer ? "NEW_CUSTOMER" : "")))),
       },
       NOTIFICATION_CUSTOMER_ID: customerId || "",
       NOTIFICATION_CUSTOMER_NAME: customerName,
