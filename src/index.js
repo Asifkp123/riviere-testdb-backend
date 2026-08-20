@@ -70,6 +70,7 @@ const dsrClearanceExcelAdmin = require("./dsr-clearance-excel");
 const bulkChangeExcel = require("./bulk-change-excel");
 const { customersPortalHandler, upload } = require("./CustomersPortal/customersPortal")
 const fetchAllSalesCountAndAmounts = require("./finance_manager/fetchAllSalesCountAndAmounts");
+const fetchAllSalesCountAndAmountsBigQuery = require("./finance_manager/fetchAllSalesCountAndAmountsBigQuery");
 const fetchAllSalesCountAndAmountsRegionWise = require("./finance_manager/fetchAllSalesCountAndAmountsRegionWise");
 const fetchGlobalTotalProductsFromTotalSalesForHC = require("./finance_manager/fetchTotalProductsFromTotalSalesForHC");
 const fetchRegionTotalProductsFromTotalSalesForBM = require("./finance_manager/fetchTotalProductsFromTotalSalesForBM");
@@ -1075,6 +1076,35 @@ app.get("/api/finance-manager/all-sales-count-and-amounts", async (req, res) => 
     });
   } catch (error) {
     console.error("Error in /api/finance-manager/all-sales-count-and-amounts:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/all-sales-count-and-amounts-bq", async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate and endDate are required query parameters",
+      });
+    }
+
+    const data = await fetchAllSalesCountAndAmountsBigQuery({
+      startDate,
+      endDate,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/all-sales-count-and-amounts-bq:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
