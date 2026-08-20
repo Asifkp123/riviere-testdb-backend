@@ -94,6 +94,7 @@ module.exports = async function decrementInStockTest(req, res) {
                     returnSum: admin.firestore.AggregateField.sum('RETURN_BOTTLES'),
                     focSum: admin.firestore.AggregateField.sum('FOC_BOTTLES'),
                     mfocSum: admin.firestore.AggregateField.sum('M_FOC_BOTTLES'),
+                     docCount: admin.firestore.AggregateField.count(), 
                 })
                 .get(),
 
@@ -346,6 +347,9 @@ module.exports = async function decrementInStockTest(req, res) {
         const returnBottleCount = Math.trunc(filledReturnFocMfocQuery.data().returnSum ?? 0);
         const focBottleCount = Math.trunc(filledReturnFocMfocQuery.data().focSum ?? 0);
         const mfocBottleCount = Math.trunc(filledReturnFocMfocQuery.data().mfocSum ?? 0);
+        const query5DocCount = filledReturnFocMfocQuery.data().docCount ?? 0;   // 👈 ADD THIS
+
+console.log(`QUERY5 DEBUG | docsMatched=${query5DocCount} | filledSum=${filledSoldCount} | returnSum=${returnBottleCount} | focSum=${focBottleCount} | mfocSum=${mfocBottleCount}`);
         const filledDamage = Math.trunc(damageFilledEmptyQuery.data().filledSum ?? 0);
         const emptyDamage = Math.trunc(damageFilledEmptyQuery.data().emptySum ?? 0);
         const totalFocDeduction = Math.trunc(totalFocDeductionQuery.data().extraFocSum ?? 0);
