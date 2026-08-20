@@ -184,7 +184,20 @@ app.get("/api/today-delivery-overview-gm", async (req, res) => {
 
 
 app.post("/api/notifications/send-phone-order", sendPhoneOrderNotificationBackend);
-app.post("/api/import", upload.single("excelFile"), customersPortalHandler);
+app.post("/api/import", (req, res, next) => {
+  req.setTimeout(10 * 60 * 1000);
+  res.setTimeout(10 * 60 * 1000);
+  console.log("==================================================");
+  console.log("🚀 Route POST /api/import hit!");
+  console.log("==================================================");
+  upload.single("excelFile")(req, res, (err) => {
+    if (err) {
+      console.error("❌ Multer upload error in /api/import:", err);
+      return res.status(400).json({ error: `File upload error: ${err.message}` });
+    }
+    return customersPortalHandler(req, res, next);
+  });
+});
 app.post("/api/update-five-gallon-stock", (req, res) => updateFiveGallonStock(req, res));
 app.post("/api/update-five-gallon-stock-test", (req, res) => updateFiveGallonStockTest(req, res));
 app.post("/api/decrement-in-stocks", (req, res) => decrementInStocks(req, res));
@@ -1667,6 +1680,9 @@ app.get("/api/general-manager/coupon-sales", async (req, res) => {
 
 const PORT = process.env.PORT || 8080;
 
-app.listen(PORT, "0.0.0.0", () => {
+const server = app.listen(PORT, "0.0.0.0", () => {
   console.log(`Server running on port ${PORT}`);
 });
+
+server.timeout = 10 * 60 * 1000;
+server.keepAliveTimeout = 10 * 60 * 1000;

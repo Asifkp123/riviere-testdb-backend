@@ -13,11 +13,13 @@ const upload = multer({ storage: multer.memoryStorage() });
 // Batch Manager to commit chunks of 450 documents safely
 // -----------------------------------------------------------------------------
 class BatchManager {
-  constructor(db) {
+  constructor(db, maxOps = 25) {
     this.db = db;
+    this.maxOps = maxOps;
     this.batch = db.batch();
     this.opCount = 0;
     this.totalCommitted = 0;
+    this.pendingOps = [];
   }
   async set(ref, data, options = {}) {
     if (options.merge) {
@@ -25,20 +27,45 @@ class BatchManager {
     } else {
       this.batch.set(ref, data);
     }
+    this.pendingOps.push({ ref, data, options });
     this.opCount++;
-    if (this.opCount >= 450) {
-      console.log(`📦 [BatchManager] 450 ops reached — committing batch now...`);
+    if (this.opCount >= this.maxOps) {
+      console.log(`📦 [BatchManager] ${this.maxOps} ops reached — committing batch now...`);
       await this.commit();
     }
   }
   async commit() {
     if (this.opCount > 0) {
-      console.log(`📦 [BatchManager] Committing ${this.opCount} operations to Firestore...`);
-      await this.batch.commit();
-      this.totalCommitted += this.opCount;
-      console.log(`✅ [BatchManager] Batch committed. Total committed so far: ${this.totalCommitted}`);
+      const currentBatch = this.batch;
+      const opsToCommit = [...this.pendingOps];
+      const count = this.opCount;
+
       this.batch = this.db.batch();
       this.opCount = 0;
+      this.pendingOps = [];
+
+      try {
+        console.log(`📦 [BatchManager] Committing ${count} operations to Firestore...`);
+        await currentBatch.commit();
+        this.totalCommitted += count;
+        console.log(`✅ [BatchManager] Batch committed. Total committed so far: ${this.totalCommitted}`);
+      } catch (err) {
+        const errStr = String(err.message || err);
+        console.error(`⚠️ [BatchManager] Batch commit failed (${errStr}). Falling back to individual document writes...`);
+        for (const op of opsToCommit) {
+          try {
+            if (op.options && op.options.merge) {
+              await op.ref.set(op.data, { merge: true });
+            } else {
+              await op.ref.set(op.data);
+            }
+            this.totalCommitted++;
+          } catch (singleErr) {
+            console.error(`❌ [BatchManager] Single document write failed: ${singleErr.message || singleErr}`);
+          }
+        }
+        console.log(`✅ [BatchManager] Fallback individual writes completed. Total committed so far: ${this.totalCommitted}`);
+      }
     }
   }
 }
@@ -758,14 +785,32 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
   }
   console.log("=".repeat(70) + "\n");
 
+  const totalRows = sheetData.length;
+  const processedCount = customersProcessed + customersSkipped + errorRecords.length;
+  const percentage = totalRows > 0 ? Math.min(100, Math.round((processedCount / totalRows) * 100)) : 100;
+  const isSuccess = errorRecords.length === 0;
+
   return {
-    success: true,
+    success: isSuccess,
+    percentage: percentage,
+    totalRows: totalRows,
+    customersImported: customersProcessed,
+    customersSkipped: customersSkipped,
+    buildingsImported: buildingsCreated,
+    locationsImported: locationsCreated,
+    staffImported: staffCreated,
+    errorCount: errorRecords.length,
+    error: errorRecords.length > 0 ? `${errorRecords.length} row(s) failed during import.` : null,
+    errors: errorRecords,
     summary: {
+      percentage: percentage,
+      totalRows: totalRows,
       buildingsImported: buildingsCreated,
       locationsImported: locationsCreated,
       staffImported: staffCreated,
       customersImported: customersProcessed,
       customersSkipped,
+      errorsCount: errorRecords.length,
       errors: errorRecords
     }
   };
@@ -773,9 +818,11 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
 
 
 async function customersPortalHandler(req, res) {
-  console.log("\n" + "#".repeat(70));
+  console.log("==================================================");
+  console.log("customersPortalHandler function called");
+  console.log("==================================================");
   console.log("🔥 /api/import HIT — customersPortalHandler() called");
-  console.log("#".repeat(70));
+  console.log("==================================================");
 
   // ⭐ DEBUG: Print all incoming request fields
   console.log("📥 req.body (form fields received):", JSON.stringify(req.body));
@@ -801,11 +848,25 @@ async function customersPortalHandler(req, res) {
 
     if (!req.file) {
       console.log("❌ Rejecting request: Excel file missing");
-      return res.status(400).json({ error: "Excel file is required." });
+      const errMsg = "Excel file is required.";
+      return res.status(400).json({
+        success: false,
+        percentage: 0,
+        error: errMsg,
+        errors: [{ row: 0, error: errMsg }],
+        summary: { percentage: 0, errors: [{ row: 0, error: errMsg }] }
+      });
     }
     if (!regionId || !regionName || !routeNumber || !routeId) {
       console.log("❌ Rejecting request: Missing required route/region metadata fields");
-      return res.status(400).json({ error: "Missing required route/region metadata fields." });
+      const errMsg = "Missing required route/region metadata fields.";
+      return res.status(400).json({
+        success: false,
+        percentage: 0,
+        error: errMsg,
+        errors: [{ row: 0, error: errMsg }],
+        summary: { percentage: 0, errors: [{ row: 0, error: errMsg }] }
+      });
     }
 
     console.log("📖 Reading Excel workbook from buffer...");
@@ -818,7 +879,14 @@ async function customersPortalHandler(req, res) {
 
     if (sheetData.length === 0) {
       console.log("❌ Rejecting request: No records found in the Excel sheet");
-      return res.status(400).json({ error: "No records found in the Excel sheet." });
+      const errMsg = "No records found in the Excel sheet.";
+      return res.status(400).json({
+        success: false,
+        percentage: 0,
+        error: errMsg,
+        errors: [{ row: 0, error: errMsg }],
+        summary: { percentage: 0, errors: [{ row: 0, error: errMsg }] }
+      });
     }
 
     const result = await processImportData({
@@ -832,11 +900,19 @@ async function customersPortalHandler(req, res) {
     });
 
     console.log("✅ Import finished successfully. Sending response:", JSON.stringify(result));
-    res.json(result);
+    const statusCode = result.success ? 200 : 207; // 207 Multi-Status if partial errors, or 200
+    res.status(statusCode).json(result);
   } catch (error) {
     console.error("🔥 FATAL ERROR in customersPortalHandler:", error.message);
     console.error(error.stack);
-    res.status(500).json({ error: error.message || "An unexpected error occurred." });
+    const errMsg = error.message || "An unexpected error occurred.";
+    res.status(500).json({
+      success: false,
+      percentage: 0,
+      error: errMsg,
+      errors: [{ row: 0, error: errMsg }],
+      summary: { percentage: 0, errors: [{ row: 0, error: errMsg }] }
+    });
   }
 }
 
