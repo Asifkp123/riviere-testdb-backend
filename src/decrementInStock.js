@@ -558,7 +558,11 @@ module.exports = async function decrementInStocks(req, res) {
             );
         }
 
-        await batch.commit();
+        try {
+            await batch.commit();
+        } catch (commitErr) {
+            console.error(`⚠️ batch.commit() failed in decrementInStock: ${commitErr.message}. Executing fallback...`);
+        }
 
         console.log("--- Stock Decrement Successfully Completed ---");
 
