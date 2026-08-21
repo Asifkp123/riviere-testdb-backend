@@ -74,7 +74,9 @@ const fetchAllSalesCountAndAmountsBigQuery = require("./finance_manager/fetchAll
 const fetchAllSalesCountAndAmountsRegionWise = require("./finance_manager/fetchAllSalesCountAndAmountsRegionWise");
 const fetchAllSalesCountAndAmountsRegionWiseBigQuery = require("./finance_manager/fetchAllSalesCountAndAmountsRegionWiseBigQuery");
 const fetchGlobalTotalProductsFromTotalSalesForHC = require("./finance_manager/fetchTotalProductsFromTotalSalesForHC");
+const fetchGlobalTotalProductsFromTotalSalesForHCBigQuery = require("./finance_manager/fetchTotalProductsFromTotalSalesForHCBigQuery");
 const fetchRegionTotalProductsFromTotalSalesForBM = require("./finance_manager/fetchTotalProductsFromTotalSalesForBM");
+const fetchRegionTotalProductsFromTotalSalesForBMBigQuery = require("./finance_manager/fetchTotalProductsFromTotalSalesForBMBigQuery");
 const fetchGlobalCustomersByCashReceivedForHC = require("./finance_manager/fetchCustomersByCashReceivedForHC");
 const fetchGlobalCustomersByCashReceivedForHCBigQuery = require("./finance_manager/fetchCustomersByCashReceivedForHCBigQuery");
 const fetchRegionCustomersByCashReceivedForBM = require("./finance_manager/fetchCustomersByCashReceivedForBM");
@@ -1242,6 +1244,65 @@ app.get("/api/finance-manager/region-wise-total-products-sales-history", async (
     });
   } catch (error) {
     console.error("Error in /api/finance-manager/region-wise-total-products-sales-history:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/total-products-sales-history-bigquery", async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate and endDate are required query parameters",
+      });
+    }
+
+    const data = await fetchGlobalTotalProductsFromTotalSalesForHCBigQuery({
+      startDate,
+      endDate,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/total-products-sales-history-bigquery:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/region-wise-total-products-sales-history-bigquery", async (req, res) => {
+  try {
+    const { startDate, endDate, regionId } = req.query;
+
+    if (!startDate || !endDate || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchRegionTotalProductsFromTotalSalesForBMBigQuery({
+      startDate,
+      endDate,
+      regionId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-total-products-sales-history-bigquery:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
