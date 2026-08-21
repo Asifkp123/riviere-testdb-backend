@@ -87,7 +87,9 @@ const fetchGlobalShortageOrExcess = require("./finance_manager/fetchShortageOrEx
 const fetchRegionShortageOrExcessForBM = require("./finance_manager/fetchShortageOrExcessForBM");
 const fetchCouponReportsFM = require("./finance_manager/fetchCouponReportsFM");
 const fetchCustomersCredit = require("./finance_manager/fetchCustomersCredit");
+const fetchCustomersCreditBigQuery = require("./finance_manager/fetchCustomersCreditBigQuery");
 const fetchCustomersCreditForBM = require("./finance_manager/fetchCustomersCreditForBM");
+const fetchCustomersCreditForBMBigQuery = require("./finance_manager/fetchCustomersCreditForBMBigQuery");
 const fetchDepositReturns = require("./finance_manager/fetchDepositReturns");
 const fetchDepositReturnsForBM = require("./finance_manager/fetchDepositReturnsForBM");
 const fetchCouponBookSalesForFinAll = require("./finance_manager/fetchCouponBookSalesForFinAll");
@@ -1627,6 +1629,58 @@ app.get("/api/finance-manager/region-wise-customers-credit", async (req, res) =>
     });
   } catch (error) {
     console.error("Error in /api/finance-manager/region-wise-customers-credit:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/customers-credit-bigquery", async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate and endDate are required query parameters",
+      });
+    }
+
+    const data = await fetchCustomersCreditBigQuery({ startDate, endDate });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/customers-credit-bigquery:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/region-wise-customers-credit-bigquery", async (req, res) => {
+  try {
+    const { startDate, endDate, regionId } = req.query;
+
+    if (!startDate || !endDate || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchCustomersCreditForBMBigQuery({ startDate, endDate, regionId });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-customers-credit-bigquery:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
