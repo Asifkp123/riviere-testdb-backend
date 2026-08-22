@@ -67,6 +67,7 @@ const fetchDeliveryOrderReport = require("./store_manager/fetchDeliveryOrderRepo
 const downloadDeliveryOrderReportExcel = require("./store_manager/downloadDeliveryOrderReportExcel");
 const updateAgreementReportExcel = require("./update-agreement-report-excel");
 const dsrClearanceExcelAdmin = require("./dsr-clearance-excel");
+const customerCareActivitiesReportExcel = require("./customer-care-activities-report-excel");
 const bulkChangeExcel = require("./bulk-change-excel");
 const { customersPortalHandler, upload } = require("./CustomersPortal/customersPortal")
 const fetchAllSalesCountAndAmounts = require("./finance_manager/fetchAllSalesCountAndAmounts");
@@ -242,6 +243,8 @@ app.use("/api/same-customers/report", sameCustomerReportExcel);
 app.use("/api/update-agreement/report", updateAgreementReportExcel);
 app.use("/api/dsr-clearance-admin/report", dsrClearanceExcelAdmin);
 app.use("/api/bulk-change/report", bulkChangeExcel);
+app.use("/api/customer-care/activities/report", customerCareActivitiesReportExcel);
+app.use("/api/activities/report", customerCareActivitiesReportExcel);
 app.use("/api/price-foc", priceFocExcel);
 app.use("/api/price-foc-gm", priceFocExcelGM);//sreerag
 app.use("/api/price-foc-admin", priceFocExcelAdmin);
