@@ -1,0 +1,2572 @@
+[
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 7,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 43729,
+    "amount": 306145.35,
+    "vatAmount": 0
+  },
+  {
+    "name": "FOC Bottles",
+    "category": "FOC",
+    "unitPrice": 0,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 297,
+    "amount": 0,
+    "vatAmount": 0
+  },
+  {
+    "name": "Five Gallon Bottle Deposit",
+    "category": "Five Gallon Deposit",
+    "unitPrice": 20,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 703,
+    "amount": 14060,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 6915,
+    "amount": 41501.4,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 2343,
+    "amount": 12972.575,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 83645,
+    "amount": 420123.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.730769230769231,
+    "couponName": "AE Coupon",
+    "isFocItem": false,
+    "quantity": 7517,
+    "amount": 50595.19230769229,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 7,
+    "couponName": "AD Coupon",
+    "isFocItem": false,
+    "quantity": 22830,
+    "amount": 159810,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.952380952380952,
+    "couponName": "B COUPON",
+    "isFocItem": false,
+    "quantity": 19182,
+    "amount": 114178.57142857113,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 7.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 28211,
+    "amount": 211585.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.06060606060606,
+    "couponName": "A COUPON",
+    "isFocItem": false,
+    "quantity": 16655,
+    "amount": 100939.3939393934,
+    "vatAmount": 0
+  },
+  {
+    "name": "AD Coupon",
+    "category": "Coupon",
+    "unitPrice": 70,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 5056,
+    "amount": 353927,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.747126436781609,
+    "couponName": "C-COUPON SHJ",
+    "isFocItem": false,
+    "quantity": 6278,
+    "amount": 36080.4597701149,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.41025641025641,
+    "couponName": "AE Coupon",
+    "isFocItem": false,
+    "quantity": 5498,
+    "amount": 35243.589743589735,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.06060606060606,
+    "couponName": "AA Coupon",
+    "isFocItem": false,
+    "quantity": 10289,
+    "amount": 62357.57575757548,
+    "vatAmount": 0
+  },
+  {
+    "name": "AE Coupon",
+    "category": "Coupon",
+    "unitPrice": 175,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1180,
+    "amount": 206500,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.666666666666666,
+    "couponName": "AD Coupon",
+    "isFocItem": false,
+    "quantity": 10525,
+    "amount": 70166.66666666666,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.06060606060606,
+    "couponName": "AA COUPON",
+    "isFocItem": false,
+    "quantity": 1894,
+    "amount": 11478.78787878787,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.782312925170068,
+    "couponName": "AG COUPON",
+    "isFocItem": false,
+    "quantity": 1829,
+    "amount": 10575.850340136056,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.272108843537415,
+    "couponName": "B couponB",
+    "isFocItem": false,
+    "quantity": 5790,
+    "amount": 30525.510204081605,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.25,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 3435,
+    "amount": 18040.575,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.172413793103448,
+    "couponName": "C coupon",
+    "isFocItem": false,
+    "quantity": 679,
+    "amount": 3512.068965517242,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.363636363636363,
+    "couponName": "AA COUPON",
+    "isFocItem": false,
+    "quantity": 3216,
+    "amount": 20465.454545454533,
+    "vatAmount": 0
+  },
+  {
+    "name": "AA COUPON",
+    "category": "Coupon",
+    "unitPrice": 70,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 764,
+    "amount": 53480,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.627705627705628,
+    "couponName": "A coupon",
+    "isFocItem": false,
+    "quantity": 3292,
+    "amount": 18526.406926406904,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.535714285714286,
+    "couponName": "B couponB",
+    "isFocItem": false,
+    "quantity": 577,
+    "amount": 3194.107142857143,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.862068965517241,
+    "couponName": "AH COUPON",
+    "isFocItem": false,
+    "quantity": 371,
+    "amount": 2174.8275862068963,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.071428571428571,
+    "couponName": "AG COUPON",
+    "isFocItem": false,
+    "quantity": 2088,
+    "amount": 12677.142857142855,
+    "vatAmount": 0
+  },
+  {
+    "name": "J Coupon- 28+Cooler (AED 425)",
+    "category": "Coupon",
+    "unitPrice": 28,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 46,
+    "amount": 1288,
+    "vatAmount": 0
+  },
+  {
+    "name": "AG COUPON",
+    "category": "Coupon",
+    "unitPrice": 170,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 362,
+    "amount": 61540,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 4,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 5737,
+    "amount": 23040.8,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.3,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 321,
+    "amount": 2022.2999999999997,
+    "vatAmount": 0
+  },
+  {
+    "name": "4 Gallon Bottle",
+    "category": "Pet Bottles",
+    "unitPrice": 2,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 5,
+    "amount": 10,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.1020408163265305,
+    "couponName": "B coupon",
+    "isFocItem": false,
+    "quantity": 9611,
+    "amount": 49035.71428571442,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.06060606060606,
+    "couponName": "AA coupon",
+    "isFocItem": false,
+    "quantity": 6433,
+    "amount": 38987.87878787866,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.952380952380952,
+    "couponName": "AB coupon",
+    "isFocItem": false,
+    "quantity": 3619,
+    "amount": 21541.666666666675,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.194805194805195,
+    "couponName": "A coupon",
+    "isFocItem": false,
+    "quantity": 5788,
+    "amount": 30067.532467532514,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.376344086021505,
+    "couponName": "S Coupon",
+    "isFocItem": false,
+    "quantity": 2860,
+    "amount": 15376.34408602152,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 4.926108374384237,
+    "couponName": "C coupon",
+    "isFocItem": false,
+    "quantity": 4918,
+    "amount": 24226.60098522169,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.363636363636363,
+    "couponName": "AA coupon",
+    "isFocItem": false,
+    "quantity": 7584,
+    "amount": 48261.81818181812,
+    "vatAmount": 0
+  },
+  {
+    "name": "AA coupon",
+    "category": "Coupon",
+    "unitPrice": 70,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1741,
+    "amount": 121877,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.128205128205128,
+    "couponName": "T Coupon",
+    "isFocItem": false,
+    "quantity": 786,
+    "amount": 4030.7692307692296,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 20357,
+    "amount": 81659.40000000001,
+    "vatAmount": 0
+  },
+  {
+    "name": "1500ml (6 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 10484,
+    "amount": 42037.799999999996,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.747126436781609,
+    "couponName": "AC coupon",
+    "isFocItem": false,
+    "quantity": 1542,
+    "amount": 8862.068965517241,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.747126436781609,
+    "couponName": "AJ COUPON",
+    "isFocItem": false,
+    "quantity": 2097,
+    "amount": 12051.724137931042,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.5555555555555545,
+    "couponName": "R Coupon",
+    "isFocItem": false,
+    "quantity": 1094,
+    "amount": 6077.777777777773,
+    "vatAmount": 0
+  },
+  {
+    "name": "30x200ml",
+    "category": "Pet Bottles",
+    "unitPrice": 8,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 9587,
+    "amount": 76919.2,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.25,
+    "couponName": "AB coupon",
+    "isFocItem": false,
+    "quantity": 3284,
+    "amount": 20525,
+    "vatAmount": 0
+  },
+  {
+    "name": "AB coupon",
+    "category": "Coupon",
+    "unitPrice": 175,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 564,
+    "amount": 98717.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.25,
+    "couponName": "AB Coupon",
+    "isFocItem": false,
+    "quantity": 500,
+    "amount": 3125,
+    "vatAmount": 0
+  },
+  {
+    "name": "AB Coupon",
+    "category": "Coupon",
+    "unitPrice": 175,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 433,
+    "amount": 75845,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.363636363636363,
+    "couponName": "AA Coupon",
+    "isFocItem": false,
+    "quantity": 1569,
+    "amount": 9984.545454545458,
+    "vatAmount": 0
+  },
+  {
+    "name": "AA Coupon",
+    "category": "Coupon",
+    "unitPrice": 70,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1731,
+    "amount": 121180.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "M-FOC Bottles",
+    "category": "M-FOC",
+    "unitPrice": 0,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1280,
+    "amount": 0,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.442176870748299,
+    "couponName": "B coupon",
+    "isFocItem": false,
+    "quantity": 1775,
+    "amount": 9659.863945578238,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.254515599343185,
+    "couponName": "C coupon",
+    "isFocItem": false,
+    "quantity": 674,
+    "amount": 3541.5435139573065,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5,
+    "couponName": "V coupon",
+    "isFocItem": false,
+    "quantity": 294,
+    "amount": 1470,
+    "vatAmount": 0
+  },
+  {
+    "name": "Fresh Manual Pump",
+    "category": "Accessories",
+    "unitPrice": 15,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 308,
+    "amount": 4633.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 31.5,
+    "couponName": "AL COUPON",
+    "isFocItem": false,
+    "quantity": 88,
+    "amount": 2772,
+    "vatAmount": 0
+  },
+  {
+    "name": "AL COUPON",
+    "category": "Coupon",
+    "unitPrice": 315,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 56,
+    "amount": 17655.75,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 287,
+    "amount": 1869.725,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.952380952380952,
+    "couponName": "AB Coupon",
+    "isFocItem": false,
+    "quantity": 2284,
+    "amount": 13595.238095238103,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.555555555555555,
+    "couponName": "AK COUPON",
+    "isFocItem": false,
+    "quantity": 507,
+    "amount": 2816.6666666666665,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.0344827586206895,
+    "couponName": "AJ COUPON",
+    "isFocItem": false,
+    "quantity": 138,
+    "amount": 832.7586206896551,
+    "vatAmount": 0
+  },
+  {
+    "name": "V coupon",
+    "category": "Coupon",
+    "unitPrice": 100,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 32,
+    "amount": 3270,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.172839506172839,
+    "couponName": "AF Coupon",
+    "isFocItem": false,
+    "quantity": 1760,
+    "amount": 10864.197530864196,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 4.761904761904762,
+    "couponName": "AD Coupon",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 4.761904761904762,
+    "vatAmount": 0
+  },
+  {
+    "name": "30x200ml",
+    "category": "Pet Bottles",
+    "unitPrice": 7.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1004,
+    "amount": 7676.625,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 7,
+    "couponName": "J Coupon 475",
+    "isFocItem": false,
+    "quantity": 78,
+    "amount": 546,
+    "vatAmount": 0
+  },
+  {
+    "name": "J Coupon 475",
+    "category": "Coupon",
+    "unitPrice": 475,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 14,
+    "amount": 6650,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (12 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 8576,
+    "amount": 34500.59999999999,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 15.178571428571429,
+    "couponName": "J Coupon 425",
+    "isFocItem": false,
+    "quantity": 67,
+    "amount": 1016.9642857142859,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (12 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 445,
+    "amount": 2246.25,
+    "vatAmount": 0
+  },
+  {
+    "name": "30x200ml",
+    "category": "Pet Bottles",
+    "unitPrice": 10,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 417,
+    "amount": 4187.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.0344827586206895,
+    "couponName": "AC coupon",
+    "isFocItem": false,
+    "quantity": 1365,
+    "amount": 8237.068965517243,
+    "vatAmount": 0
+  },
+  {
+    "name": "AC coupon",
+    "category": "Coupon",
+    "unitPrice": 350,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 120,
+    "amount": 42087.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 9.45,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 5,
+    "amount": 47.25,
+    "vatAmount": 0
+  },
+  {
+    "name": "Five Gallon Bottle Deposit",
+    "category": "Five Gallon Deposit",
+    "unitPrice": 15,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 36,
+    "amount": 540,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (12 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.25,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 83,
+    "amount": 361.25,
+    "vatAmount": 0
+  },
+  {
+    "name": "1500ml (6 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 184,
+    "amount": 920,
+    "vatAmount": 0
+  },
+  {
+    "name": "1500ml (6 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 3.75,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 2720,
+    "amount": 10409.25,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (12 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 3.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1564,
+    "amount": 5482.75,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 7.006802721088435,
+    "couponName": "J COUPON 375",
+    "isFocItem": false,
+    "quantity": 120,
+    "amount": 840.8163265306122,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.833333333333333,
+    "couponName": "AK COUPON",
+    "isFocItem": false,
+    "quantity": 16,
+    "amount": 93.33333333333333,
+    "vatAmount": 0
+  },
+  {
+    "name": "AK COUPON",
+    "category": "Coupon",
+    "unitPrice": 350,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 24,
+    "amount": 8400,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 3.75,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 3879,
+    "amount": 14657.625,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.06060606060606,
+    "couponName": "A-COUPON",
+    "isFocItem": false,
+    "quantity": 149,
+    "amount": 903.0303030303031,
+    "vatAmount": 0
+  },
+  {
+    "name": "A-COUPON",
+    "category": "Coupon",
+    "unitPrice": 70,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 420,
+    "amount": 29480.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.363636363636363,
+    "couponName": "A-COUPON",
+    "isFocItem": false,
+    "quantity": 406,
+    "amount": 2583.636363636364,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 4.761904761904762,
+    "couponName": "V coupon",
+    "isFocItem": false,
+    "quantity": 269,
+    "amount": 1280.9523809523807,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5,
+    "couponName": "N COUPON",
+    "isFocItem": false,
+    "quantity": 420,
+    "amount": 2100,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.481481481481482,
+    "couponName": "AF Coupon",
+    "isFocItem": false,
+    "quantity": 1189,
+    "amount": 7706.481481481484,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 4.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 827,
+    "amount": 3721.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.363636363636363,
+    "couponName": "A COUPON",
+    "isFocItem": false,
+    "quantity": 307,
+    "amount": 1953.6363636363637,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.909090909090909,
+    "couponName": "A coupon",
+    "isFocItem": false,
+    "quantity": 395,
+    "amount": 2334.090909090909,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 4.761904761904762,
+    "couponName": "P COUPON AJ",
+    "isFocItem": false,
+    "quantity": 215,
+    "amount": 1023.8095238095239,
+    "vatAmount": 0
+  },
+  {
+    "name": "AF Coupon",
+    "category": "Coupon",
+    "unitPrice": 350,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 143,
+    "amount": 50050,
+    "vatAmount": 0
+  },
+  {
+    "name": "A COUPON",
+    "category": "Coupon",
+    "unitPrice": 70,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 35,
+    "amount": 2450,
+    "vatAmount": 0
+  },
+  {
+    "name": "1500ml (6 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 8,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 49,
+    "amount": 392,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 7,
+    "couponName": "J Coupon 425",
+    "isFocItem": false,
+    "quantity": 283,
+    "amount": 1981,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 4.761904761904762,
+    "couponName": "P COUPON",
+    "isFocItem": false,
+    "quantity": 270,
+    "amount": 1285.7142857142856,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1168,
+    "amount": 5418,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.25,
+    "couponName": "B COUPON",
+    "isFocItem": false,
+    "quantity": 75,
+    "amount": 468.75,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 7,
+    "couponName": "AL COUPON",
+    "isFocItem": false,
+    "quantity": 179,
+    "amount": 1253,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5,
+    "couponName": "P COUPON",
+    "isFocItem": false,
+    "quantity": 567,
+    "amount": 2835,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.272108843537415,
+    "couponName": "B Coupon 25+3",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 5.272108843537415,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 923,
+    "amount": 4686.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.0344827586206895,
+    "couponName": "AC Coupon",
+    "isFocItem": false,
+    "quantity": 113,
+    "amount": 681.896551724138,
+    "vatAmount": 0
+  },
+  {
+    "name": "AC Coupon",
+    "category": "Coupon",
+    "unitPrice": 350,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 77,
+    "amount": 26950,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.747126436781609,
+    "couponName": "AC Coupon",
+    "isFocItem": false,
+    "quantity": 626,
+    "amount": 3597.7011494252883,
+    "vatAmount": 0
+  },
+  {
+    "name": "AJ COUPON",
+    "category": "Coupon",
+    "unitPrice": 175,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 151,
+    "amount": 26425,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 4.761904761904762,
+    "couponName": "N COUPON AJ",
+    "isFocItem": false,
+    "quantity": 350,
+    "amount": 1666.6666666666667,
+    "vatAmount": 0
+  },
+  {
+    "name": "__VAT__",
+    "category": "",
+    "unitPrice": 0,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 0,
+    "amount": 0,
+    "vatAmount": 59.5
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.77,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 380,
+    "amount": 2195.1965,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 4.761904761904762,
+    "couponName": "N COUPON",
+    "isFocItem": false,
+    "quantity": 268,
+    "amount": 1276.1904761904761,
+    "vatAmount": 0
+  },
+  {
+    "name": "30x200ml",
+    "category": "Pet Bottles",
+    "unitPrice": 7,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1961,
+    "amount": 13727,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 4.75,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 918,
+    "amount": 4369.7625,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 4.76,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 17,
+    "amount": 84.96600000000001,
+    "vatAmount": 0
+  },
+  {
+    "name": "J Coupon 425",
+    "category": "Coupon",
+    "unitPrice": 425,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 27,
+    "amount": 11517.5,
+    "vatAmount": 0
+  },
+  {
+    "name": " Fresh Mini Water Dispenser",
+    "category": "Accessories",
+    "unitPrice": 30,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 32,
+    "amount": 960,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 4.761904761904762,
+    "couponName": "P coupon",
+    "isFocItem": false,
+    "quantity": 190,
+    "amount": 904.7619047619047,
+    "vatAmount": 0
+  },
+  {
+    "name": "C coupon",
+    "category": "Coupon",
+    "unitPrice": 315,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 10,
+    "amount": 3150,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.714285714285714,
+    "couponName": "B coupon",
+    "isFocItem": false,
+    "quantity": 13,
+    "amount": 74.28571428571429,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 3.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1377,
+    "amount": 4823,
+    "vatAmount": 0
+  },
+  {
+    "name": "1500ml (6 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 3.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 2251,
+    "amount": 7881.125,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 4.2,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 67,
+    "amount": 289.38,
+    "vatAmount": 0
+  },
+  {
+    "name": "Tissue (5pcs)",
+    "category": "Others",
+    "unitPrice": 9,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 54,
+    "amount": 496.8,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5,
+    "couponName": "N COUPON AJ",
+    "isFocItem": false,
+    "quantity": 54,
+    "amount": 270,
+    "vatAmount": 0
+  },
+  {
+    "name": "30x200ml",
+    "category": "Pet Bottles",
+    "unitPrice": 8.4,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 133,
+    "amount": 1117.2,
+    "vatAmount": 0
+  },
+  {
+    "name": "AH COUPON",
+    "category": "Coupon",
+    "unitPrice": 340,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 23,
+    "amount": 7837,
+    "vatAmount": 0
+  },
+  {
+    "name": "1500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 10,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 13,
+    "amount": 130,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (12 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.726,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 16,
+    "amount": 75.616,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.726,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 34,
+    "amount": 160.684,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.582922824302134,
+    "couponName": "AH COUPON",
+    "isFocItem": false,
+    "quantity": 142,
+    "amount": 792.775041050903,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (24 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 10,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 9,
+    "amount": 90,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (24 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 10,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 6,
+    "amount": 60,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 8.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 9,
+    "amount": 76.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.25,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 256,
+    "amount": 1088,
+    "vatAmount": 0
+  },
+  {
+    "name": "1500ml (6 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.25,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 66,
+    "amount": 280.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "Five Gallon Bottle Deposit",
+    "category": "Five Gallon Deposit",
+    "unitPrice": 50,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 16,
+    "amount": 800,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 7.35,
+    "couponName": "AL COUPON",
+    "isFocItem": false,
+    "quantity": 5,
+    "amount": 36.75,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.952380952380952,
+    "couponName": "B-COUPON",
+    "isFocItem": false,
+    "quantity": 36,
+    "amount": 214.28571428571425,
+    "vatAmount": 0
+  },
+  {
+    "name": "B-COUPON",
+    "category": "Coupon",
+    "unitPrice": 175,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 24,
+    "amount": 4200,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.431034482758621,
+    "couponName": "C coupon",
+    "isFocItem": false,
+    "quantity": 165,
+    "amount": 896.1206896551724,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.2,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 43,
+    "amount": 180.60000000000002,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 1,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 8,
+    "amount": 8,
+    "vatAmount": 0
+  },
+  {
+    "name": "B couponB",
+    "category": "Coupon",
+    "unitPrice": 155,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 8,
+    "amount": 1240,
+    "vatAmount": 0
+  },
+  {
+    "name": "Tissue (5pcs)",
+    "category": "Others",
+    "unitPrice": 10.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 4,
+    "amount": 42,
+    "vatAmount": 0
+  },
+  {
+    "name": "Used Hot & Cool Dispenser",
+    "category": "Accessories",
+    "unitPrice": 11,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 6,
+    "amount": 66,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (12 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 3.75,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 728,
+    "amount": 2814,
+    "vatAmount": 0
+  },
+  {
+    "name": "30x200ml",
+    "category": "Pet Bottles",
+    "unitPrice": 9.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 77,
+    "amount": 731.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.517241379310345,
+    "couponName": "C coupon",
+    "isFocItem": false,
+    "quantity": 28,
+    "amount": 154.48275862068965,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.0344827586206895,
+    "couponName": "C-COUPON SHJ",
+    "isFocItem": false,
+    "quantity": 32,
+    "amount": 193.10344827586206,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.75,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 45,
+    "amount": 213.75,
+    "vatAmount": 0
+  },
+  {
+    "name": "RT-16E HOT&COOL DISPENSER",
+    "category": "Accessories",
+    "unitPrice": 350,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 350,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 8,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 4,
+    "amount": 32.4,
+    "vatAmount": 0
+  },
+  {
+    "name": "Fresh Hot & Cool Dispenser",
+    "category": "Accessories",
+    "unitPrice": 10,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 11,
+    "amount": 110,
+    "vatAmount": 0
+  },
+  {
+    "name": "4 Gallon Bottle",
+    "category": "Pet Bottles",
+    "unitPrice": 9,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 50,
+    "amount": 450,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 0,
+    "couponName": "AE Coupon",
+    "isFocItem": false,
+    "quantity": 15,
+    "amount": 0,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 3.8,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 40,
+    "amount": 152,
+    "vatAmount": 0
+  },
+  {
+    "name": "1500ml (6 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 3.8,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 50,
+    "amount": 190,
+    "vatAmount": 0
+  },
+  {
+    "name": "1500ml (6 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.49,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 2,
+    "amount": 8.98,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 4.761904761904762,
+    "couponName": "N coupon",
+    "isFocItem": false,
+    "quantity": 41,
+    "amount": 195.23809523809524,
+    "vatAmount": 0
+  },
+  {
+    "name": "30x200ml",
+    "category": "Pet Bottles",
+    "unitPrice": 7.75,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 140,
+    "amount": 1085,
+    "vatAmount": 0
+  },
+  {
+    "name": "Five Gallon Bottle Deposit",
+    "category": "Five Gallon Deposit",
+    "unitPrice": 35,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 10,
+    "amount": 350,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (12 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 8,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 73,
+    "amount": 584,
+    "vatAmount": 0
+  },
+  {
+    "name": "1500ml (6 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 177,
+    "amount": 796.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 3.875,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 380,
+    "amount": 1472.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "B COUPON",
+    "category": "Coupon",
+    "unitPrice": 175,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 6,
+    "amount": 1050,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 0,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 20,
+    "amount": 0,
+    "vatAmount": 0
+  },
+  {
+    "name": "Tissue (5pcs)",
+    "category": "Others",
+    "unitPrice": 10,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 11,
+    "amount": 110,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 7.35,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 17,
+    "amount": 124.95,
+    "vatAmount": 0
+  },
+  {
+    "name": "B coupon",
+    "category": "Coupon",
+    "unitPrice": 160,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 10,
+    "amount": 1608,
+    "vatAmount": 0
+  },
+  {
+    "name": "N coupon",
+    "category": "Coupon",
+    "unitPrice": 250,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 7,
+    "amount": 1800,
+    "vatAmount": 0
+  },
+  {
+    "name": "30x200ml",
+    "category": "Pet Bottles",
+    "unitPrice": 8.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 76,
+    "amount": 646,
+    "vatAmount": 0
+  },
+  {
+    "name": "1500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 8,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 13,
+    "amount": 104,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (12 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 671,
+    "amount": 3098.475,
+    "vatAmount": 0
+  },
+  {
+    "name": "30x200ml",
+    "category": "Pet Bottles",
+    "unitPrice": 9,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 171,
+    "amount": 1539,
+    "vatAmount": 0
+  },
+  {
+    "name": "N COUPON",
+    "category": "Coupon",
+    "unitPrice": 250,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 16,
+    "amount": 4037.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 5.78,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 52,
+    "amount": 300.56,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.725,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 104,
+    "amount": 491.4,
+    "vatAmount": 0
+  },
+  {
+    "name": "1500ml (6 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.522,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 4.522,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (12 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 10,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 5,
+    "amount": 50,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (12 pcs) FOC",
+    "category": "Pet Bottles FOC",
+    "unitPrice": 0,
+    "couponName": "",
+    "isFocItem": true,
+    "quantity": 2,
+    "amount": 0,
+    "vatAmount": 0
+  },
+  {
+    "name": "Five Gallon Bottle Deposit",
+    "category": "Five Gallon Deposit",
+    "unitPrice": 0,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 10,
+    "amount": 0,
+    "vatAmount": 0
+  },
+  {
+    "name": "P coupon",
+    "category": "Coupon",
+    "unitPrice": 500,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 7,
+    "amount": 3600,
+    "vatAmount": 0
+  },
+  {
+    "name": "A coupon",
+    "category": "Coupon",
+    "unitPrice": 65,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 13,
+    "amount": 848.25,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (12 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.2,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 346,
+    "amount": 1474.2000000000005,
+    "vatAmount": 0
+  },
+  {
+    "name": "1500ml (6 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.75,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 27,
+    "amount": 128.25,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (24 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 7.75,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 100,
+    "amount": 775,
+    "vatAmount": 0
+  },
+  {
+    "name": "Tissue (5pcs)",
+    "category": "Others",
+    "unitPrice": 8,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 51,
+    "amount": 415.20000000000005,
+    "vatAmount": 0
+  },
+  {
+    "name": "C coupon",
+    "category": "Coupon",
+    "unitPrice": 320,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 4,
+    "amount": 1280,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 10,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 11,
+    "amount": 110,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.25,
+    "couponName": "B-COUPON",
+    "isFocItem": false,
+    "quantity": 12,
+    "amount": 75,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5,
+    "couponName": "P coupon DXB",
+    "isFocItem": false,
+    "quantity": 6,
+    "amount": 30,
+    "vatAmount": 0
+  },
+  {
+    "name": "RT-16C HOT&COOL DISPENSER",
+    "category": "Accessories",
+    "unitPrice": 300,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 315,
+    "vatAmount": 0
+  },
+  {
+    "name": "1500ml (6 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 100,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 100,
+    "vatAmount": 0
+  },
+  {
+    "name": "4 Gallon Bottle",
+    "category": "Pet Bottles",
+    "unitPrice": 8.4,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 80,
+    "amount": 672,
+    "vatAmount": 0
+  },
+  {
+    "name": "220ml (30 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 7.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 16,
+    "amount": 120,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 7,
+    "couponName": "J coupon 425",
+    "isFocItem": false,
+    "quantity": 3,
+    "amount": 21,
+    "vatAmount": 0
+  },
+  {
+    "name": "J coupon 425",
+    "category": "Coupon",
+    "unitPrice": 425,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 425,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 3,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 73,
+    "amount": 229.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "PUMP - USB CHARGABLE",
+    "category": "Accessories",
+    "unitPrice": 40,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 4,
+    "amount": 160,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 4.761904761904762,
+    "couponName": "P coupon DXB",
+    "isFocItem": false,
+    "quantity": 6,
+    "amount": 28.57142857142857,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5,
+    "couponName": "P coupon",
+    "isFocItem": false,
+    "quantity": 149,
+    "amount": 745,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs) FOC",
+    "category": "Pet Bottles FOC",
+    "unitPrice": 0,
+    "couponName": "",
+    "isFocItem": true,
+    "quantity": 6,
+    "amount": 0,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (12 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.33,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 450,
+    "amount": 1948.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "4 Bottle Rack",
+    "category": "Accessories",
+    "unitPrice": 110,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 110,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 8,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 37,
+    "amount": 296,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.747126436781609,
+    "couponName": "C-COUPON",
+    "isFocItem": false,
+    "quantity": 11,
+    "amount": 63.218390804597696,
+    "vatAmount": 0
+  },
+  {
+    "name": "C-COUPON",
+    "category": "Coupon",
+    "unitPrice": 350,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 4,
+    "amount": 1400,
+    "vatAmount": 0
+  },
+  {
+    "name": "P COUPON",
+    "category": "Coupon",
+    "unitPrice": 500,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 7,
+    "amount": 3500,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (12 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 3.88,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 200,
+    "amount": 776,
+    "vatAmount": 0
+  },
+  {
+    "name": "N COUPON AJ",
+    "category": "Coupon",
+    "unitPrice": 250,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 250,
+    "vatAmount": 0
+  },
+  {
+    "name": "1500ml (6 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.725,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 15,
+    "amount": 70.875,
+    "vatAmount": 0
+  },
+  {
+    "name": "fresh hot coupon demo",
+    "category": "Coupon",
+    "unitPrice": 300,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 300,
+    "vatAmount": 0
+  },
+  {
+    "name": "C-COUPON SHJ",
+    "category": "Coupon",
+    "unitPrice": 350,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 3,
+    "amount": 1050,
+    "vatAmount": 0
+  },
+  {
+    "name": "J Coupon test",
+    "category": "Coupon",
+    "unitPrice": 475,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 4,
+    "amount": 1900,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.454545454545454,
+    "couponName": "A coupon",
+    "isFocItem": false,
+    "quantity": 3,
+    "amount": 16.363636363636363,
+    "vatAmount": 0
+  },
+  {
+    "name": "Five Gallon Bottle Deposit",
+    "category": "Five Gallon Deposit",
+    "unitPrice": 25,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 20,
+    "amount": 500,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (12 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 7.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 10,
+    "amount": 78.75,
+    "vatAmount": 0
+  },
+  {
+    "name": "500ml (12 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 5.25,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 22,
+    "amount": 115.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.75,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 54,
+    "amount": 310.5,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5,
+    "couponName": "N coupon",
+    "isFocItem": false,
+    "quantity": 44,
+    "amount": 220,
+    "vatAmount": 0
+  },
+  {
+    "name": "C Coupon 50+8",
+    "category": "Coupon",
+    "unitPrice": 0,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 0,
+    "vatAmount": 0
+  },
+  {
+    "name": "dummy",
+    "category": "Coupon",
+    "unitPrice": 475,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 2,
+    "amount": 950,
+    "vatAmount": 0
+  },
+  {
+    "name": "N Coupon 50 leafs",
+    "category": "Coupon",
+    "unitPrice": 250,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 250,
+    "vatAmount": 0
+  },
+  {
+    "name": "30x200ml",
+    "category": "Pet Bottles",
+    "unitPrice": 9.45,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 24,
+    "amount": 226.79999999999998,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.666666666666666,
+    "couponName": "AD coupon",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 6.666666666666666,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.71,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 50,
+    "amount": 292.63750000000005,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.357142857142857,
+    "couponName": "B coupon",
+    "isFocItem": false,
+    "quantity": 8,
+    "amount": 42.857142857142854,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 7.3500000000000005,
+    "couponName": "J Coupon 425",
+    "isFocItem": false,
+    "quantity": 2,
+    "amount": 14.700000000000001,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (12 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 4.725,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 234,
+    "amount": 1105.65,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 4.8,
+    "couponName": "AF coupon",
+    "isFocItem": false,
+    "quantity": 7,
+    "amount": 33.6,
+    "vatAmount": 0
+  },
+  {
+    "name": "6 Bottle Rack",
+    "category": "Accessories",
+    "unitPrice": 160,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 2,
+    "amount": 336,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 7,
+    "couponName": "AD coupon",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 7,
+    "vatAmount": 0
+  },
+  {
+    "name": "Tissue (5pcs)",
+    "category": "Others",
+    "unitPrice": 7.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 6,
+    "amount": 45,
+    "vatAmount": 0
+  },
+  {
+    "name": "220ml (30 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 8,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 2,
+    "amount": 16,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5.627705627705628,
+    "couponName": "A Coupon 10+1",
+    "isFocItem": false,
+    "quantity": 2,
+    "amount": 11.255411255411255,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 5,
+    "couponName": "AE Coupon",
+    "isFocItem": false,
+    "quantity": 3,
+    "amount": 15,
+    "vatAmount": 0
+  },
+  {
+    "name": "8 Bottle Rack",
+    "category": "Accessories",
+    "unitPrice": 10,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 10,
+    "vatAmount": 0
+  },
+  {
+    "name": "J Coupon- 28+Cooler (AED 475)",
+    "category": "Coupon",
+    "unitPrice": 475,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 2,
+    "amount": 950,
+    "vatAmount": 0
+  },
+  {
+    "name": "330ml (12 pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 5.78,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 20,
+    "amount": 115.60000000000001,
+    "vatAmount": 0
+  },
+  {
+    "name": "RT-225B HOT&COOL DISPENSER",
+    "category": "Accessories",
+    "unitPrice": 450,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 2,
+    "amount": 900,
+    "vatAmount": 0
+  },
+  {
+    "name": "1500ml (6 Pcs) FOC",
+    "category": "Pet Bottles FOC",
+    "unitPrice": 0,
+    "couponName": "",
+    "isFocItem": true,
+    "quantity": 10,
+    "amount": 0,
+    "vatAmount": 0
+  },
+  {
+    "name": "Tissue (5pcs)",
+    "category": "Others",
+    "unitPrice": 8.5,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 30,
+    "amount": 267.75,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 25,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 25,
+    "vatAmount": 0
+  },
+  {
+    "name": "1500ml (6 Pcs)",
+    "category": "Pet Bottles",
+    "unitPrice": 5.78,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 11,
+    "amount": 63.58,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 16.964285714285715,
+    "couponName": "J Coupon 475",
+    "isFocItem": false,
+    "quantity": 11,
+    "amount": 186.6071428571429,
+    "vatAmount": 0
+  },
+  {
+    "name": "S Coupon",
+    "category": "Coupon",
+    "unitPrice": 175,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 175,
+    "vatAmount": 0
+  },
+  {
+    "name": "30x200ml",
+    "category": "Pet Bottles",
+    "unitPrice": 8.25,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 8,
+    "amount": 66,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.0344827586206895,
+    "couponName": "C coupon",
+    "isFocItem": false,
+    "quantity": 3,
+    "amount": 18.103448275862068,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.25,
+    "couponName": "B coupon",
+    "isFocItem": false,
+    "quantity": 3,
+    "amount": 18.75,
+    "vatAmount": 0
+  },
+  {
+    "name": "Water",
+    "category": "Water",
+    "unitPrice": 6.0344827586206895,
+    "couponName": "C-COUPON",
+    "isFocItem": false,
+    "quantity": 2,
+    "amount": 12.068965517241379,
+    "vatAmount": 0
+  },
+  {
+    "name": "Fresh Manual Pump",
+    "category": "Accessories",
+    "unitPrice": 10,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 10,
+    "vatAmount": 0
+  },
+  {
+    "name": "L Coupon 25+6",
+    "category": "Coupon",
+    "unitPrice": 76,
+    "couponName": "",
+    "isFocItem": false,
+    "quantity": 1,
+    "amount": 76,
+    "vatAmount": 0
+  }
+]

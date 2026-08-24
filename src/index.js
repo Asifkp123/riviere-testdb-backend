@@ -68,21 +68,32 @@ const fetchDeliveryOrderReport = require("./store_manager/fetchDeliveryOrderRepo
 const downloadDeliveryOrderReportExcel = require("./store_manager/downloadDeliveryOrderReportExcel");
 const updateAgreementReportExcel = require("./update-agreement-report-excel");
 const dsrClearanceExcelAdmin = require("./dsr-clearance-excel");
+const customerCareActivitiesReportExcel = require("./customer-care-activities-report-excel");
 const bulkChangeExcel = require("./bulk-change-excel");
 const { customersPortalHandler, upload } = require("./CustomersPortal/customersPortal")
 const fetchAllSalesCountAndAmounts = require("./finance_manager/fetchAllSalesCountAndAmounts");
+const fetchAllSalesCountAndAmountsBigQuery = require("./finance_manager/fetchAllSalesCountAndAmountsBigQuery");
 const fetchAllSalesCountAndAmountsRegionWise = require("./finance_manager/fetchAllSalesCountAndAmountsRegionWise");
+const fetchAllSalesCountAndAmountsRegionWiseBigQuery = require("./finance_manager/fetchAllSalesCountAndAmountsRegionWiseBigQuery");
 const fetchGlobalTotalProductsFromTotalSalesForHC = require("./finance_manager/fetchTotalProductsFromTotalSalesForHC");
+const fetchGlobalTotalProductsFromTotalSalesForHCBigQuery = require("./finance_manager/fetchTotalProductsFromTotalSalesForHCBigQuery");
 const fetchRegionTotalProductsFromTotalSalesForBM = require("./finance_manager/fetchTotalProductsFromTotalSalesForBM");
+const fetchRegionTotalProductsFromTotalSalesForBMBigQuery = require("./finance_manager/fetchTotalProductsFromTotalSalesForBMBigQuery");
 const fetchGlobalCustomersByCashReceivedForHC = require("./finance_manager/fetchCustomersByCashReceivedForHC");
+const fetchGlobalCustomersByCashReceivedForHCBigQuery = require("./finance_manager/fetchCustomersByCashReceivedForHCBigQuery");
 const fetchRegionCustomersByCashReceivedForBM = require("./finance_manager/fetchCustomersByCashReceivedForBM");
+const fetchRegionCustomersByCashReceivedForBMBigQuery = require("./finance_manager/fetchCustomersByCashReceivedForBMBigQuery");
 const fetchGlobalCustomersByPaymentType = require("./finance_manager/fetchCustomersByPaymentType");
+const fetchGlobalCustomersByPaymentTypeBigQuery = require("./finance_manager/fetchCustomersByPaymentTypeBigQuery");
 const fetchRegionCustomersByPaymentTypeForBM = require("./finance_manager/fetchCustomersByPaymentTypeForBM");
+const fetchRegionCustomersByPaymentTypeForBMBigQuery = require("./finance_manager/fetchCustomersByPaymentTypeForBMBigQuery");
 const fetchGlobalShortageOrExcess = require("./finance_manager/fetchShortageOrExcess");
 const fetchRegionShortageOrExcessForBM = require("./finance_manager/fetchShortageOrExcessForBM");
 const fetchCouponReportsFM = require("./finance_manager/fetchCouponReportsFM");
 const fetchCustomersCredit = require("./finance_manager/fetchCustomersCredit");
+const fetchCustomersCreditBigQuery = require("./finance_manager/fetchCustomersCreditBigQuery");
 const fetchCustomersCreditForBM = require("./finance_manager/fetchCustomersCreditForBM");
+const fetchCustomersCreditForBMBigQuery = require("./finance_manager/fetchCustomersCreditForBMBigQuery");
 const fetchDepositReturns = require("./finance_manager/fetchDepositReturns");
 const fetchDepositReturnsForBM = require("./finance_manager/fetchDepositReturnsForBM");
 const fetchCouponBookSalesForFinAll = require("./finance_manager/fetchCouponBookSalesForFinAll");
@@ -186,7 +197,20 @@ app.get("/api/today-delivery-overview-gm", async (req, res) => {
 
 
 app.post("/api/notifications/send-phone-order", sendPhoneOrderNotificationBackend);
-app.post("/api/import", upload.single("excelFile"), customersPortalHandler);
+app.post("/api/import", (req, res, next) => {
+  req.setTimeout(10 * 60 * 1000);
+  res.setTimeout(10 * 60 * 1000);
+  console.log("==================================================");
+  console.log("🚀 Route POST /api/import hit!");
+  console.log("==================================================");
+  upload.single("excelFile")(req, res, (err) => {
+    if (err) {
+      console.error("❌ Multer upload error in /api/import:", err);
+      return res.status(400).json({ error: `File upload error: ${err.message}` });
+    }
+    return customersPortalHandler(req, res, next);
+  });
+});
 app.post("/api/update-five-gallon-stock", (req, res) => updateFiveGallonStock(req, res));
 app.post("/api/update-five-gallon-stock-test", (req, res) => updateFiveGallonStockTest(req, res));
 app.post("/api/decrement-in-stocks", (req, res) => decrementInStocks(req, res));
@@ -222,6 +246,8 @@ app.use("/api/same-customers/report", sameCustomerReportExcel);
 app.use("/api/update-agreement/report", updateAgreementReportExcel);
 app.use("/api/dsr-clearance-admin/report", dsrClearanceExcelAdmin);
 app.use("/api/bulk-change/report", bulkChangeExcel);
+app.use("/api/customer-care/activities/report", customerCareActivitiesReportExcel);
+app.use("/api/activities/report", customerCareActivitiesReportExcel);
 app.use("/api/price-foc", priceFocExcel);
 app.use("/api/price-foc-gm", priceFocExcelGM);//sreerag
 app.use("/api/price-foc-admin", priceFocExcelAdmin);
@@ -1085,6 +1111,35 @@ app.get("/api/finance-manager/all-sales-count-and-amounts", async (req, res) => 
   }
 });
 
+app.get("/api/finance-manager/all-sales-count-and-amounts-bq", async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate and endDate are required query parameters",
+      });
+    }
+
+    const data = await fetchAllSalesCountAndAmountsBigQuery({
+      startDate,
+      endDate,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/all-sales-count-and-amounts-bq:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
 app.get("/api/finance-manager/region-wise-sales-count-and-amounts", async (req, res) => {
   try {
     const { startDate, endDate, regionId } = req.query;
@@ -1108,6 +1163,36 @@ app.get("/api/finance-manager/region-wise-sales-count-and-amounts", async (req, 
     });
   } catch (error) {
     console.error("Error in /api/finance-manager/region-wise-sales-count-and-amounts:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/region-wise-sales-count-and-amounts-bq", async (req, res) => {
+  try {
+    const { startDate, endDate, regionId } = req.query;
+
+    if (!startDate || !endDate || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchAllSalesCountAndAmountsRegionWiseBigQuery({
+      startDate,
+      endDate,
+      regionId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-sales-count-and-amounts-bq:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
@@ -1174,7 +1259,7 @@ app.get("/api/finance-manager/region-wise-total-products-sales-history", async (
   }
 });
 
-app.get("/api/finance-manager/customers-by-cash-received", async (req, res) => {
+app.get("/api/finance-manager/total-products-sales-history-bigquery", async (req, res) => {
   try {
     const { startDate, endDate } = req.query;
 
@@ -1185,7 +1270,7 @@ app.get("/api/finance-manager/customers-by-cash-received", async (req, res) => {
       });
     }
 
-    const data = await fetchGlobalCustomersByCashReceivedForHC({
+    const data = await fetchGlobalTotalProductsFromTotalSalesForHCBigQuery({
       startDate,
       endDate,
     });
@@ -1195,7 +1280,7 @@ app.get("/api/finance-manager/customers-by-cash-received", async (req, res) => {
       data,
     });
   } catch (error) {
-    console.error("Error in /api/finance-manager/customers-by-cash-received:", error);
+    console.error("Error in /api/finance-manager/total-products-sales-history-bigquery:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
@@ -1203,7 +1288,7 @@ app.get("/api/finance-manager/customers-by-cash-received", async (req, res) => {
   }
 });
 
-app.get("/api/finance-manager/region-wise-customers-by-cash-received", async (req, res) => {
+app.get("/api/finance-manager/region-wise-total-products-sales-history-bigquery", async (req, res) => {
   try {
     const { startDate, endDate, regionId } = req.query;
 
@@ -1214,7 +1299,7 @@ app.get("/api/finance-manager/region-wise-customers-by-cash-received", async (re
       });
     }
 
-    const data = await fetchRegionCustomersByCashReceivedForBM({
+    const data = await fetchRegionTotalProductsFromTotalSalesForBMBigQuery({
       startDate,
       endDate,
       regionId,
@@ -1225,7 +1310,7 @@ app.get("/api/finance-manager/region-wise-customers-by-cash-received", async (re
       data,
     });
   } catch (error) {
-    console.error("Error in /api/finance-manager/region-wise-customers-by-cash-received:", error);
+    console.error("Error in /api/finance-manager/region-wise-total-products-sales-history-bigquery:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
@@ -1233,7 +1318,125 @@ app.get("/api/finance-manager/region-wise-customers-by-cash-received", async (re
   }
 });
 
-app.get("/api/finance-manager/customers-by-payment-type", async (req, res) => {
+// app.get("/api/finance-manager/customers-by-cash-received", async (req, res) => {
+//   try {
+//     const { startDate, endDate } = req.query;
+// 
+//     if (!startDate || !endDate) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "startDate and endDate are required query parameters",
+//       });
+//     }
+// 
+//     const data = await fetchGlobalCustomersByCashReceivedForHC({
+//       startDate,
+//       endDate,
+//     });
+// 
+//     return res.status(200).json({
+//       success: true,
+//       data,
+//     });
+//   } catch (error) {
+//     console.error("Error in /api/finance-manager/customers-by-cash-received:", error);
+//     return res.status(500).json({
+//       success: false,
+//       message: error.message,
+//     });
+//   }
+// });
+
+// app.get("/api/finance-manager/region-wise-customers-by-cash-received", async (req, res) => {
+//   try {
+//     const { startDate, endDate, regionId } = req.query;
+// 
+//     if (!startDate || !endDate || !regionId) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "startDate, endDate and regionId are required query parameters",
+//       });
+//     }
+// 
+//     const data = await fetchRegionCustomersByCashReceivedForBM({
+//       startDate,
+//       endDate,
+//       regionId,
+//     });
+// 
+//     return res.status(200).json({
+//       success: true,
+//       data,
+//     });
+//   } catch (error) {
+//     console.error("Error in /api/finance-manager/region-wise-customers-by-cash-received:", error);
+//     return res.status(500).json({
+//       success: false,
+//       message: error.message,
+//     });
+//   }
+// });
+
+app.get("/api/finance-manager/customers-by-cash-received-bigquery", async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate and endDate are required query parameters",
+      });
+    }
+
+    const data = await fetchGlobalCustomersByCashReceivedForHCBigQuery({
+      startDate,
+      endDate,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/customers-by-cash-received-bigquery:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/region-wise-customers-by-cash-received-bigquery", async (req, res) => {
+  try {
+    const { startDate, endDate, regionId } = req.query;
+
+    if (!startDate || !endDate || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchRegionCustomersByCashReceivedForBMBigQuery({
+      startDate,
+      endDate,
+      regionId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-customers-by-cash-received-bigquery:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/customers-by-payment-type-bigquery", async (req, res) => {
   try {
     const { startDate, endDate, fromWhere } = req.query;
 
@@ -1244,7 +1447,7 @@ app.get("/api/finance-manager/customers-by-payment-type", async (req, res) => {
       });
     }
 
-    const data = await fetchGlobalCustomersByPaymentType({
+    const data = await fetchGlobalCustomersByPaymentTypeBigQuery({
       startDate,
       endDate,
       fromWhere,
@@ -1255,7 +1458,7 @@ app.get("/api/finance-manager/customers-by-payment-type", async (req, res) => {
       data,
     });
   } catch (error) {
-    console.error("Error in /api/finance-manager/customers-by-payment-type:", error);
+    console.error("Error in /api/finance-manager/customers-by-payment-type-bigquery:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
@@ -1263,7 +1466,37 @@ app.get("/api/finance-manager/customers-by-payment-type", async (req, res) => {
   }
 });
 
-app.get("/api/finance-manager/region-wise-customers-by-payment-type", async (req, res) => {
+// app.get("/api/finance-manager/customers-by-payment-type", async (req, res) => {
+//   try {
+//     const { startDate, endDate, fromWhere } = req.query;
+// 
+//     if (!startDate || !endDate || !fromWhere) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "startDate, endDate and fromWhere are required query parameters",
+//       });
+//     }
+// 
+//     const data = await fetchGlobalCustomersByPaymentType({
+//       startDate,
+//       endDate,
+//       fromWhere,
+//     });
+// 
+//     return res.status(200).json({
+//       success: true,
+//       data,
+//     });
+//   } catch (error) {
+//     console.error("Error in /api/finance-manager/customers-by-payment-type:", error);
+//     return res.status(500).json({
+//       success: false,
+//       message: error.message,
+//     });
+//   }
+// });
+
+app.get("/api/finance-manager/region-wise-customers-by-payment-type-bigquery", async (req, res) => {
   try {
     const { startDate, endDate, fromWhere, regionId } = req.query;
 
@@ -1274,7 +1507,7 @@ app.get("/api/finance-manager/region-wise-customers-by-payment-type", async (req
       });
     }
 
-    const data = await fetchRegionCustomersByPaymentTypeForBM({
+    const data = await fetchRegionCustomersByPaymentTypeForBMBigQuery({
       startDate,
       endDate,
       fromWhere,
@@ -1286,13 +1519,44 @@ app.get("/api/finance-manager/region-wise-customers-by-payment-type", async (req
       data,
     });
   } catch (error) {
-    console.error("Error in /api/finance-manager/region-wise-customers-by-payment-type:", error);
+    console.error("Error in /api/finance-manager/region-wise-customers-by-payment-type-bigquery:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
     });
   }
 });
+
+// app.get("/api/finance-manager/region-wise-customers-by-payment-type", async (req, res) => {
+//   try {
+//     const { startDate, endDate, fromWhere, regionId } = req.query;
+// 
+//     if (!startDate || !endDate || !fromWhere || !regionId) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "startDate, endDate, fromWhere and regionId are required query parameters",
+//       });
+//     }
+// 
+//     const data = await fetchRegionCustomersByPaymentTypeForBM({
+//       startDate,
+//       endDate,
+//       fromWhere,
+//       regionId,
+//     });
+// 
+//     return res.status(200).json({
+//       success: true,
+//       data,
+//     });
+//   } catch (error) {
+//     console.error("Error in /api/finance-manager/region-wise-customers-by-payment-type:", error);
+//     return res.status(500).json({
+//       success: false,
+//       message: error.message,
+//     });
+//   }
+// });
 
 app.get("/api/finance-manager/shortage-or-excess", async (req, res) => {
   try {
@@ -1432,6 +1696,58 @@ app.get("/api/finance-manager/region-wise-customers-credit", async (req, res) =>
     });
   } catch (error) {
     console.error("Error in /api/finance-manager/region-wise-customers-credit:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/customers-credit-bigquery", async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate and endDate are required query parameters",
+      });
+    }
+
+    const data = await fetchCustomersCreditBigQuery({ startDate, endDate });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/customers-credit-bigquery:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/region-wise-customers-credit-bigquery", async (req, res) => {
+  try {
+    const { startDate, endDate, regionId } = req.query;
+
+    if (!startDate || !endDate || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchCustomersCreditForBMBigQuery({ startDate, endDate, regionId });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-customers-credit-bigquery:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
@@ -1649,6 +1965,9 @@ app.post("/api/admin/rescheduled-orders-status-counts", fetchRescheduledOrdersSt
 
 const PORT = process.env.PORT || 8080;
 
-app.listen(PORT, "0.0.0.0", () => {
+const server = app.listen(PORT, "0.0.0.0", () => {
   console.log(`Server running on port ${PORT}`);
 });
+
+server.timeout = 10 * 60 * 1000;
+server.keepAliveTimeout = 10 * 60 * 1000;

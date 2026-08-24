@@ -9,6 +9,11 @@ if (!admin.apps.length) {
 }
 
 const db = admin.firestore();
+try {
+  db.settings({ preferRest: true, ignoreUndefinedProperties: true });
+} catch (e) {
+  // Settings already initialized
+}
 
 module.exports = admin;        // keeps all existing files working
 module.exports.db = db;  

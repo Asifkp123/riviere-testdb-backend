@@ -13,7 +13,7 @@ module.exports = async function updateFiveGallonStock(req, res) {
             route,
             loginJobRole,
             regionId,
-            freshCoolerProductId
+           
         } = req.body;
 
         // ===============================
@@ -31,8 +31,7 @@ module.exports = async function updateFiveGallonStock(req, res) {
         if (!regionId || typeof regionId !== "string")
             return res.status(400).json({ error: "Invalid regionId" });
 
-        if (!freshCoolerProductId || typeof freshCoolerProductId !== "string")
-            return res.status(400).json({ error: "Invalid freshCoolerProductId" });
+      
 
         // ===============================
         // 3️⃣ DATE SETUP
@@ -468,26 +467,10 @@ module.exports = async function updateFiveGallonStock(req, res) {
                 }
             }
 
-            const couponsMap = data['COUPON_DATA'];
-            if (couponsMap && typeof couponsMap === 'object') {
-                for (const [key, couponData] of Object.entries(couponsMap)) {
-                    const name = couponData['NAME'] ?? '';
-                    let quantity = 0;
-                    if (typeof couponData['QUANTITY'] === 'number') {
-                        quantity = Math.trunc(couponData['QUANTITY']);
-                    }
-                    if (name.includes('J Coupon- 28+Cooler') || name.includes('U Coupon Cooler - 11')) {
-                        allBillProducts[freshCoolerProductId] = "NIL";
-                        couponPlusCoolerQuantity += quantity;
-                    }
-                }
-            }
+            
         }
 
-        if (Object.prototype.hasOwnProperty.call(allBillProducts, freshCoolerProductId)) {
-            productSalesMap[freshCoolerProductId] =
-                (productSalesMap[freshCoolerProductId] ?? 0) + couponPlusCoolerQuantity;
-        }
+      
 
         console.log(`PROCESS SUCCESS | READ #5 | STOCK_TRANSFER Bill Docs | otherProductsFound=${Object.keys(allBillProducts).length} | couponPlusCoolerQuantity=${couponPlusCoolerQuantity}`);
 
