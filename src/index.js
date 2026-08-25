@@ -135,7 +135,8 @@ app.use(cors({
   ],
   exposedHeaders: ["Content-Length", "X-Requested-With"]
 }));
-app.use(express.json()); 
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ limit: "50mb", extended: true }));
 app.post("/api/fetch-cashier-settlement-report", fetchCashierSettlementReport);
 app.post("/api/fetch-credit-settlement-report", fetchCreditSettlementGm);
 app.post("/api/increment-receiver-stock-driver-test", incrementReceiverStockDriverTest);
@@ -147,9 +148,6 @@ app.use(compression({
   threshold: 0
 }));
 // app.use(cors());
-
-
-app.use(express.json());
 
 app.get("/api/today-delivery-overview", async (req, res) => {
   try {
