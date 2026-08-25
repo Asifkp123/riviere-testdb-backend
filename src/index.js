@@ -105,6 +105,10 @@ const priceFocExcelGM = require("./general_manager/price_foc_excel_GM");
 const priceFocExcelAdmin = require("./admin/price_foc_excel_admin.js");
 const { fetchCancelledOrdersStatusCounts } = require("./admin/fetchCancelledOrdersStatusCounts");
 const { fetchRescheduledOrdersStatusCounts } = require("./admin/fetchRescheduledOrdersStatusCounts");
+const { fetchBuildingNamesBigQuery } = require("./admin/fetchBuildingNamesBigQuery");
+const { fetchLocationsByRegionBigQuery } = require("./admin/fetchLocationsByRegionBigQuery");
+const { fetchActivityCountBigQuery } = require("./admin/fetchActivityCountBigQuery");
+const { fetchTicketCountsBigQuery } = require("./admin/fetchTicketCountsBigQuery");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
 const incrementReceiverStockDriverTest = require("./Driver-StockUpdating-Testing/incrementReceiverStockDriver-Test");
@@ -1962,6 +1966,18 @@ app.post("/api/admin/cancelled-orders-status-counts", fetchCancelledOrdersStatus
 
 app.get("/api/admin/rescheduled-orders-status-counts", fetchRescheduledOrdersStatusCounts);
 app.post("/api/admin/rescheduled-orders-status-counts", fetchRescheduledOrdersStatusCounts);
+
+app.get("/api/admin/fetch-building-names-bigquery", fetchBuildingNamesBigQuery);
+app.post("/api/admin/fetch-building-names-bigquery", fetchBuildingNamesBigQuery);
+
+app.get("/api/admin/fetch-locations-by-region-bigquery", fetchLocationsByRegionBigQuery);
+app.post("/api/admin/fetch-locations-by-region-bigquery", fetchLocationsByRegionBigQuery);
+
+app.get("/api/admin/fetch-activity-count-bigquery", fetchActivityCountBigQuery);
+app.post("/api/admin/fetch-activity-count-bigquery", fetchActivityCountBigQuery);
+
+app.get("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
+app.post("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
 
 const PORT = process.env.PORT || 8080;
 

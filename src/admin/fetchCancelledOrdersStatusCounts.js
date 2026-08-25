@@ -35,7 +35,7 @@ async function fetchCancelledOrdersStatusCounts(req, res) {
     }
 
     const sqlQuery = `
-      WITH latest_logs AS (
+      WITH logs_parsed AS (
         SELECT
           JSON_VALUE(data, '$.CALL_TYPE') AS CALL_TYPE,
           JSON_VALUE(data, '$.PHONE_ORDER_STATUS') AS PHONE_ORDER_STATUS,
@@ -79,7 +79,7 @@ async function fetchCancelledOrdersStatusCounts(req, res) {
           AND PHONE_ORDER_STATUS = 'CANCELLED'
           AND (CANCELLED_BY_DESIGNATION IS NULL OR CANCELLED_BY_DESIGNATION != 'Customer Care')
         ) AS cancelledOrders_TotalCount
-      FROM latest_logs
+      FROM logs_parsed
     `;
 
     const options = {
