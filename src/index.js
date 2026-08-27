@@ -121,6 +121,15 @@ const creditSettlementReportExcelGM = require("./general_manager/credit_settleme
 const creditSettlementReportExcelBM = require("./branch_manager/credit_settlement_report_excel_BM");
 const settlementReportExcelHC = require("./head_cashier/settlement_report_excel_HC");
 const creditSettlementReportExcelHC = require("./head_cashier/credit_settlement_report_excel_HC");
+const fetchSalesReport = require("./salesMan/fetchSalesReport");
+const fetchCreditAmount = require("./salesMan/fetchCreditAmount"); 
+const getDriverStockHome = require("./salesMan/getDriverStockHome"); 
+const fetchServiceAgreementsForSalesMan = require("./salesMan/fetchServiceAgreementsForSalesMan"); 
+
+
+console.log("fetchSalesReport:", typeof fetchSalesReport);
+console.log("fetchCreditAmount:", typeof fetchCreditAmount);
+console.log("getDriverStockHome:", typeof getDriverStockHome);
 const app = express();
 app.use(cors({
   origin: true,
@@ -141,6 +150,10 @@ app.post("/api/fetch-cashier-settlement-report", fetchCashierSettlementReport);
 app.post("/api/fetch-credit-settlement-report", fetchCreditSettlementGm);
 app.post("/api/increment-receiver-stock-driver-test", incrementReceiverStockDriverTest);
 app.post("/api/increment-in-stock-executive-test", incrementInStockExecutiveTest);
+app.post("/api/fetch-sales-report", fetchSalesReport);
+app.post("/api/fetch-credit-amount", fetchCreditAmount); 
+app.post("/api/get-driver-stock-home", getDriverStockHome);
+app.post("/api/fetch-service-agreements-salesman", fetchServiceAgreementsForSalesMan); 
 
 
 app.use(compression({
