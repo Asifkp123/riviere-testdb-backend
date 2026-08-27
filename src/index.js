@@ -109,6 +109,7 @@ const { fetchBuildingNamesBigQuery } = require("./admin/fetchBuildingNamesBigQue
 const { fetchLocationsByRegionBigQuery } = require("./admin/fetchLocationsByRegionBigQuery");
 const { fetchActivityCountBigQuery } = require("./admin/fetchActivityCountBigQuery");
 const { fetchTicketCountsBigQuery } = require("./admin/fetchTicketCountsBigQuery");
+const fetchServiceAgreementsBigQuery = require("./admin/fetchServiceAgreementsBigQuery");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
 const incrementReceiverStockDriverTest = require("./Driver-StockUpdating-Testing/incrementReceiverStockDriver-Test");
@@ -1989,6 +1990,56 @@ app.post("/api/admin/fetch-activity-count-bigquery", fetchActivityCountBigQuery)
 
 app.get("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
 app.post("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
+
+app.get("/api/admin/service-agreements-report-bigquery", async (req, res) => {
+    try {
+        const {
+            startDate,
+            endDate,
+            regionQuery,
+            salesManQuery,
+            customerTypeQuery,
+            serviceDayQuery,
+            routeNumber,
+            productName,
+            staffType,
+            serviceAgreementType,
+            searchText,
+            page,
+            pageSize,
+        } = req.query;
+
+        const result = await fetchServiceAgreementsBigQuery({
+            startDate,
+            endDate,
+            regionQuery,
+            salesManQuery,
+            customerTypeQuery,
+            serviceDayQuery,
+            routeNumber,
+            productName,
+            staffType,
+            serviceAgreementType,
+            searchText,
+            page,
+            pageSize,
+        });
+
+        res.status(200).json({
+            success: true,
+            data: result.data,
+            totalCount: result.totalCount,
+            totalPages: result.totalPages,
+            currentPage: result.currentPage,
+            pageSize: result.pageSize,
+        });
+    } catch (error) {
+        console.error("Error in service agreements report BigQuery:", error);
+        if (!res.headersSent) {
+            res.status(500).json({ success: false, message: error.message });
+        }
+    }
+});
 
 const PORT = process.env.PORT || 8080;
 
