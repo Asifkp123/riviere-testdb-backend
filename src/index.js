@@ -19,6 +19,7 @@ const { fetchSalesClearance, deleteSaleBackend } = require("./sales-clearance");
 const decrementInStockTest = require("./decrementInStockTest");
 const searchCustomersOrBuildingInDriver = require("./customer-building-search-in-driver");
 const selectAllCustomersId = require("./fetchAllCustomerIdBulkChange");
+const { fetchPendingTasksHeaderCount } = require("./pendingTasksHeaderCount");
 const { fetchInitialCouponCustomers, fetchCouponCustomerAtPage } = require("./fetch-coupon-customer-report-fetch"); // ADD THIS LINE
 const updateFiveGallonStockTest = require("./updateFivegallonStockTest");
 const customerRoutes = require("./customer-excel-downloade/customerRoutes");
@@ -67,6 +68,7 @@ const fetchDeliveryOrderReport = require("./store_manager/fetchDeliveryOrderRepo
 const downloadDeliveryOrderReportExcel = require("./store_manager/downloadDeliveryOrderReportExcel");
 const updateAgreementReportExcel = require("./update-agreement-report-excel");
 const dsrClearanceExcelAdmin = require("./dsr-clearance-excel");
+const customerCareActivitiesReportExcel = require("./customer-care-activities-report-excel");
 const bulkChangeExcel = require("./bulk-change-excel");
 const { customersPortalHandler, upload } = require("./CustomersPortal/customersPortal")
 const fetchAllSalesCountAndAmounts = require("./finance_manager/fetchAllSalesCountAndAmounts");
@@ -110,6 +112,13 @@ const fetchCouponSalesForBM = require("./branch_manager/fetchCouponSalesForBM");
 const priceFocExcel = require("./branch_manager/price_foc_excel");
 const priceFocExcelGM = require("./general_manager/price_foc_excel_GM");
 const priceFocExcelAdmin = require("./admin/price_foc_excel_admin.js");
+const { fetchCancelledOrdersStatusCounts } = require("./admin/fetchCancelledOrdersStatusCounts");
+const { fetchRescheduledOrdersStatusCounts } = require("./admin/fetchRescheduledOrdersStatusCounts");
+const { fetchBuildingNamesBigQuery } = require("./admin/fetchBuildingNamesBigQuery");
+const { fetchLocationsByRegionBigQuery } = require("./admin/fetchLocationsByRegionBigQuery");
+const { fetchActivityCountBigQuery } = require("./admin/fetchActivityCountBigQuery");
+const { fetchTicketCountsBigQuery } = require("./admin/fetchTicketCountsBigQuery");
+const fetchServiceAgreementsBigQuery = require("./admin/fetchServiceAgreementsBigQuery");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
 const incrementReceiverStockDriverTest = require("./Driver-StockUpdating-Testing/incrementReceiverStockDriver-Test");
@@ -122,6 +131,15 @@ const creditSettlementReportExcelGM = require("./general_manager/credit_settleme
 const creditSettlementReportExcelBM = require("./branch_manager/credit_settlement_report_excel_BM");
 const settlementReportExcelHC = require("./head_cashier/settlement_report_excel_HC");
 const creditSettlementReportExcelHC = require("./head_cashier/credit_settlement_report_excel_HC");
+const fetchSalesReport = require("./salesMan/fetchSalesReport");
+const fetchCreditAmount = require("./salesMan/fetchCreditAmount"); 
+const getDriverStockHome = require("./salesMan/getDriverStockHome"); 
+const fetchServiceAgreementsForSalesMan = require("./salesMan/fetchServiceAgreementsForSalesMan"); 
+
+
+console.log("fetchSalesReport:", typeof fetchSalesReport);
+console.log("fetchCreditAmount:", typeof fetchCreditAmount);
+console.log("getDriverStockHome:", typeof getDriverStockHome);
 const app = express();
 app.use(cors({
   origin: true,
@@ -136,11 +154,16 @@ app.use(cors({
   ],
   exposedHeaders: ["Content-Length", "X-Requested-With"]
 }));
-app.use(express.json()); 
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ limit: "50mb", extended: true }));
 app.post("/api/fetch-cashier-settlement-report", fetchCashierSettlementReport);
 app.post("/api/fetch-credit-settlement-report", fetchCreditSettlementGm);
 app.post("/api/increment-receiver-stock-driver-test", incrementReceiverStockDriverTest);
 app.post("/api/increment-in-stock-executive-test", incrementInStockExecutiveTest);
+app.post("/api/fetch-sales-report", fetchSalesReport);
+app.post("/api/fetch-credit-amount", fetchCreditAmount); 
+app.post("/api/get-driver-stock-home", getDriverStockHome);
+app.post("/api/fetch-service-agreements-salesman", fetchServiceAgreementsForSalesMan); 
 
 
 app.use(compression({
@@ -150,7 +173,10 @@ app.use(compression({
 // app.use(cors());
 
 
-app.use(express.json());
+app.use(express.json(
+
+  
+));
 
 app.get("/api/today-delivery-overview", async (req, res) => {
   try {
@@ -251,6 +277,8 @@ app.use("/api/same-customers/report", sameCustomerReportExcel);
 app.use("/api/update-agreement/report", updateAgreementReportExcel);
 app.use("/api/dsr-clearance-admin/report", dsrClearanceExcelAdmin);
 app.use("/api/bulk-change/report", bulkChangeExcel);
+app.use("/api/customer-care/activities/report", customerCareActivitiesReportExcel);
+app.use("/api/activities/report", customerCareActivitiesReportExcel);
 app.use("/api/price-foc", priceFocExcel);
 app.use("/api/price-foc-gm", priceFocExcelGM);//sreerag
 app.use("/api/price-foc-admin", priceFocExcelAdmin);
@@ -2109,6 +2137,77 @@ app.get("/api/general-manager/coupon-sales", async (req, res) => {
       message: error.message,
     });
   }
+});
+
+app.post("/api/pending-tasks-header-count", fetchPendingTasksHeaderCount);
+app.get("/api/pending-tasks-header-count", fetchPendingTasksHeaderCount);
+
+app.get("/api/admin/cancelled-orders-status-counts", fetchCancelledOrdersStatusCounts);
+app.post("/api/admin/cancelled-orders-status-counts", fetchCancelledOrdersStatusCounts);
+
+app.get("/api/admin/rescheduled-orders-status-counts", fetchRescheduledOrdersStatusCounts);
+app.post("/api/admin/rescheduled-orders-status-counts", fetchRescheduledOrdersStatusCounts);
+
+app.get("/api/admin/fetch-building-names-bigquery", fetchBuildingNamesBigQuery);
+app.post("/api/admin/fetch-building-names-bigquery", fetchBuildingNamesBigQuery);
+
+app.get("/api/admin/fetch-locations-by-region-bigquery", fetchLocationsByRegionBigQuery);
+app.post("/api/admin/fetch-locations-by-region-bigquery", fetchLocationsByRegionBigQuery);
+
+app.get("/api/admin/fetch-activity-count-bigquery", fetchActivityCountBigQuery);
+app.post("/api/admin/fetch-activity-count-bigquery", fetchActivityCountBigQuery);
+
+app.get("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
+app.post("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
+
+app.get("/api/admin/service-agreements-report-bigquery", async (req, res) => {
+    try {
+        const {
+            startDate,
+            endDate,
+            regionQuery,
+            salesManQuery,
+            customerTypeQuery,
+            serviceDayQuery,
+            routeNumber,
+            productName,
+            staffType,
+            serviceAgreementType,
+            searchText,
+            page,
+            pageSize,
+        } = req.query;
+
+        const result = await fetchServiceAgreementsBigQuery({
+            startDate,
+            endDate,
+            regionQuery,
+            salesManQuery,
+            customerTypeQuery,
+            serviceDayQuery,
+            routeNumber,
+            productName,
+            staffType,
+            serviceAgreementType,
+            searchText,
+            page,
+            pageSize,
+        });
+
+        res.status(200).json({
+            success: true,
+            data: result.data,
+            totalCount: result.totalCount,
+            totalPages: result.totalPages,
+            currentPage: result.currentPage,
+            pageSize: result.pageSize,
+        });
+    } catch (error) {
+        console.error("Error in service agreements report BigQuery:", error);
+        if (!res.headersSent) {
+            res.status(500).json({ success: false, message: error.message });
+        }
+    }
 });
 
 const PORT = process.env.PORT || 8080;
