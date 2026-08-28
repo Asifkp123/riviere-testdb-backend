@@ -86,16 +86,25 @@ const fetchGlobalCustomersByPaymentTypeBigQuery = require("./finance_manager/fet
 const fetchRegionCustomersByPaymentTypeForBM = require("./finance_manager/fetchCustomersByPaymentTypeForBM");
 const fetchRegionCustomersByPaymentTypeForBMBigQuery = require("./finance_manager/fetchCustomersByPaymentTypeForBMBigQuery");
 const fetchGlobalShortageOrExcess = require("./finance_manager/fetchShortageOrExcess");
+const fetchGlobalShortageOrExcessBigQuery = require("./finance_manager/fetchShortageOrExcessBigQuery");
 const fetchRegionShortageOrExcessForBM = require("./finance_manager/fetchShortageOrExcessForBM");
+const fetchRegionShortageOrExcessForBMBigQuery = require("./finance_manager/fetchShortageOrExcessForBMBigQuery");
 const fetchCouponReportsFM = require("./finance_manager/fetchCouponReportsFM");
+const fetchCouponReportsBigQuery = require("./finance_manager/fetchCouponReportsBigQuery");
 const fetchCustomersCredit = require("./finance_manager/fetchCustomersCredit");
 const fetchCustomersCreditBigQuery = require("./finance_manager/fetchCustomersCreditBigQuery");
 const fetchCustomersCreditForBM = require("./finance_manager/fetchCustomersCreditForBM");
 const fetchCustomersCreditForBMBigQuery = require("./finance_manager/fetchCustomersCreditForBMBigQuery");
 const fetchDepositReturns = require("./finance_manager/fetchDepositReturns");
 const fetchDepositReturnsForBM = require("./finance_manager/fetchDepositReturnsForBM");
+const fetchDepositReturnsBigQuery = require("./finance_manager/fetchDepositReturnsBigQuery");
+const fetchDepositReturnsForBMBigQuery = require("./finance_manager/fetchDepositReturnsForBMBigQuery");
 const fetchCouponBookSalesForFinAll = require("./finance_manager/fetchCouponBookSalesForFinAll");
+const fetchCouponBookSalesForFinAllBigQuery = require("./finance_manager/fetchCouponBookSalesForFinAllBigQuery");
 const fetchCouponBookSalesForCash = require("./finance_manager/fetchCouponBookSalesForCash");
+const fetchCouponBookSalesForCashBigQuery = require("./finance_manager/fetchCouponBookSalesForCashBigQuery");
+const fetchCouponBookSalesRouteOrUser = require("./cashier_region_sale_report/fetchCouponBookSales");
+const fetchCouponBookSalesRouteOrUserBigQuery = require("./cashier_region_sale_report/fetchCouponBookSalesBigQuery");
 const fetchSalesCountAndAmountsByRegion = require("./branch_manager/fetchSalesCountAndAmountsByRegion");
 const fetchCouponSalesForBM = require("./branch_manager/fetchCouponSalesForBM");
 const priceFocExcel = require("./branch_manager/price_foc_excel");
@@ -876,6 +885,38 @@ app.get("/api/coupon-book-sales-cashier", async (req, res) => {
   }
 });
 
+app.get("/api/coupon-book-sales-user-route", async (req, res) => {
+  try {
+    console.log("API HIT: /api/coupon-book-sales-user-route", req.query);
+    const { userOrRouteId, isRoute, startDate, endDate, useBigQuery } = req.query;
+
+    if (!userOrRouteId || !startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "userOrRouteId, startDate and endDate are required query params",
+      });
+    }
+
+    let data;
+    if (useBigQuery === 'true') {
+      data = await fetchCouponBookSalesRouteOrUserBigQuery({ userOrRouteId, isRoute, startDate, endDate });
+    } else {
+      data = await fetchCouponBookSalesRouteOrUser({ userOrRouteId, isRoute, startDate, endDate });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/coupon-book-sales-user-route:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
 app.get("/api/deposit-returns-cashier", async (req, res) => {
   try {
     console.log("API HIT: /api/deposit-returns-cashier", req.query);
@@ -1613,6 +1654,67 @@ app.get("/api/finance-manager/region-wise-shortage-or-excess", async (req, res) 
   }
 });
 
+app.get("/api/finance-manager/shortage-or-excess-bigquery", async (req, res) => {
+  try {
+    const { startDate, endDate, type } = req.query;
+
+    if (!type) {
+      return res.status(400).json({
+        success: false,
+        message: "type is a required query parameter",
+      });
+    }
+
+    const data = await fetchGlobalShortageOrExcessBigQuery({
+      startDate,
+      endDate,
+      type,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/shortage-or-excess-bigquery:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/region-wise-shortage-or-excess-bigquery", async (req, res) => {
+  try {
+    const { startDate, endDate, type, regionId } = req.query;
+
+    if (!type || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "type and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchRegionShortageOrExcessForBMBigQuery({
+      startDate,
+      endDate,
+      type,
+      regionId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-shortage-or-excess-bigquery:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
 app.get("/api/finance-manager/coupon-reports", async (req, res) => {
   try {
     const { startDate, endDate, regionID, from, staffId } = req.query;
@@ -1638,6 +1740,38 @@ app.get("/api/finance-manager/coupon-reports", async (req, res) => {
     });
   } catch (error) {
     console.error("Error in /api/finance-manager/coupon-reports:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/coupon-reports-bigquery", async (req, res) => {
+  try {
+    const { startDate, endDate, regionID, from, staffId } = req.query;
+
+    if (!startDate || !endDate || !from) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and from are required query parameters",
+      });
+    }
+
+    const data = await fetchCouponReportsBigQuery({
+      startDate,
+      endDate,
+      regionID: regionID || "",
+      from,
+      staffId: staffId || "",
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/coupon-reports-bigquery:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
@@ -1751,7 +1885,7 @@ app.get("/api/finance-manager/region-wise-customers-credit-bigquery", async (req
 
 app.get("/api/finance-manager/deposit-returns", async (req, res) => {
   try {
-    const { startDate, endDate, fromWhere } = req.query;
+    const { startDate, endDate, fromWhere, useBigQuery } = req.query;
 
     if (!startDate || !endDate) {
       return res.status(400).json({
@@ -1760,11 +1894,20 @@ app.get("/api/finance-manager/deposit-returns", async (req, res) => {
       });
     }
 
-    const data = await fetchDepositReturns({
-      fromWhere: fromWhere || "",
-      startDate,
-      endDate,
-    });
+    let data;
+    if (useBigQuery === 'true') {
+      data = await fetchDepositReturnsBigQuery({
+        fromWhere: fromWhere || "",
+        startDate,
+        endDate,
+      });
+    } else {
+      data = await fetchDepositReturns({
+        fromWhere: fromWhere || "",
+        startDate,
+        endDate,
+      });
+    }
 
     return res.status(200).json({
       success: true,
@@ -1781,7 +1924,7 @@ app.get("/api/finance-manager/deposit-returns", async (req, res) => {
 
 app.get("/api/finance-manager/region-wise-deposit-returns", async (req, res) => {
   try {
-    const { startDate, endDate, regionId } = req.query;
+    const { startDate, endDate, regionId, useBigQuery } = req.query;
 
     if (!startDate || !endDate || !regionId) {
       return res.status(400).json({
@@ -1790,7 +1933,12 @@ app.get("/api/finance-manager/region-wise-deposit-returns", async (req, res) => 
       });
     }
 
-    const data = await fetchDepositReturnsForBM({ startDate, endDate, regionId });
+    let data;
+    if (useBigQuery === 'true') {
+      data = await fetchDepositReturnsForBMBigQuery({ startDate, endDate, regionId });
+    } else {
+      data = await fetchDepositReturnsForBM({ startDate, endDate, regionId });
+    }
 
     return res.status(200).json({
       success: true,
@@ -1807,7 +1955,7 @@ app.get("/api/finance-manager/region-wise-deposit-returns", async (req, res) => 
 
 app.get("/api/finance-manager/coupon-book-sales", async (req, res) => {
   try {
-    const { startDate, endDate } = req.query;
+    const { startDate, endDate, useBigQuery } = req.query;
 
     if (!startDate || !endDate) {
       return res.status(400).json({
@@ -1816,7 +1964,12 @@ app.get("/api/finance-manager/coupon-book-sales", async (req, res) => {
       });
     }
 
-    const data = await fetchCouponBookSalesForFinAll({ startDate, endDate });
+    let data;
+    if (useBigQuery === 'true') {
+      data = await fetchCouponBookSalesForFinAllBigQuery({ startDate, endDate });
+    } else {
+      data = await fetchCouponBookSalesForFinAll({ startDate, endDate });
+    }
 
     return res.status(200).json({
       success: true,
@@ -1835,7 +1988,7 @@ app.get("/api/finance-manager/coupon-book-sales", async (req, res) => {
 
 app.get("/api/finance-manager/region-wise-coupon-book-sales", async (req, res) => {
   try {
-    const { startDate, endDate, regionId, routeNumber } = req.query;
+    const { startDate, endDate, regionId, routeNumber, useBigQuery } = req.query;
 
     if (!startDate || !endDate || !regionId) {
       return res.status(400).json({
@@ -1844,12 +1997,22 @@ app.get("/api/finance-manager/region-wise-coupon-book-sales", async (req, res) =
       });
     }
 
-    const data = await fetchCouponBookSalesForCash({
-      regionId,
-      routeNumber: routeNumber || "",
-      startDate,
-      endDate,
-    });
+    let data;
+    if (useBigQuery === 'true') {
+      data = await fetchCouponBookSalesForCashBigQuery({
+        regionId,
+        routeNumber: routeNumber || "",
+        startDate,
+        endDate,
+      });
+    } else {
+      data = await fetchCouponBookSalesForCash({
+        regionId,
+        routeNumber: routeNumber || "",
+        startDate,
+        endDate,
+      });
+    }
 
 
 

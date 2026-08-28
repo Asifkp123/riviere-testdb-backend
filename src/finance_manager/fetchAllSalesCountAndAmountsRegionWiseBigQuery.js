@@ -170,16 +170,9 @@ LANGUAGE js AS """
             res.saleByCouponAmount += (r * l);
           }
         });
-      } else {
-        let c = toDouble(d.COUPON_COUNT);
-        let u = toDouble(d.COUPON_LEAF_PRICE);
-        if (c > 0 && u > 0) {
-          res.couponLeafCount += c;
-          res.saleByCouponAmount += (c * u);
-        }
       }
     }
-
+ 
     if (d.STATUS === 'COMPLETED' && toDouble(d.COUPON_AMOUNT) > 0) {
       res.hasCouponBook = true;
       let cData = null;
@@ -205,7 +198,7 @@ LANGUAGE js AS """
       }
       
       let tax = (d.TAX_CATEGORY || 'INCLUDING').toString().trim().toUpperCase();
-      let vat = toDouble(d.VAT_AMOUNT);
+      let vat = itemAmount * 0.05; // Matches frontend Dart calculation exactly
       if (tax === 'EXCLUDING' && itemAmount > 0 && vat > 0) {
         res.totalAmountWithVat += (itemAmount + vat);
       } else {
@@ -221,22 +214,22 @@ LANGUAGE js AS """
             SELECT
               SUM(CAST(JSON_VALUE(data, '$.SALES_AMOUNT_TOTAL_ONLY') AS FLOAT64)) AS sum_sales_amount_total,
               SUM(IF(EXISTS(SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.PAYMENT_TYPE')) p WHERE JSON_VALUE(p) = 'CARD'), CAST(JSON_VALUE(data, '$.CARD') AS FLOAT64), 0)) AS sum_card,
-              COUNTIF(CAST(JSON_VALUE(data, '$.CARD') AS FLOAT64) > 0) AS count_card,
+              COUNTIF(EXISTS(SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.PAYMENT_TYPE')) p WHERE JSON_VALUE(p) = 'CARD') AND CAST(JSON_VALUE(data, '$.CARD') AS FLOAT64) > 0) AS count_card,
               SUM(IF(JSON_VALUE(data, '$.CUSTOMER_CATEGORY') = 'Corporate Customer', CAST(JSON_VALUE(data, '$.GRAND_TOTAL') AS FLOAT64), 0)) AS sum_corp_grand_total,
               COUNTIF(JSON_VALUE(data, '$.CUSTOMER_CATEGORY') = 'Corporate Customer') AS count_corp,
               SUM(CAST(JSON_VALUE(data, '$.CASH') AS FLOAT64)) AS sum_cash,
               COUNTIF(CAST(JSON_VALUE(data, '$.CASH') AS FLOAT64) > 0) AS count_cash,
               SUM(IF(JSON_VALUE(data, '$.CREDIT_CUSTOMER') = 'YES' AND JSON_VALUE(data, '$.APPROVED_CREDIT_CUSTOMER') = 'YES', CAST(JSON_VALUE(data, '$.CREDIT') AS FLOAT64), 0)) AS sum_credit,
               COUNTIF(JSON_VALUE(data, '$.CREDIT_CUSTOMER') = 'YES' AND JSON_VALUE(data, '$.APPROVED_CREDIT_CUSTOMER') = 'YES') AS count_credit,
-              SUM(IF(JSON_VALUE(data, '$.STATUS') = 'COMPLETED', CAST(JSON_VALUE(data, '$.COUPON') AS FLOAT64), 0)) AS sum_coupon,
-              COUNTIF(JSON_VALUE(data, '$.STATUS') = 'COMPLETED' AND CAST(JSON_VALUE(data, '$.COUPON') AS FLOAT64) > 0) AS count_coupon,
+              SUM(IF(JSON_VALUE(data, '$.STATUS') = 'COMPLETED' AND EXISTS(SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.PAYMENT_TYPE')) p WHERE JSON_VALUE(p) = 'COUPON'), CAST(JSON_VALUE(data, '$.COUPON') AS FLOAT64), 0)) AS sum_coupon,
+              COUNTIF(JSON_VALUE(data, '$.STATUS') = 'COMPLETED' AND EXISTS(SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.PAYMENT_TYPE')) p WHERE JSON_VALUE(p) = 'COUPON') AND CAST(JSON_VALUE(data, '$.COUPON') AS FLOAT64) > 0) AS count_coupon,
               SUM(IF(JSON_VALUE(data, '$.STATUS') = 'COMPLETED', CAST(JSON_VALUE(data, '$.COUPON_AMOUNT') AS FLOAT64), 0)) AS sum_coupon_amount,
               COUNTIF(JSON_VALUE(data, '$.STATUS') = 'COMPLETED' AND CAST(JSON_VALUE(data, '$.COUPON_AMOUNT') AS FLOAT64) > 0) AS count_coupon_amount,
-              SUM(IF(CAST(JSON_VALUE(data, '$.LOST_AMOUNT') AS FLOAT64) > 0, CAST(JSON_VALUE(data, '$.LOST_AMOUNT') AS FLOAT64), 0)) AS sum_lost_amount,
+              SUM(IF(JSON_VALUE(data, '$.CREDIT_CUSTOMER') = 'YES' AND JSON_VALUE(data, '$.APPROVED_CREDIT_CUSTOMER') = 'YES' AND JSON_VALUE(data, '$.AGREEMENT_TYPE') = 'LOST', CAST(JSON_VALUE(data, '$.LOST_AMOUNT') AS FLOAT64), 0)) AS sum_lost_amount,
               SUM(IF(JSON_VALUE(data, '$.STATUS') = 'COMPLETED' AND JSON_VALUE(data, '$.CREDIT_CUSTOMER') = 'YES', CAST(JSON_VALUE(data, '$.RETURN_AMOUNT') AS FLOAT64), 0)) AS sum_return_amount,
               SUM(IF(JSON_VALUE(data, '$.TYPE') = 'COUPON_RECEIVED', CAST(JSON_VALUE(data, '$.CASH') AS FLOAT64), 0)) AS sum_coupon_received_cash,
-              SUM(IF(JSON_VALUE(data, '$.TYPE') = 'EXCESS_TRANSFER' AND JSON_VALUE(data, '$.FROM_TYPE') = 'CASH' AND JSON_VALUE(data, '$.STAFF_JOB_ROLE') IN ('Salesman', 'Driver'), CAST(JSON_VALUE(data, '$.TRANSFER_AMOUNT') AS FLOAT64), 0)) AS sum_transfer_cash,
-              SUM(IF(JSON_VALUE(data, '$.TYPE') = 'EXCESS_TRANSFER' AND JSON_VALUE(data, '$.FROM_TYPE') = 'CARD' AND JSON_VALUE(data, '$.STAFF_JOB_ROLE') IN ('Salesman', 'Driver'), CAST(JSON_VALUE(data, '$.TRANSFER_AMOUNT') AS FLOAT64), 0)) AS sum_transfer_card,
+              SUM(IF(JSON_VALUE(data, '$.TYPE') = 'EXCESS_TRANSFER' AND JSON_VALUE(data, '$.FROM_TYPE') = 'CASH', CAST(JSON_VALUE(data, '$.TRANSFER_AMOUNT') AS FLOAT64), 0)) AS sum_transfer_cash,
+              SUM(IF(JSON_VALUE(data, '$.TYPE') = 'EXCESS_TRANSFER' AND JSON_VALUE(data, '$.FROM_TYPE') = 'CARD', CAST(JSON_VALUE(data, '$.TRANSFER_AMOUNT') AS FLOAT64), 0)) AS sum_transfer_card,
               SUM(CAST(JSON_VALUE(data, '$.BANK_AMOUNT') AS FLOAT64)) AS sum_bank_amount,
               COUNTIF(CAST(JSON_VALUE(data, '$.BANK_AMOUNT') AS FLOAT64) > 0) AS count_bank_amount,
               SUM(IF(JSON_VALUE(data, '$.STATUS') = 'COMPLETED', CAST(JSON_VALUE(data, '$.COUPON_COUNT') AS FLOAT64), 0)) AS sum_coupon_count

@@ -50,6 +50,7 @@ async function fetchShortageOrExcessForBM({ type, regionId, startDate, endDate }
         .collection("SHORTAGE_OR_EXCESS")
         .where("TYPE", "==", type)
         .where("REGION_ID", "==", regionId)
+        .where("APPROVAL_STATUS", "in", ["PENDING", "REJECT"])
         .where("ADDED_DATE", ">=", startTimestamp)
         .where("ADDED_DATE", "<=", endTimestamp)
         .get();

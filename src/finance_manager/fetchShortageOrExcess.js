@@ -47,6 +47,7 @@ async function fetchShortageOrExcess({ type, startDate, endDate }) {
     const snapshot = await db
         .collection("SHORTAGE_OR_EXCESS")
         .where("TYPE", "==", type)
+        .where("APPROVAL_STATUS", "in", ["PENDING", "REJECT"])
         .where("ADDED_DATE", ">=", startTimestamp)
         .where("ADDED_DATE", "<=", endTimestamp)
         .get();
