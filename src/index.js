@@ -141,7 +141,10 @@ app.use(compression({
 // app.use(cors());
 
 
-app.use(express.json());
+app.use(express.json(
+
+  
+));
 
 app.get("/api/today-delivery-overview", async (req, res) => {
   try {
