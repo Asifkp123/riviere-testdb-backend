@@ -211,6 +211,9 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
         // FIVE_GALLON_BOTTLE
         if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
             const fg = data.FIVE_GALLON_BOTTLE;
+             const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
+                ? toDouble(fg.DEPOSIT_PRICE)
+                : 20.0;
             const totalQty = toInt(fg.TOTAL_COUNT || 0);
             const depositCount = toInt(fg.DEPOSIT || 0);
             const facilityCount = toInt(fg.FACILITY || 0);
@@ -236,7 +239,7 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
                     productsList.push({
                         productName: "Five Gallon Deposit",
                         category: "Five Gallon Deposit",
-                        price: 20.0,
+                        price:docDepositPrice,
                         qty: toDouble(depositCount),
                         agreementType,
                         plan: "",
@@ -250,7 +253,7 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
                     productsList.push({
                         productName: "Five Gallon Deposit(Lost)",
                         category: "Five Gallon Deposit",
-                        price: -20.0,
+                        price: -docDepositPrice,
                         qty: toDouble(depositCount),
                         agreementType,
                         plan: "",
@@ -264,7 +267,7 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
                     productsList.push({
                         productName: "Five Gallon Deposit",
                         category: "Five Gallon Deposit",
-                        price: 20.0,
+                        price: docDepositPrice,
                         qty: toDouble(depositCount),
                         agreementType,
                         plan: "",
@@ -454,6 +457,9 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
 
             if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
                 const fg = data.FIVE_GALLON_BOTTLE;
+                 const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
+                ? toDouble(fg.DEPOSIT_PRICE)
+                : 20.0;
                 const totalQty = toInt(fg.TOTAL_COUNT || 0);
 
                 if (totalQty > 0) {
@@ -576,6 +582,9 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
         // FIVE GALLON BOTTLE
         if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
             const fg = data.FIVE_GALLON_BOTTLE;
+             const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
+                ? toDouble(fg.DEPOSIT_PRICE)
+                : 20.0;
             const totalQty = toInt(fg.TOTAL_COUNT || 0);
             const depositCount = toInt(fg.DEPOSIT || 0);
             const facilityCount = toInt(fg.FACILITY || 0);
@@ -618,7 +627,7 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
                     productsList.push({
                         productName: "Five Gallon Deposit(cancel)",
                         category: "Five Gallon Deposit(cancel)",
-                        price: -20.0,
+                        price: -docDepositPrice,
                         qty: toDouble(depositCount),
                         agreementType,
                         plan: "",

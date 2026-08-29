@@ -243,6 +243,7 @@ async function fetchCustomersByPaymentTypeForHeadCashier({
         // FIVE_GALLON_BOTTLE
         if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
             const fg = data.FIVE_GALLON_BOTTLE;
+            
             const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
         ? toDouble(fg.DEPOSIT_PRICE)
         : 20.0;

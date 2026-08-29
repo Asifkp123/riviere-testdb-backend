@@ -169,6 +169,9 @@ async function fetchCustomersByCashReceivedForHC({ startDate, endDate }) {
         // FIVE GALLON BOTTLE
         if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
             const fg = data.FIVE_GALLON_BOTTLE;
+             const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
+                ? toDouble(fg.DEPOSIT_PRICE)
+                : 20.0;
             const totalQty = toInt(fg.TOTAL_COUNT || 0);
             const depositCount = toInt(fg.DEPOSIT || 0);
             const facilityCount = toInt(fg.FACILITY || 0);
@@ -191,7 +194,7 @@ async function fetchCustomersByCashReceivedForHC({ startDate, endDate }) {
                     productsList.push({
                         productName: "Five Gallon Bottle(Lost)",
                         category: "Five Gallon Bottle(Lost)",
-                        price: 20.0,
+                        price: docDepositPrice,
                         qty: toDouble(facilityCount),
                         agreementType,
                         plan: "",
@@ -205,7 +208,7 @@ async function fetchCustomersByCashReceivedForHC({ startDate, endDate }) {
                     productsList.push({
                         productName: "Five Gallon Deposit",
                         category: "Five Gallon Deposit",
-                        price: 20.0,
+                        price: docDepositPrice,
                         qty: toDouble(depositCount),
                         agreementType,
                         plan: "",
@@ -219,7 +222,7 @@ async function fetchCustomersByCashReceivedForHC({ startDate, endDate }) {
                     productsList.push({
                         productName: "Five Gallon Deposit",
                         category: "Five Gallon Deposit",
-                        price: -20.0,
+                        price: -docDepositPrice,
                         qty: toDouble(depositCount),
                         agreementType,
                         plan: "",
@@ -233,7 +236,7 @@ async function fetchCustomersByCashReceivedForHC({ startDate, endDate }) {
                     productsList.push({
                         productName: "Five Gallon Deposit",
                         category: "Five Gallon Deposit",
-                        price: 20.0,
+                        price: docDepositPrice,
                         qty: toDouble(depositCount),
                         agreementType,
                         plan: "",
@@ -419,6 +422,9 @@ async function fetchCustomersByCashReceivedForHC({ startDate, endDate }) {
 
                 if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
                     const fg = data.FIVE_GALLON_BOTTLE;
+                     const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
+                ? toDouble(fg.DEPOSIT_PRICE)
+                : 20.0;
                     const totalQty = toInt(fg.TOTAL_COUNT || 0);
                     const depositCount = toInt(fg.DEPOSIT || 0);
 
@@ -487,6 +493,9 @@ async function fetchCustomersByCashReceivedForHC({ startDate, endDate }) {
 
             if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
                 const fg = data.FIVE_GALLON_BOTTLE;
+                 const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
+                ? toDouble(fg.DEPOSIT_PRICE)
+                : 20.0;
                 const totalQty = toInt(fg.TOTAL_COUNT || 0);
                 if (totalQty > 0) {
                     productsList.push({
@@ -571,6 +580,9 @@ async function fetchCustomersByCashReceivedForHC({ startDate, endDate }) {
 
             if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
                 const fg = data.FIVE_GALLON_BOTTLE;
+                 const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
+                ? toDouble(fg.DEPOSIT_PRICE)
+                : 20.0;
                 const totalQty = toInt(fg.TOTAL_COUNT || 0);
                 if (totalQty > 0) {
                     productsList.push({
@@ -655,12 +667,15 @@ async function fetchCustomersByCashReceivedForHC({ startDate, endDate }) {
 
             if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
                 const fg = data.FIVE_GALLON_BOTTLE;
+                 const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
+                ? toDouble(fg.DEPOSIT_PRICE)
+                : 20.0;
                 const depositCount = toInt(fg.DEPOSIT || 0);
                 if (depositCount > 0) {
                     productsList.push({
                         productName: "Five Gallon Deposit",
                         category: "Five Gallon Deposit",
-                        price: -20.0,
+                        price: -docDepositPrice,
                         qty: toDouble(depositCount),
                         agreementType: "RETURN",
                         plan: "",
@@ -754,6 +769,9 @@ async function fetchCustomersByCashReceivedForHC({ startDate, endDate }) {
         // FIVE GALLON
         if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
             const fg = data.FIVE_GALLON_BOTTLE;
+             const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
+                ? toDouble(fg.DEPOSIT_PRICE)
+                : 20.0;
             const totalQty = toInt(fg.TOTAL_COUNT || 0);
             const depositCount = toInt(fg.DEPOSIT || 0);
             const facilityCount = toInt(fg.FACILITY || 0);
@@ -793,7 +811,7 @@ async function fetchCustomersByCashReceivedForHC({ startDate, endDate }) {
                     productsList.push({
                         productName: "Five Gallon Deposit(cancel)",
                         category: "Five Gallon Deposit(cancel)",
-                        price: -20.0,
+                        price: -docDepositPrice,
                         qty: toDouble(depositCount),
                         agreementType,
                         plan: "",

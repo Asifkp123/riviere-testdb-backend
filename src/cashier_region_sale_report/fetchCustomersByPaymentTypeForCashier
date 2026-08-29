@@ -273,6 +273,9 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
         // ---------------- FIVE GALLON ----------------
         if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
             const fg = { ...data.FIVE_GALLON_BOTTLE };
+             const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
+                ? toDouble(fg.DEPOSIT_PRICE)
+                : 20.0;
             const totalQty = toInt(fg.TOTAL_COUNT);
             const depositCount = toInt(fg.DEPOSIT);
             const mainQty = totalQty - depositCount;
@@ -298,7 +301,7 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
                     productsList.push({
                         productName: "Five Gallon Deposit",
                         category: "Five Gallon Deposit",
-                        price: 20.0,
+                        price: docDepositPrice,
                         qty: depositCount,
                         agreementType: agreementType,
                         plan: "",
@@ -312,7 +315,7 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
                     productsList.push({
                         productName: "Five Gallon Deposit(Lost)",
                         category: "Five Gallon Deposit",
-                        price: -20.0,
+                        price: -docDepositPrice,
                         qty: depositCount,
                         agreementType: agreementType,
                         plan: "",
@@ -326,7 +329,7 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
                     productsList.push({
                         productName: "Five Gallon Deposit",
                         category: "Five Gallon Deposit",
-                        price: 20.0,
+                        price: docDepositPrice,
                         qty: depositCount,
                         agreementType: agreementType,
                         plan: "",
@@ -548,6 +551,9 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
 
             if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
                 const fg = { ...data.FIVE_GALLON_BOTTLE };
+                 const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
+                ? toDouble(fg.DEPOSIT_PRICE)
+                : 20.0;
                 const totalQty = toInt(fg.TOTAL_COUNT);
 
                 if (totalQty > 0) {
@@ -644,6 +650,9 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
         // ---------------- FIVE GALLON ----------------
         if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
             const fg = { ...data.FIVE_GALLON_BOTTLE };
+             const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
+                ? toDouble(fg.DEPOSIT_PRICE)
+                : 20.0;
             const totalQty = toInt(fg.TOTAL_COUNT);
             const depositCount = toInt(fg.DEPOSIT);
             const facilityCount = toInt(fg.FACILITY);
@@ -686,7 +695,7 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
                     productsList.push({
                         productName: "Five Gallon Deposit(cancel)",
                         category: "Five Gallon Deposit(cancel)",
-                        price: -20.0,
+                        price: -docDepositPrice,
                         qty: depositCount,
                         agreementType: agreementType,
                         plan: "",
