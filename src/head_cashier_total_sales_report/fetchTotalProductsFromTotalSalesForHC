@@ -241,7 +241,9 @@ async function fetchTotalProductsFromTotalSalesForHC({
 
             if (agreementType === "NEW" || agreementType === "EXTRA") {
                 const deposit = Number(bottleData.DEPOSIT || 0);
-                const depositPrice = Number(bottleData.DEPOSIT_PRICE || 0);
+                  const depositPrice = (bottleData.DEPOSIT_PRICE !== undefined && bottleData.DEPOSIT_PRICE !== null && Number(bottleData.DEPOSIT_PRICE) > 0)
+                    ? Number(bottleData.DEPOSIT_PRICE)
+                    : 20.0;
                 const depositName = "Five Gallon Bottle Deposit";
 
                 if (!productMap[depositName]) {
