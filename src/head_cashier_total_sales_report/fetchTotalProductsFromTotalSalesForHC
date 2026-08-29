@@ -435,8 +435,8 @@ async function fetchTotalProductsFromTotalSalesForHC({
         if (details.length === 0) continue;
 
         const aggregated = aggregateDetailsByUnitPrice(details);
-        const filteredDetails = aggregated.filter((d) => {
-            const qty = d.quantity ?? d.deposit ?? 0;
+                const filteredDetails = aggregated.filter((d) => {
+            const qty = d.quantity || d.deposit || 0;
             return qty > 0;
         });
 
