@@ -88,6 +88,8 @@ async function fetchCustomerConsumptionBigQuery({
     page = 0,
     pageSize = 50,
     isExport = false,
+    isIndividual = false,
+    exactMatch = false,
 }) {
     console.log("========== fetchCustomerConsumptionBigQuery (Complete Filters) ==========");
 
@@ -370,17 +372,30 @@ async function fetchCustomerConsumptionBigQuery({
         queryParams.productName = productName.trim();
     }
 
-    // 22. TEXT SEARCH (ID, Name, Number, Phone, Bill)
+    // 22. TEXT SEARCH / INDIVIDUAL EXACT SEARCH (ID, Code, Name, Number, Phone, Bill)
     if (queryText && queryText.trim().length > 0) {
-        dynamicFilters += ` AND (
-            LOWER(JSON_VALUE(data, '$.CUSTOMER_NAME')) LIKE @queryPattern OR
-            LOWER(JSON_VALUE(data, '$.CUSTOMER_PHONE')) LIKE @queryPattern OR
-            LOWER(JSON_VALUE(data, '$.CUSTOMER_ID')) LIKE @queryPattern OR
-            LOWER(JSON_VALUE(data, '$.BILL_NUMBER')) LIKE @queryPattern OR
-            LOWER(JSON_VALUE(data, '$.BUILDING_NAME')) LIKE @queryPattern OR
-            LOWER(JSON_VALUE(data, '$.BUILDING_NUMBER')) LIKE @queryPattern
-        )`;
-        queryParams.queryPattern = `%${queryText.trim().toLowerCase()}%`;
+        const cleanQuery = queryText.trim().toLowerCase();
+        if (isIndividual || exactMatch) {
+            dynamicFilters += ` AND (
+                LOWER(JSON_VALUE(data, '$.CUSTOMER_ID')) = @exactQuery OR
+                LOWER(JSON_VALUE(data, '$.CUSTOMER_CODE')) = @exactQuery OR
+                LOWER(JSON_VALUE(data, '$.CUSTOMER_NAME')) = @exactQuery OR
+                LOWER(JSON_VALUE(data, '$.CUSTOMER_PHONE')) = @exactQuery OR
+                LOWER(JSON_VALUE(data, '$.PHONE_NUMBER')) = @exactQuery
+            )`;
+            queryParams.exactQuery = cleanQuery;
+        } else {
+            dynamicFilters += ` AND (
+                LOWER(JSON_VALUE(data, '$.CUSTOMER_NAME')) LIKE @queryPattern OR
+                LOWER(JSON_VALUE(data, '$.CUSTOMER_PHONE')) LIKE @queryPattern OR
+                LOWER(JSON_VALUE(data, '$.CUSTOMER_ID')) LIKE @queryPattern OR
+                LOWER(JSON_VALUE(data, '$.CUSTOMER_CODE')) LIKE @queryPattern OR
+                LOWER(JSON_VALUE(data, '$.BILL_NUMBER')) LIKE @queryPattern OR
+                LOWER(JSON_VALUE(data, '$.BUILDING_NAME')) LIKE @queryPattern OR
+                LOWER(JSON_VALUE(data, '$.BUILDING_NUMBER')) LIKE @queryPattern
+            )`;
+            queryParams.queryPattern = `%${cleanQuery}%`;
+        }
     }
 
     const paginationClause = isExport ? "" : "LIMIT @limit OFFSET @offset";

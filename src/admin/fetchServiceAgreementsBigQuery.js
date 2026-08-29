@@ -50,6 +50,7 @@ async function fetchServiceAgreementsBigQuery({
     searchText,
     page = 0,
     pageSize = 100,
+    isExport = false,
 }) {
     console.log("========== fetchServiceAgreementsBigQuery (Full-Text Search & Pagination) ==========");
 
@@ -61,8 +62,8 @@ async function fetchServiceAgreementsBigQuery({
     }
 
     const currentPage = Math.max(0, toInt(page, 0));
-    const limit = Math.max(1, toInt(pageSize, 100));
-    const offset = currentPage * limit;
+    const limit = isExport ? 1000000 : Math.max(1, toInt(pageSize, 100));
+    const offset = isExport ? 0 : currentPage * limit;
 
     const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())} 00:00:00`;
     const endOfDay = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())} 23:59:59`;
