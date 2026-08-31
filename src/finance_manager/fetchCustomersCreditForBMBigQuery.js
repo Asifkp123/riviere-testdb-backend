@@ -123,7 +123,7 @@ async function fetchCustomersCreditForBMBigQuery({ startDate, endDate, regionId 
                 productsList.push({
                     productName: "Five Gallon Deposit",
                     category: "Five Gallon Deposit",
-                    price: 20.0,
+                    price: docDepositPrice,
                     qty: toDouble(depositCount),
                     agreementType: "",
                     plan: "",

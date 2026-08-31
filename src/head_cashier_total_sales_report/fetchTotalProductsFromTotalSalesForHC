@@ -241,7 +241,9 @@ async function fetchTotalProductsFromTotalSalesForHC({
 
             if (agreementType === "NEW" || agreementType === "EXTRA") {
                 const deposit = Number(bottleData.DEPOSIT || 0);
-                const depositPrice = Number(bottleData.DEPOSIT_PRICE || 0);
+                  const depositPrice = (bottleData.DEPOSIT_PRICE !== undefined && bottleData.DEPOSIT_PRICE !== null && Number(bottleData.DEPOSIT_PRICE) > 0)
+                    ? Number(bottleData.DEPOSIT_PRICE)
+                    : 20.0;
                 const depositName = "Five Gallon Bottle Deposit";
 
                 if (!productMap[depositName]) {
@@ -433,8 +435,8 @@ async function fetchTotalProductsFromTotalSalesForHC({
         if (details.length === 0) continue;
 
         const aggregated = aggregateDetailsByUnitPrice(details);
-        const filteredDetails = aggregated.filter((d) => {
-            const qty = d.quantity ?? d.deposit ?? 0;
+                const filteredDetails = aggregated.filter((d) => {
+            const qty = d.quantity || d.deposit || 0;
             return qty > 0;
         });
 

@@ -109,9 +109,9 @@ async function fetchAllSalesCountAndAmountsRegionWise({ startDate, endDate, regi
             // 2: BILLS - CARD count
             db.collection("BILLS")
                 .where("REGION_ID", "==", regionId)
+                .where("PAYMENT_TYPE", "array-contains", "CARD")
                 .where("ADDED_BY_DATE", ">=", startOfDay)
                 .where("ADDED_BY_DATE", "<=", endOfDay)
-                .where("CARD", ">", 0)
                 .count()
                 .get(),
 
@@ -225,6 +225,7 @@ async function fetchAllSalesCountAndAmountsRegionWise({ startDate, endDate, regi
             db.collection("BILLS")
                 .where("REGION_ID", "==", regionId)
                 .where("STATUS", "==", "COMPLETED")
+                .where("PAYMENT_TYPE", "array-contains", "COUPON")
                 .where("ADDED_BY_DATE", ">=", startOfDay)
                 .where("ADDED_BY_DATE", "<=", endOfDay)
                 .aggregate({ sumVal: AggregateField.sum("COUPON") })
@@ -234,18 +235,20 @@ async function fetchAllSalesCountAndAmountsRegionWise({ startDate, endDate, regi
             db.collection("BILLS")
                 .where("REGION_ID", "==", regionId)
                 .where("STATUS", "==", "COMPLETED")
+                .where("PAYMENT_TYPE", "array-contains", "COUPON")
                 .where("ADDED_BY_DATE", ">=", startOfDay)
                 .where("ADDED_BY_DATE", "<=", endOfDay)
-                .where("COUPON", ">", 0)
                 .count()
                 .get(),
 
             // 17: BILLS - LOST_AMOUNT sum
             db.collection("BILLS")
                 .where("REGION_ID", "==", regionId)
+                .where("CREDIT_CUSTOMER", "==", "YES")
+                .where("APPROVED_CREDIT_CUSTOMER", "==", "YES")
+                .where("AGREEMENT_TYPE", "==", "LOST")
                 .where("ADDED_BY_DATE", ">=", startOfDay)
                 .where("ADDED_BY_DATE", "<=", endOfDay)
-                .where("LOST_AMOUNT", ">", 0)
                 .aggregate({ sumVal: AggregateField.sum("LOST_AMOUNT") })
                 .get(),
 
@@ -266,19 +269,16 @@ async function fetchAllSalesCountAndAmountsRegionWise({ startDate, endDate, regi
                 .where("ADDED_BY_DATE", "<=", endOfDay)
                 .where("TYPE", "==", "COUPON_RECEIVED")
                 .aggregate({ sumVal: AggregateField.sum("CASH") })
-                .get(),
-
-            // 20: BILLS - EXCESS_TRANSFER (CASH) TRANSFER_AMOUNT sum
+                .get(),            // 20: BILLS - EXCESS_TRANSFER (CASH) TRANSFER_AMOUNT sum
             db.collection("BILLS")
                 .where("REGION_ID", "==", regionId)
                 .where("ADDED_BY_DATE", ">=", startOfDay)
                 .where("ADDED_BY_DATE", "<=", endOfDay)
                 .where("TYPE", "==", "EXCESS_TRANSFER")
                 .where("FROM_TYPE", "==", "CASH")
-                .where('STAFF_JOB_ROLE', 'in', ['Salesman', 'Driver'])
                 .aggregate({ sumVal: AggregateField.sum('TRANSFER_AMOUNT') })
                 .get(),
-
+ 
             // 21: BILLS - EXCESS_TRANSFER (CARD) TRANSFER_AMOUNT sum
             db.collection("BILLS")
                 .where("REGION_ID", "==", regionId)
@@ -286,7 +286,6 @@ async function fetchAllSalesCountAndAmountsRegionWise({ startDate, endDate, regi
                 .where("ADDED_BY_DATE", "<=", endOfDay)
                 .where("TYPE", "==", "EXCESS_TRANSFER")
                 .where("FROM_TYPE", "==", "CARD")
-                .where('STAFF_JOB_ROLE', 'in', ['Salesman', 'Driver'])
                 .aggregate({ sumVal: AggregateField.sum('TRANSFER_AMOUNT') })
                 .get(),
             // 22: BILLS - ONLINE (BANK_AMOUNT) sum   ★ NEW
@@ -371,16 +370,6 @@ async function fetchAllSalesCountAndAmountsRegionWise({ startDate, endDate, regi
                         console.log(`Bill ${doc.id} → ${couponName} : ${redeemedCount} × ${leafPrice} = ${amount} AED`);
                     }
                 });
-            } else {
-                const couponCount = toDouble(data.COUPON_COUNT);
-                const unitPrice = toDouble(data.COUPON_LEAF_PRICE);
-
-                if (couponCount > 0 && unitPrice > 0) {
-                    const couponSaleAmount = couponCount * unitPrice;
-                    result.couponLeafCount += couponCount;
-                    result.saleByCouponAmount += couponSaleAmount;
-                    console.log(`Bill ${doc.id}: ${couponCount} bottles × ${unitPrice} = ${couponSaleAmount} AED`);
-                }
             }
         });
 
@@ -528,8 +517,8 @@ async function fetchAllSalesCountAndAmountsRegionWise({ startDate, endDate, regi
 
             const taxCategory = (data.TAX_CATEGORY || 'INCLUDING').toString().trim().toUpperCase();
             const isExcluding = taxCategory === 'EXCLUDING';
-            const vatAmount = toDouble(data.VAT_AMOUNT);
-
+            const vatAmount = itemAmount * 0.05; // Matches frontend Dart calculation exactly
+ 
             if (isExcluding && itemAmount > 0 && vatAmount > 0) {
                 totalAmountWithVat += (itemAmount + vatAmount);
             } else {

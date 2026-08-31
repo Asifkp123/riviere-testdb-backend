@@ -211,6 +211,9 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
         // FIVE_GALLON_BOTTLE
         if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
             const fg = data.FIVE_GALLON_BOTTLE;
+             const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
+                ? toDouble(fg.DEPOSIT_PRICE)
+                : 20.0;
             const totalQty = toInt(fg.TOTAL_COUNT || 0);
             const depositCount = toInt(fg.DEPOSIT || 0);
             const facilityCount = toInt(fg.FACILITY || 0);
@@ -236,7 +239,7 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
                     productsList.push({
                         productName: "Five Gallon Deposit",
                         category: "Five Gallon Deposit",
-                        price: 20.0,
+                        price:docDepositPrice,
                         qty: toDouble(depositCount),
                         agreementType,
                         plan: "",
@@ -250,7 +253,7 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
                     productsList.push({
                         productName: "Five Gallon Deposit(Lost)",
                         category: "Five Gallon Deposit",
-                        price: -20.0,
+                        price: -docDepositPrice,
                         qty: toDouble(depositCount),
                         agreementType,
                         plan: "",
@@ -264,7 +267,7 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
                     productsList.push({
                         productName: "Five Gallon Deposit",
                         category: "Five Gallon Deposit",
-                        price: 20.0,
+                        price: docDepositPrice,
                         qty: toDouble(depositCount),
                         agreementType,
                         plan: "",
@@ -416,7 +419,11 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
 
         let timeVal = new Date().toISOString();
         if (data.ADDED_BY_DATE) {
-            timeVal = data.ADDED_BY_DATE;
+            if (typeof data.ADDED_BY_DATE.toDate === "function") {
+                timeVal = data.ADDED_BY_DATE.toDate().toISOString();
+            } else {
+                timeVal = data.ADDED_BY_DATE;
+            }
         }
 
         customersByPaymentTypeList.push({
@@ -450,6 +457,9 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
 
             if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
                 const fg = data.FIVE_GALLON_BOTTLE;
+                 const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
+                ? toDouble(fg.DEPOSIT_PRICE)
+                : 20.0;
                 const totalQty = toInt(fg.TOTAL_COUNT || 0);
 
                 if (totalQty > 0) {
@@ -502,7 +512,7 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
                 if (typeof data.ADDED_BY_DATE.toDate === "function") {
                     timeVal = data.ADDED_BY_DATE.toDate().toISOString();
                 } else {
-                    timeVal = new Date(data.ADDED_BY_DATE).toISOString();
+                    timeVal = data.ADDED_BY_DATE;
                 }
             }
 
@@ -526,6 +536,11 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
 
         if (!isValidService) continue;
 
+        if (fromWhere === "CASH" && toDouble(data.CASH) <= 0) continue;
+        if (fromWhere === "CARD" && toDouble(data.CARD) <= 0) continue;
+        if (fromWhere === "ONLINE" && toDouble(data.BANK_AMOUNT) <= 0) continue;
+        if (fromWhere === "CREDIT" && (data.CUSTOMER_CATEGORY || "").toUpperCase() !== "CORPORATE CUSTOMER") continue;
+
         const productsList = [];
 
         // FOC
@@ -546,9 +561,30 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
             }
         }
 
+        // M_FOC BOTTLES
+        if (data.M_FOC_BOTTLES !== undefined) {
+            const mFoc = toDouble(data.M_FOC_BOTTLES);
+            if (mFoc > 0) {
+                productsList.push({
+                    productName: "M FOC Bottle",
+                    category: "FOC Bottle",
+                    price: 0.0,
+                    qty: mFoc,
+                    agreementType,
+                    plan: "",
+                    productId: "",
+                    returnProductId: "",
+                    imageUrl: "",
+                });
+            }
+        }
+
         // FIVE GALLON BOTTLE
         if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
             const fg = data.FIVE_GALLON_BOTTLE;
+             const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
+                ? toDouble(fg.DEPOSIT_PRICE)
+                : 20.0;
             const totalQty = toInt(fg.TOTAL_COUNT || 0);
             const depositCount = toInt(fg.DEPOSIT || 0);
             const facilityCount = toInt(fg.FACILITY || 0);
@@ -591,7 +627,7 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
                     productsList.push({
                         productName: "Five Gallon Deposit(cancel)",
                         category: "Five Gallon Deposit(cancel)",
-                        price: -20.0,
+                        price: -docDepositPrice,
                         qty: toDouble(depositCount),
                         agreementType,
                         plan: "",
@@ -665,7 +701,11 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
 
         let timeVal = new Date().toISOString();
         if (data.ADDED_BY_DATE) {
-            timeVal = data.ADDED_BY_DATE;
+            if (typeof data.ADDED_BY_DATE.toDate === "function") {
+                timeVal = data.ADDED_BY_DATE.toDate().toISOString();
+            } else {
+                timeVal = data.ADDED_BY_DATE;
+            }
         }
 
         if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
@@ -678,6 +718,8 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
                 "by cash": toDouble(data.CASH || 0),
                 "by card": toDouble(data.CARD || 0),
                 totalAmount: toDouble(data.TOTAL_BILL_AMOUNT || 0),
+                paymentMethod: (data.BANK_TYPE && typeof data.BANK_TYPE === "object") ? (data.BANK_TYPE.TYPE || "") : "",
+                cardType: (data.CARD_TYPE && typeof data.CARD_TYPE === "object") ? (data.CARD_TYPE.TYPE || "") : "",
                 time: timeVal,
                 products: productsList,
             });
@@ -691,6 +733,8 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
                 "by cash": toDouble(data.CASH || 0),
                 "by card": toDouble(data.CARD || 0),
                 totalAmount: toDouble(data.TOTAL_BILL_AMOUNT || 0),
+                paymentMethod: (data.BANK_TYPE && typeof data.BANK_TYPE === "object") ? (data.BANK_TYPE.TYPE || "") : "",
+                cardType: (data.CARD_TYPE && typeof data.CARD_TYPE === "object") ? (data.CARD_TYPE.TYPE || "") : "",
                 time: timeVal,
                 products: productsList,
             });
@@ -702,5 +746,6 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
 
     return customersByPaymentTypeList;
 }
+
 
 module.exports = fetchCustomersByPaymentTypeForBMBigQuery;

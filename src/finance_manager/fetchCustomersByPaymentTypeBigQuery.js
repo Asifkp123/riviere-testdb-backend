@@ -414,7 +414,11 @@ async function fetchCustomersByPaymentTypeBigQuery({ fromWhere, startDate, endDa
 
         let timeVal = new Date().toISOString();
         if (data.ADDED_BY_DATE) {
-            timeVal = data.ADDED_BY_DATE;
+            if (typeof data.ADDED_BY_DATE.toDate === "function") {
+                timeVal = data.ADDED_BY_DATE.toDate().toISOString();
+            } else {
+                timeVal = data.ADDED_BY_DATE;
+            }
         }
 
         customersByPaymentTypeList.push({
@@ -500,7 +504,7 @@ async function fetchCustomersByPaymentTypeBigQuery({ fromWhere, startDate, endDa
                 if (typeof data.ADDED_BY_DATE.toDate === "function") {
                     timeVal = data.ADDED_BY_DATE.toDate().toISOString();
                 } else {
-                    timeVal = new Date(data.ADDED_BY_DATE).toISOString();
+                    timeVal = data.ADDED_BY_DATE;
                 }
             }
 
@@ -524,6 +528,11 @@ async function fetchCustomersByPaymentTypeBigQuery({ fromWhere, startDate, endDa
 
         if (!isValidService) continue;
 
+        if (fromWhere === "CASH" && toDouble(data.CASH) <= 0) continue;
+        if (fromWhere === "CARD" && toDouble(data.CARD) <= 0) continue;
+        if (fromWhere === "ONLINE" && toDouble(data.BANK_AMOUNT) <= 0) continue;
+        if (fromWhere === "CREDIT" && (data.CUSTOMER_CATEGORY || "").toUpperCase() !== "CORPORATE CUSTOMER") continue;
+
         const productsList = [];
 
         // FOC
@@ -535,6 +544,24 @@ async function fetchCustomersByPaymentTypeBigQuery({ fromWhere, startDate, endDa
                     category: "FOC Bottle",
                     price: 0.0,
                     qty: foc,
+                    agreementType,
+                    plan: "",
+                    productId: "",
+                    returnProductId: "",
+                    imageUrl: "",
+                });
+            }
+        }
+
+        // M_FOC BOTTLES
+        if (data.M_FOC_BOTTLES !== undefined) {
+            const mFoc = toDouble(data.M_FOC_BOTTLES);
+            if (mFoc > 0) {
+                productsList.push({
+                    productName: "M FOC Bottle",
+                    category: "FOC Bottle",
+                    price: 0.0,
+                    qty: mFoc,
                     agreementType,
                     plan: "",
                     productId: "",
@@ -663,7 +690,11 @@ async function fetchCustomersByPaymentTypeBigQuery({ fromWhere, startDate, endDa
 
         let timeVal = new Date().toISOString();
         if (data.ADDED_BY_DATE) {
-            timeVal = data.ADDED_BY_DATE;
+            if (typeof data.ADDED_BY_DATE.toDate === "function") {
+                timeVal = data.ADDED_BY_DATE.toDate().toISOString();
+            } else {
+                timeVal = data.ADDED_BY_DATE;
+            }
         }
 
         if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
@@ -676,6 +707,8 @@ async function fetchCustomersByPaymentTypeBigQuery({ fromWhere, startDate, endDa
                 "by cash": toDouble(data.CASH || 0),
                 "by card": toDouble(data.CARD || 0),
                 totalAmount: toDouble(data.TOTAL_BILL_AMOUNT || 0),
+                paymentMethod: (data.BANK_TYPE && typeof data.BANK_TYPE === "object") ? (data.BANK_TYPE.TYPE || "") : "",
+                cardType: (data.CARD_TYPE && typeof data.CARD_TYPE === "object") ? (data.CARD_TYPE.TYPE || "") : "",
                 time: timeVal,
                 products: productsList,
             });
@@ -689,6 +722,8 @@ async function fetchCustomersByPaymentTypeBigQuery({ fromWhere, startDate, endDa
                 "by cash": toDouble(data.CASH || 0),
                 "by card": toDouble(data.CARD || 0),
                 totalAmount: toDouble(data.TOTAL_BILL_AMOUNT || 0),
+                paymentMethod: (data.BANK_TYPE && typeof data.BANK_TYPE === "object") ? (data.BANK_TYPE.TYPE || "") : "",
+                cardType: (data.CARD_TYPE && typeof data.CARD_TYPE === "object") ? (data.CARD_TYPE.TYPE || "") : "",
                 time: timeVal,
                 products: productsList,
             });
