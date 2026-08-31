@@ -108,6 +108,8 @@ const { fetchRescheduledOrdersStatusCounts } = require("./admin/fetchRescheduled
 const { fetchBuildingNamesBigQuery } = require("./admin/fetchBuildingNamesBigQuery");
 const { fetchLocationsByRegionBigQuery } = require("./admin/fetchLocationsByRegionBigQuery");
 const { fetchActivityCountBigQuery } = require("./admin/fetchActivityCountBigQuery");
+const { fetchActivitiesBigQuery } = require("./admin/fetchActivitiesBigQuery");
+const { fetchPendingTasksBigQuery } = require("./admin/fetchPendingTasksBigQuery");
 const { fetchTicketCountsBigQuery } = require("./admin/fetchTicketCountsBigQuery");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
@@ -1975,6 +1977,12 @@ app.post("/api/admin/fetch-locations-by-region-bigquery", fetchLocationsByRegion
 
 app.get("/api/admin/fetch-activity-count-bigquery", fetchActivityCountBigQuery);
 app.post("/api/admin/fetch-activity-count-bigquery", fetchActivityCountBigQuery);
+
+app.get("/api/admin/fetch-activities-bigquery", fetchActivitiesBigQuery);
+app.post("/api/admin/fetch-activities-bigquery", fetchActivitiesBigQuery);
+
+app.get("/api/admin/fetch-pending-tasks-bigquery", fetchPendingTasksBigQuery);
+app.post("/api/admin/fetch-pending-tasks-bigquery", fetchPendingTasksBigQuery);
 
 app.get("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
 app.post("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
