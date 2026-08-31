@@ -2302,8 +2302,7 @@ app.get("/api/admin/service-agreements-report-bigquery/excel", async (req, res) 
             if (Number(fiveGallon.DEPOSIT || 0) > 0) productNamesSet.add("Five Gallon - Deposit");
             if (Number(fiveGallon.FACILITY || 0) > 0) productNamesSet.add("Five Gallon - Facility");
 
-            const filledFiveGallon = Number(item.FILLED_FIVE_GALLON_BOTTLE || item.filledFiveGallonBottle || 0);
-            if (filledFiveGallon > 0) productNamesSet.add("Five Gallon - Sales");
+
 
             const rawProds = item.PRODUCTS || item.products;
             if (rawProds) {
@@ -2411,10 +2410,7 @@ app.get("/api/admin/service-agreements-report-bigquery/excel", async (req, res) 
             if (Number(fiveGallon.FACILITY || 0) > 0) {
                 productQtyMap["Five Gallon - Facility"] = String(fiveGallon.FACILITY);
             }
-            const filledFiveGallon = Number(item.FILLED_FIVE_GALLON_BOTTLE || item.filledFiveGallonBottle || 0);
-            if (filledFiveGallon > 0) {
-                productQtyMap["Five Gallon - Sales"] = String(filledFiveGallon);
-            }
+
 
             const rawProds = item.PRODUCTS || item.products;
             if (rawProds) {
@@ -2614,6 +2610,8 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
             buildingName,
             buildingNumber,
             queryText,
+            isIndividual,
+            exactMatch,
         } = req.query;
 
         const result = await fetchCustomerConsumptionBigQuery({
@@ -2732,8 +2730,27 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
 
         const fmtDate = (dLike) => {
             if (!dLike) return "";
-            const d = dLike && typeof dLike.toDate === "function" ? dLike.toDate() : new Date(dLike);
-            if (isNaN(d.getTime())) return "";
+            let d;
+            if (typeof dLike === "object") {
+                if (typeof dLike.toDate === "function") {
+                    d = dLike.toDate();
+                } else if (dLike._seconds !== undefined) {
+                    d = new Date(Number(dLike._seconds) * 1000);
+                } else if (dLike.seconds !== undefined) {
+                    d = new Date(Number(dLike.seconds) * 1000);
+                } else if (dLike._nanoseconds !== undefined && dLike._seconds === undefined) {
+                    d = new Date(Math.floor(Number(dLike._nanoseconds) / 1000000));
+                }
+            }
+            if (!d) {
+                if (typeof dLike === "number" || (typeof dLike === "string" && /^\d+$/.test(dLike))) {
+                    const num = Number(dLike);
+                    d = new Date(num < 10000000000 ? num * 1000 : num);
+                } else {
+                    d = new Date(dLike);
+                }
+            }
+            if (!d || isNaN(d.getTime())) return "";
             const dd = String(d.getDate()).padStart(2, "0");
             const mm = String(d.getMonth() + 1).padStart(2, "0");
             const yyyy = d.getFullYear();
@@ -2800,6 +2817,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
             "Floor",
             "Room Number",
             "Active Date",
+            "Customer Joined Date",
         ];
 
         const totalCols = headers.length + productColumns.length;
@@ -2839,6 +2857,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
             const products = pickProductList(c);
             const coupons = pickCouponList(c);
             const activeDateRaw = pickStr(c, ["ADDED_BY_DATE", "activeDate"]) || c["ADDED_BY_DATE_MILLIS"] || (c["ADDED_BY_DATE"] && c["ADDED_BY_DATE"]["_seconds"] ? c["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
+            const customerJoinedDateRaw = c.CUSTOMER_CREATED_DATE || c.customerCreatedDate || c.CUSTOMER_CREATED_DATE_MILLIS || c.CREATED_DATE || c.createdDate || c.CREATED_DATE_MILLIS || c.CREATED_AT || c.CREATED_AT_MILLIS || c.CUSTOMER_JOINED_DATE || c.JOINED_DATE || "";
 
             const rowData = [
                 String(idx + 1),
@@ -2857,6 +2876,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
                 pickStr(c, ["FLOOR", "floor"]),
                 pickStr(c, ["ROOM_NUMBER", "roomNumber"]),
                 fmtDate(activeDateRaw),
+                fmtDate(customerJoinedDateRaw),
             ];
 
             const productQtyMap = {};
