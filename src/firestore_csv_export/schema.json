@@ -1,0 +1,37 @@
+[
+  {
+    "name": "timestamp",
+    "type": "TIMESTAMP",
+    "mode": "REQUIRED"
+  },
+  {
+    "name": "event_id",
+    "type": "STRING",
+    "mode": "REQUIRED"
+  },
+  {
+    "name": "document_name",
+    "type": "STRING",
+    "mode": "REQUIRED"
+  },
+  {
+    "name": "operation",
+    "type": "STRING",
+    "mode": "REQUIRED"
+  },
+  {
+    "name": "data",
+    "type": "STRING",
+    "mode": "NULLABLE"
+  },
+  {
+    "name": "old_data",
+    "type": "STRING",
+    "mode": "NULLABLE"
+  },
+  {
+    "name": "document_id",
+    "type": "STRING",
+    "mode": "NULLABLE"
+  }
+]

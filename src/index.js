@@ -1,3 +1,5 @@
+const ExcelJS = require('exceljs');
+const fetchCustomerConsumptionBigQuery = require('./admin/fetchCustomerConsumptionBigQuery');
 const express = require("express");
 const path = require("path");
 require('dotenv').config({ path: path.join(__dirname, '.env') });
@@ -19,6 +21,7 @@ const { fetchSalesClearance, deleteSaleBackend } = require("./sales-clearance");
 const decrementInStockTest = require("./decrementInStockTest");
 const searchCustomersOrBuildingInDriver = require("./customer-building-search-in-driver");
 const selectAllCustomersId = require("./fetchAllCustomerIdBulkChange");
+const { fetchPendingTasksHeaderCount } = require("./pendingTasksHeaderCount");
 const { fetchInitialCouponCustomers, fetchCouponCustomerAtPage } = require("./fetch-coupon-customer-report-fetch"); // ADD THIS LINE
 const updateFiveGallonStockTest = require("./updateFivegallonStockTest");
 const customerRoutes = require("./customer-excel-downloade/customerRoutes");
@@ -68,30 +71,59 @@ const fetchDeliveryOrderReport = require("./store_manager/fetchDeliveryOrderRepo
 const downloadDeliveryOrderReportExcel = require("./store_manager/downloadDeliveryOrderReportExcel");
 const updateAgreementReportExcel = require("./update-agreement-report-excel");
 const dsrClearanceExcelAdmin = require("./dsr-clearance-excel");
+const customerCareActivitiesReportExcel = require("./customer-care-activities-report-excel");
 const bulkChangeExcel = require("./bulk-change-excel");
 const { customersPortalHandler, upload } = require("./CustomersPortal/customersPortal")
 const fetchAllSalesCountAndAmounts = require("./finance_manager/fetchAllSalesCountAndAmounts");
+const fetchAllSalesCountAndAmountsBigQuery = require("./finance_manager/fetchAllSalesCountAndAmountsBigQuery");
 const fetchAllSalesCountAndAmountsRegionWise = require("./finance_manager/fetchAllSalesCountAndAmountsRegionWise");
+const fetchAllSalesCountAndAmountsRegionWiseBigQuery = require("./finance_manager/fetchAllSalesCountAndAmountsRegionWiseBigQuery");
 const fetchGlobalTotalProductsFromTotalSalesForHC = require("./finance_manager/fetchTotalProductsFromTotalSalesForHC");
+const fetchGlobalTotalProductsFromTotalSalesForHCBigQuery = require("./finance_manager/fetchTotalProductsFromTotalSalesForHCBigQuery");
 const fetchRegionTotalProductsFromTotalSalesForBM = require("./finance_manager/fetchTotalProductsFromTotalSalesForBM");
+const fetchRegionTotalProductsFromTotalSalesForBMBigQuery = require("./finance_manager/fetchTotalProductsFromTotalSalesForBMBigQuery");
 const fetchGlobalCustomersByCashReceivedForHC = require("./finance_manager/fetchCustomersByCashReceivedForHC");
+const fetchGlobalCustomersByCashReceivedForHCBigQuery = require("./finance_manager/fetchCustomersByCashReceivedForHCBigQuery");
 const fetchRegionCustomersByCashReceivedForBM = require("./finance_manager/fetchCustomersByCashReceivedForBM");
+const fetchRegionCustomersByCashReceivedForBMBigQuery = require("./finance_manager/fetchCustomersByCashReceivedForBMBigQuery");
 const fetchGlobalCustomersByPaymentType = require("./finance_manager/fetchCustomersByPaymentType");
+const fetchGlobalCustomersByPaymentTypeBigQuery = require("./finance_manager/fetchCustomersByPaymentTypeBigQuery");
 const fetchRegionCustomersByPaymentTypeForBM = require("./finance_manager/fetchCustomersByPaymentTypeForBM");
+const fetchRegionCustomersByPaymentTypeForBMBigQuery = require("./finance_manager/fetchCustomersByPaymentTypeForBMBigQuery");
 const fetchGlobalShortageOrExcess = require("./finance_manager/fetchShortageOrExcess");
+const fetchGlobalShortageOrExcessBigQuery = require("./finance_manager/fetchShortageOrExcessBigQuery");
 const fetchRegionShortageOrExcessForBM = require("./finance_manager/fetchShortageOrExcessForBM");
+const fetchRegionShortageOrExcessForBMBigQuery = require("./finance_manager/fetchShortageOrExcessForBMBigQuery");
 const fetchCouponReportsFM = require("./finance_manager/fetchCouponReportsFM");
+const fetchCouponReportsBigQuery = require("./finance_manager/fetchCouponReportsBigQuery");
 const fetchCustomersCredit = require("./finance_manager/fetchCustomersCredit");
+const fetchCustomersCreditBigQuery = require("./finance_manager/fetchCustomersCreditBigQuery");
 const fetchCustomersCreditForBM = require("./finance_manager/fetchCustomersCreditForBM");
+const fetchCustomersCreditForBMBigQuery = require("./finance_manager/fetchCustomersCreditForBMBigQuery");
 const fetchDepositReturns = require("./finance_manager/fetchDepositReturns");
 const fetchDepositReturnsForBM = require("./finance_manager/fetchDepositReturnsForBM");
+const fetchDepositReturnsBigQuery = require("./finance_manager/fetchDepositReturnsBigQuery");
+const fetchDepositReturnsForBMBigQuery = require("./finance_manager/fetchDepositReturnsForBMBigQuery");
 const fetchCouponBookSalesForFinAll = require("./finance_manager/fetchCouponBookSalesForFinAll");
+const fetchCouponBookSalesForFinAllBigQuery = require("./finance_manager/fetchCouponBookSalesForFinAllBigQuery");
 const fetchCouponBookSalesForCash = require("./finance_manager/fetchCouponBookSalesForCash");
+const fetchCouponBookSalesForCashBigQuery = require("./finance_manager/fetchCouponBookSalesForCashBigQuery");
+const fetchCouponBookSalesRouteOrUser = require("./cashier_region_sale_report/fetchCouponBookSales");
+const fetchCouponBookSalesRouteOrUserBigQuery = require("./cashier_region_sale_report/fetchCouponBookSalesBigQuery");
 const fetchSalesCountAndAmountsByRegion = require("./branch_manager/fetchSalesCountAndAmountsByRegion");
 const fetchCouponSalesForBM = require("./branch_manager/fetchCouponSalesForBM");
 const priceFocExcel = require("./branch_manager/price_foc_excel");
 const priceFocExcelGM = require("./general_manager/price_foc_excel_GM");
 const priceFocExcelAdmin = require("./admin/price_foc_excel_admin.js");
+const { fetchCancelledOrdersStatusCounts } = require("./admin/fetchCancelledOrdersStatusCounts");
+const { fetchRescheduledOrdersStatusCounts } = require("./admin/fetchRescheduledOrdersStatusCounts");
+const { fetchBuildingNamesBigQuery } = require("./admin/fetchBuildingNamesBigQuery");
+const { fetchLocationsByRegionBigQuery } = require("./admin/fetchLocationsByRegionBigQuery");
+const { fetchActivityCountBigQuery } = require("./admin/fetchActivityCountBigQuery");
+const { fetchActivitiesBigQuery } = require("./admin/fetchActivitiesBigQuery");
+const { fetchPendingTasksBigQuery } = require("./admin/fetchPendingTasksBigQuery");
+const { fetchTicketCountsBigQuery } = require("./admin/fetchTicketCountsBigQuery");
+const fetchServiceAgreementsBigQuery = require("./admin/fetchServiceAgreementsBigQuery");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
 const incrementReceiverStockDriverTest = require("./Driver-StockUpdating-Testing/incrementReceiverStockDriver-Test");
@@ -104,6 +136,15 @@ const creditSettlementReportExcelGM = require("./general_manager/credit_settleme
 const creditSettlementReportExcelBM = require("./branch_manager/credit_settlement_report_excel_BM");
 const settlementReportExcelHC = require("./head_cashier/settlement_report_excel_HC");
 const creditSettlementReportExcelHC = require("./head_cashier/credit_settlement_report_excel_HC");
+const fetchSalesReport = require("./salesMan/fetchSalesReport");
+const fetchCreditAmount = require("./salesMan/fetchCreditAmount"); 
+const getDriverStockHome = require("./salesMan/getDriverStockHome"); 
+const fetchServiceAgreementsForSalesMan = require("./salesMan/fetchServiceAgreementsForSalesMan"); 
+
+
+console.log("fetchSalesReport:", typeof fetchSalesReport);
+console.log("fetchCreditAmount:", typeof fetchCreditAmount);
+console.log("getDriverStockHome:", typeof getDriverStockHome);
 const app = express();
 app.use(cors({
   origin: true,
@@ -118,11 +159,16 @@ app.use(cors({
   ],
   exposedHeaders: ["Content-Length", "X-Requested-With"]
 }));
-app.use(express.json());
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ limit: "50mb", extended: true }));
 app.post("/api/fetch-cashier-settlement-report", fetchCashierSettlementReport);
 app.post("/api/fetch-credit-settlement-report", fetchCreditSettlementGm);
 app.post("/api/increment-receiver-stock-driver-test", incrementReceiverStockDriverTest);
 app.post("/api/increment-in-stock-executive-test", incrementInStockExecutiveTest);
+app.post("/api/fetch-sales-report", fetchSalesReport);
+app.post("/api/fetch-credit-amount", fetchCreditAmount); 
+app.post("/api/get-driver-stock-home", getDriverStockHome);
+app.post("/api/fetch-service-agreements-salesman", fetchServiceAgreementsForSalesMan); 
 
 
 app.use(compression({
@@ -132,7 +178,10 @@ app.use(compression({
 // app.use(cors());
 
 
-app.use(express.json());
+app.use(express.json(
+
+  
+));
 
 app.get("/api/today-delivery-overview", async (req, res) => {
   try {
@@ -184,7 +233,20 @@ app.get("/api/today-delivery-overview-gm", async (req, res) => {
 
 
 app.post("/api/notifications/send-phone-order", sendPhoneOrderNotificationBackend);
-app.post("/api/import", upload.single("excelFile"), customersPortalHandler);
+app.post("/api/import", (req, res, next) => {
+  req.setTimeout(10 * 60 * 1000);
+  res.setTimeout(10 * 60 * 1000);
+  console.log("==================================================");
+  console.log("🚀 Route POST /api/import hit!");
+  console.log("==================================================");
+  upload.single("excelFile")(req, res, (err) => {
+    if (err) {
+      console.error("❌ Multer upload error in /api/import:", err);
+      return res.status(400).json({ error: `File upload error: ${err.message}` });
+    }
+    return customersPortalHandler(req, res, next);
+  });
+});
 app.post("/api/update-five-gallon-stock", (req, res) => updateFiveGallonStock(req, res));
 app.post("/api/update-five-gallon-stock-test", (req, res) => updateFiveGallonStockTest(req, res));
 app.post("/api/decrement-in-stocks", (req, res) => decrementInStocks(req, res));
@@ -220,6 +282,8 @@ app.use("/api/same-customers/report", sameCustomerReportExcel);
 app.use("/api/update-agreement/report", updateAgreementReportExcel);
 app.use("/api/dsr-clearance-admin/report", dsrClearanceExcelAdmin);
 app.use("/api/bulk-change/report", bulkChangeExcel);
+app.use("/api/customer-care/activities/report", customerCareActivitiesReportExcel);
+app.use("/api/activities/report", customerCareActivitiesReportExcel);
 app.use("/api/price-foc", priceFocExcel);
 app.use("/api/price-foc-gm", priceFocExcelGM);//sreerag
 app.use("/api/price-foc-admin", priceFocExcelAdmin);
@@ -857,6 +921,38 @@ app.get("/api/coupon-book-sales-cashier", async (req, res) => {
   }
 });
 
+app.get("/api/coupon-book-sales-user-route", async (req, res) => {
+  try {
+    console.log("API HIT: /api/coupon-book-sales-user-route", req.query);
+    const { userOrRouteId, isRoute, startDate, endDate, useBigQuery } = req.query;
+
+    if (!userOrRouteId || !startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "userOrRouteId, startDate and endDate are required query params",
+      });
+    }
+
+    let data;
+    if (useBigQuery === 'true') {
+      data = await fetchCouponBookSalesRouteOrUserBigQuery({ userOrRouteId, isRoute, startDate, endDate });
+    } else {
+      data = await fetchCouponBookSalesRouteOrUser({ userOrRouteId, isRoute, startDate, endDate });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/coupon-book-sales-user-route:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
 app.get("/api/deposit-returns-cashier", async (req, res) => {
   try {
     console.log("API HIT: /api/deposit-returns-cashier", req.query);
@@ -1086,6 +1182,35 @@ app.get("/api/finance-manager/all-sales-count-and-amounts", async (req, res) => 
   }
 });
 
+app.get("/api/finance-manager/all-sales-count-and-amounts-bq", async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate and endDate are required query parameters",
+      });
+    }
+
+    const data = await fetchAllSalesCountAndAmountsBigQuery({
+      startDate,
+      endDate,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/all-sales-count-and-amounts-bq:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
 app.get("/api/finance-manager/region-wise-sales-count-and-amounts", async (req, res) => {
   try {
     const { startDate, endDate, regionId } = req.query;
@@ -1109,6 +1234,36 @@ app.get("/api/finance-manager/region-wise-sales-count-and-amounts", async (req, 
     });
   } catch (error) {
     console.error("Error in /api/finance-manager/region-wise-sales-count-and-amounts:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/region-wise-sales-count-and-amounts-bq", async (req, res) => {
+  try {
+    const { startDate, endDate, regionId } = req.query;
+
+    if (!startDate || !endDate || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchAllSalesCountAndAmountsRegionWiseBigQuery({
+      startDate,
+      endDate,
+      regionId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-sales-count-and-amounts-bq:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
@@ -1175,7 +1330,7 @@ app.get("/api/finance-manager/region-wise-total-products-sales-history", async (
   }
 });
 
-app.get("/api/finance-manager/customers-by-cash-received", async (req, res) => {
+app.get("/api/finance-manager/total-products-sales-history-bigquery", async (req, res) => {
   try {
     const { startDate, endDate } = req.query;
 
@@ -1186,7 +1341,7 @@ app.get("/api/finance-manager/customers-by-cash-received", async (req, res) => {
       });
     }
 
-    const data = await fetchGlobalCustomersByCashReceivedForHC({
+    const data = await fetchGlobalTotalProductsFromTotalSalesForHCBigQuery({
       startDate,
       endDate,
     });
@@ -1196,7 +1351,7 @@ app.get("/api/finance-manager/customers-by-cash-received", async (req, res) => {
       data,
     });
   } catch (error) {
-    console.error("Error in /api/finance-manager/customers-by-cash-received:", error);
+    console.error("Error in /api/finance-manager/total-products-sales-history-bigquery:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
@@ -1204,7 +1359,7 @@ app.get("/api/finance-manager/customers-by-cash-received", async (req, res) => {
   }
 });
 
-app.get("/api/finance-manager/region-wise-customers-by-cash-received", async (req, res) => {
+app.get("/api/finance-manager/region-wise-total-products-sales-history-bigquery", async (req, res) => {
   try {
     const { startDate, endDate, regionId } = req.query;
 
@@ -1215,7 +1370,7 @@ app.get("/api/finance-manager/region-wise-customers-by-cash-received", async (re
       });
     }
 
-    const data = await fetchRegionCustomersByCashReceivedForBM({
+    const data = await fetchRegionTotalProductsFromTotalSalesForBMBigQuery({
       startDate,
       endDate,
       regionId,
@@ -1226,7 +1381,7 @@ app.get("/api/finance-manager/region-wise-customers-by-cash-received", async (re
       data,
     });
   } catch (error) {
-    console.error("Error in /api/finance-manager/region-wise-customers-by-cash-received:", error);
+    console.error("Error in /api/finance-manager/region-wise-total-products-sales-history-bigquery:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
@@ -1234,7 +1389,125 @@ app.get("/api/finance-manager/region-wise-customers-by-cash-received", async (re
   }
 });
 
-app.get("/api/finance-manager/customers-by-payment-type", async (req, res) => {
+// app.get("/api/finance-manager/customers-by-cash-received", async (req, res) => {
+//   try {
+//     const { startDate, endDate } = req.query;
+// 
+//     if (!startDate || !endDate) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "startDate and endDate are required query parameters",
+//       });
+//     }
+// 
+//     const data = await fetchGlobalCustomersByCashReceivedForHC({
+//       startDate,
+//       endDate,
+//     });
+// 
+//     return res.status(200).json({
+//       success: true,
+//       data,
+//     });
+//   } catch (error) {
+//     console.error("Error in /api/finance-manager/customers-by-cash-received:", error);
+//     return res.status(500).json({
+//       success: false,
+//       message: error.message,
+//     });
+//   }
+// });
+
+// app.get("/api/finance-manager/region-wise-customers-by-cash-received", async (req, res) => {
+//   try {
+//     const { startDate, endDate, regionId } = req.query;
+// 
+//     if (!startDate || !endDate || !regionId) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "startDate, endDate and regionId are required query parameters",
+//       });
+//     }
+// 
+//     const data = await fetchRegionCustomersByCashReceivedForBM({
+//       startDate,
+//       endDate,
+//       regionId,
+//     });
+// 
+//     return res.status(200).json({
+//       success: true,
+//       data,
+//     });
+//   } catch (error) {
+//     console.error("Error in /api/finance-manager/region-wise-customers-by-cash-received:", error);
+//     return res.status(500).json({
+//       success: false,
+//       message: error.message,
+//     });
+//   }
+// });
+
+app.get("/api/finance-manager/customers-by-cash-received-bigquery", async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate and endDate are required query parameters",
+      });
+    }
+
+    const data = await fetchGlobalCustomersByCashReceivedForHCBigQuery({
+      startDate,
+      endDate,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/customers-by-cash-received-bigquery:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/region-wise-customers-by-cash-received-bigquery", async (req, res) => {
+  try {
+    const { startDate, endDate, regionId } = req.query;
+
+    if (!startDate || !endDate || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchRegionCustomersByCashReceivedForBMBigQuery({
+      startDate,
+      endDate,
+      regionId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-customers-by-cash-received-bigquery:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/customers-by-payment-type-bigquery", async (req, res) => {
   try {
     const { startDate, endDate, fromWhere } = req.query;
 
@@ -1245,7 +1518,7 @@ app.get("/api/finance-manager/customers-by-payment-type", async (req, res) => {
       });
     }
 
-    const data = await fetchGlobalCustomersByPaymentType({
+    const data = await fetchGlobalCustomersByPaymentTypeBigQuery({
       startDate,
       endDate,
       fromWhere,
@@ -1256,7 +1529,7 @@ app.get("/api/finance-manager/customers-by-payment-type", async (req, res) => {
       data,
     });
   } catch (error) {
-    console.error("Error in /api/finance-manager/customers-by-payment-type:", error);
+    console.error("Error in /api/finance-manager/customers-by-payment-type-bigquery:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
@@ -1264,7 +1537,37 @@ app.get("/api/finance-manager/customers-by-payment-type", async (req, res) => {
   }
 });
 
-app.get("/api/finance-manager/region-wise-customers-by-payment-type", async (req, res) => {
+// app.get("/api/finance-manager/customers-by-payment-type", async (req, res) => {
+//   try {
+//     const { startDate, endDate, fromWhere } = req.query;
+// 
+//     if (!startDate || !endDate || !fromWhere) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "startDate, endDate and fromWhere are required query parameters",
+//       });
+//     }
+// 
+//     const data = await fetchGlobalCustomersByPaymentType({
+//       startDate,
+//       endDate,
+//       fromWhere,
+//     });
+// 
+//     return res.status(200).json({
+//       success: true,
+//       data,
+//     });
+//   } catch (error) {
+//     console.error("Error in /api/finance-manager/customers-by-payment-type:", error);
+//     return res.status(500).json({
+//       success: false,
+//       message: error.message,
+//     });
+//   }
+// });
+
+app.get("/api/finance-manager/region-wise-customers-by-payment-type-bigquery", async (req, res) => {
   try {
     const { startDate, endDate, fromWhere, regionId } = req.query;
 
@@ -1275,7 +1578,7 @@ app.get("/api/finance-manager/region-wise-customers-by-payment-type", async (req
       });
     }
 
-    const data = await fetchRegionCustomersByPaymentTypeForBM({
+    const data = await fetchRegionCustomersByPaymentTypeForBMBigQuery({
       startDate,
       endDate,
       fromWhere,
@@ -1287,13 +1590,44 @@ app.get("/api/finance-manager/region-wise-customers-by-payment-type", async (req
       data,
     });
   } catch (error) {
-    console.error("Error in /api/finance-manager/region-wise-customers-by-payment-type:", error);
+    console.error("Error in /api/finance-manager/region-wise-customers-by-payment-type-bigquery:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
     });
   }
 });
+
+// app.get("/api/finance-manager/region-wise-customers-by-payment-type", async (req, res) => {
+//   try {
+//     const { startDate, endDate, fromWhere, regionId } = req.query;
+// 
+//     if (!startDate || !endDate || !fromWhere || !regionId) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "startDate, endDate, fromWhere and regionId are required query parameters",
+//       });
+//     }
+// 
+//     const data = await fetchRegionCustomersByPaymentTypeForBM({
+//       startDate,
+//       endDate,
+//       fromWhere,
+//       regionId,
+//     });
+// 
+//     return res.status(200).json({
+//       success: true,
+//       data,
+//     });
+//   } catch (error) {
+//     console.error("Error in /api/finance-manager/region-wise-customers-by-payment-type:", error);
+//     return res.status(500).json({
+//       success: false,
+//       message: error.message,
+//     });
+//   }
+// });
 
 app.get("/api/finance-manager/shortage-or-excess", async (req, res) => {
   try {
@@ -1356,6 +1690,67 @@ app.get("/api/finance-manager/region-wise-shortage-or-excess", async (req, res) 
   }
 });
 
+app.get("/api/finance-manager/shortage-or-excess-bigquery", async (req, res) => {
+  try {
+    const { startDate, endDate, type } = req.query;
+
+    if (!type) {
+      return res.status(400).json({
+        success: false,
+        message: "type is a required query parameter",
+      });
+    }
+
+    const data = await fetchGlobalShortageOrExcessBigQuery({
+      startDate,
+      endDate,
+      type,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/shortage-or-excess-bigquery:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/region-wise-shortage-or-excess-bigquery", async (req, res) => {
+  try {
+    const { startDate, endDate, type, regionId } = req.query;
+
+    if (!type || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "type and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchRegionShortageOrExcessForBMBigQuery({
+      startDate,
+      endDate,
+      type,
+      regionId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-shortage-or-excess-bigquery:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
 app.get("/api/finance-manager/coupon-reports", async (req, res) => {
   try {
     const { startDate, endDate, regionID, from, staffId } = req.query;
@@ -1381,6 +1776,38 @@ app.get("/api/finance-manager/coupon-reports", async (req, res) => {
     });
   } catch (error) {
     console.error("Error in /api/finance-manager/coupon-reports:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/coupon-reports-bigquery", async (req, res) => {
+  try {
+    const { startDate, endDate, regionID, from, staffId } = req.query;
+
+    if (!startDate || !endDate || !from) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and from are required query parameters",
+      });
+    }
+
+    const data = await fetchCouponReportsBigQuery({
+      startDate,
+      endDate,
+      regionID: regionID || "",
+      from,
+      staffId: staffId || "",
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/coupon-reports-bigquery:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
@@ -1440,9 +1867,9 @@ app.get("/api/finance-manager/region-wise-customers-credit", async (req, res) =>
   }
 });
 
-app.get("/api/finance-manager/deposit-returns", async (req, res) => {
+app.get("/api/finance-manager/customers-credit-bigquery", async (req, res) => {
   try {
-    const { startDate, endDate, fromWhere } = req.query;
+    const { startDate, endDate } = req.query;
 
     if (!startDate || !endDate) {
       return res.status(400).json({
@@ -1451,11 +1878,72 @@ app.get("/api/finance-manager/deposit-returns", async (req, res) => {
       });
     }
 
-    const data = await fetchDepositReturns({
-      fromWhere: fromWhere || "",
-      startDate,
-      endDate,
+    const data = await fetchCustomersCreditBigQuery({ startDate, endDate });
+
+    return res.status(200).json({
+      success: true,
+      data,
     });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/customers-credit-bigquery:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/region-wise-customers-credit-bigquery", async (req, res) => {
+  try {
+    const { startDate, endDate, regionId } = req.query;
+
+    if (!startDate || !endDate || !regionId) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate, endDate and regionId are required query parameters",
+      });
+    }
+
+    const data = await fetchCustomersCreditForBMBigQuery({ startDate, endDate, regionId });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/finance-manager/region-wise-customers-credit-bigquery:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/finance-manager/deposit-returns", async (req, res) => {
+  try {
+    const { startDate, endDate, fromWhere, useBigQuery } = req.query;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate and endDate are required query parameters",
+      });
+    }
+
+    let data;
+    if (useBigQuery === 'true') {
+      data = await fetchDepositReturnsBigQuery({
+        fromWhere: fromWhere || "",
+        startDate,
+        endDate,
+      });
+    } else {
+      data = await fetchDepositReturns({
+        fromWhere: fromWhere || "",
+        startDate,
+        endDate,
+      });
+    }
 
     return res.status(200).json({
       success: true,
@@ -1472,7 +1960,7 @@ app.get("/api/finance-manager/deposit-returns", async (req, res) => {
 
 app.get("/api/finance-manager/region-wise-deposit-returns", async (req, res) => {
   try {
-    const { startDate, endDate, regionId } = req.query;
+    const { startDate, endDate, regionId, useBigQuery } = req.query;
 
     if (!startDate || !endDate || !regionId) {
       return res.status(400).json({
@@ -1481,7 +1969,12 @@ app.get("/api/finance-manager/region-wise-deposit-returns", async (req, res) => 
       });
     }
 
-    const data = await fetchDepositReturnsForBM({ startDate, endDate, regionId });
+    let data;
+    if (useBigQuery === 'true') {
+      data = await fetchDepositReturnsForBMBigQuery({ startDate, endDate, regionId });
+    } else {
+      data = await fetchDepositReturnsForBM({ startDate, endDate, regionId });
+    }
 
     return res.status(200).json({
       success: true,
@@ -1498,7 +1991,7 @@ app.get("/api/finance-manager/region-wise-deposit-returns", async (req, res) => 
 
 app.get("/api/finance-manager/coupon-book-sales", async (req, res) => {
   try {
-    const { startDate, endDate } = req.query;
+    const { startDate, endDate, useBigQuery } = req.query;
 
     if (!startDate || !endDate) {
       return res.status(400).json({
@@ -1507,7 +2000,12 @@ app.get("/api/finance-manager/coupon-book-sales", async (req, res) => {
       });
     }
 
-    const data = await fetchCouponBookSalesForFinAll({ startDate, endDate });
+    let data;
+    if (useBigQuery === 'true') {
+      data = await fetchCouponBookSalesForFinAllBigQuery({ startDate, endDate });
+    } else {
+      data = await fetchCouponBookSalesForFinAll({ startDate, endDate });
+    }
 
     return res.status(200).json({
       success: true,
@@ -1526,7 +2024,7 @@ app.get("/api/finance-manager/coupon-book-sales", async (req, res) => {
 
 app.get("/api/finance-manager/region-wise-coupon-book-sales", async (req, res) => {
   try {
-    const { startDate, endDate, regionId, routeNumber } = req.query;
+    const { startDate, endDate, regionId, routeNumber, useBigQuery } = req.query;
 
     if (!startDate || !endDate || !regionId) {
       return res.status(400).json({
@@ -1535,12 +2033,22 @@ app.get("/api/finance-manager/region-wise-coupon-book-sales", async (req, res) =
       });
     }
 
-    const data = await fetchCouponBookSalesForCash({
-      regionId,
-      routeNumber: routeNumber || "",
-      startDate,
-      endDate,
-    });
+    let data;
+    if (useBigQuery === 'true') {
+      data = await fetchCouponBookSalesForCashBigQuery({
+        regionId,
+        routeNumber: routeNumber || "",
+        startDate,
+        endDate,
+      });
+    } else {
+      data = await fetchCouponBookSalesForCash({
+        regionId,
+        routeNumber: routeNumber || "",
+        startDate,
+        endDate,
+      });
+    }
 
 
 
@@ -1639,8 +2147,817 @@ app.get("/api/general-manager/coupon-sales", async (req, res) => {
   }
 });
 
+app.post("/api/pending-tasks-header-count", fetchPendingTasksHeaderCount);
+app.get("/api/pending-tasks-header-count", fetchPendingTasksHeaderCount);
+
+app.get("/api/admin/cancelled-orders-status-counts", fetchCancelledOrdersStatusCounts);
+app.post("/api/admin/cancelled-orders-status-counts", fetchCancelledOrdersStatusCounts);
+
+app.get("/api/admin/rescheduled-orders-status-counts", fetchRescheduledOrdersStatusCounts);
+app.post("/api/admin/rescheduled-orders-status-counts", fetchRescheduledOrdersStatusCounts);
+
+app.get("/api/admin/fetch-building-names-bigquery", fetchBuildingNamesBigQuery);
+app.post("/api/admin/fetch-building-names-bigquery", fetchBuildingNamesBigQuery);
+
+app.get("/api/admin/fetch-locations-by-region-bigquery", fetchLocationsByRegionBigQuery);
+app.post("/api/admin/fetch-locations-by-region-bigquery", fetchLocationsByRegionBigQuery);
+
+app.get("/api/admin/fetch-activity-count-bigquery", fetchActivityCountBigQuery);
+app.post("/api/admin/fetch-activity-count-bigquery", fetchActivityCountBigQuery);
+
+app.get("/api/admin/fetch-activities-bigquery", fetchActivitiesBigQuery);
+app.post("/api/admin/fetch-activities-bigquery", fetchActivitiesBigQuery);
+
+app.get("/api/admin/fetch-pending-tasks-bigquery", fetchPendingTasksBigQuery);
+app.post("/api/admin/fetch-pending-tasks-bigquery", fetchPendingTasksBigQuery);
+
+app.get("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
+app.post("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
+
+app.get("/api/admin/service-agreements-report-bigquery", async (req, res) => {
+    try {
+        const {
+            startDate,
+            endDate,
+            regionQuery,
+            salesManQuery,
+            customerTypeQuery,
+            serviceDayQuery,
+            routeNumber,
+            productName,
+            staffType,
+            serviceAgreementType,
+            searchText,
+            page,
+            pageSize,
+        } = req.query;
+
+        const result = await fetchServiceAgreementsBigQuery({
+            startDate,
+            endDate,
+            regionQuery,
+            salesManQuery,
+            customerTypeQuery,
+            serviceDayQuery,
+            routeNumber,
+            productName,
+            staffType,
+            serviceAgreementType,
+            searchText,
+            page,
+            pageSize,
+        });
+
+        res.status(200).json({
+            success: true,
+            data: result.data,
+            totalCount: result.totalCount,
+            totalPages: result.totalPages,
+            currentPage: result.currentPage,
+            pageSize: result.pageSize,
+        });
+    } catch (error) {
+        console.error("Error in service agreements report BigQuery:", error);
+        if (!res.headersSent) {
+            res.status(500).json({ success: false, message: error.message });
+        }
+    }
+});
+
 const PORT = process.env.PORT || 8080;
+
+const server = 
+// =========================================================================
+// SERVICE AGREEMENTS BIGQUERY EXCEL EXPORT (Direct Binary Stream)
+// =========================================================================
+app.get("/api/admin/service-agreements-report-bigquery/excel", async (req, res) => {
+    try {
+        const {
+            startDate,
+            endDate,
+            regionQuery,
+            salesManQuery,
+            customerTypeQuery,
+            serviceDayQuery,
+            routeNumber,
+            productName,
+            staffType,
+            serviceAgreementType,
+            searchText,
+        } = req.query;
+
+        const result = await fetchServiceAgreementsBigQuery({
+            startDate,
+            endDate,
+            regionQuery,
+            salesManQuery,
+            customerTypeQuery,
+            serviceDayQuery,
+            routeNumber,
+            productName,
+            staffType,
+            serviceAgreementType,
+            searchText,
+            isExport: true,
+        });
+
+        const exportData = result.data || [];
+
+        const workbook = new ExcelJS.Workbook();
+        const sheet = workbook.addWorksheet("Service Agreements Report");
+
+        // Helper pick functions
+        const pickStr = (obj, keys) => {
+            for (const k of keys) {
+                if (obj && obj[k] !== undefined && obj[k] !== null) return String(obj[k]).trim();
+            }
+            return "";
+        };
+
+        const pickNum = (obj, keys) => {
+            for (const k of keys) {
+                if (obj && obj[k] !== undefined && obj[k] !== null) {
+                    const n = Number(obj[k]);
+                    if (Number.isFinite(n)) return n;
+                }
+            }
+            return 0;
+        };
+
+        const fmtDate = (dLike) => {
+            if (!dLike) return "";
+            const d = dLike && typeof dLike.toDate === "function" ? dLike.toDate() : new Date(dLike);
+            if (isNaN(d.getTime())) return String(dLike || "");
+            const dd = String(d.getDate()).padStart(2, "0");
+            const mm = String(d.getMonth() + 1).padStart(2, "0");
+            const yyyy = d.getFullYear();
+            const hh = String(d.getHours()).padStart(2, "0");
+            const min = String(d.getMinutes()).padStart(2, "0");
+            return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
+        };
+
+        function getExcelColName(idx) {
+            let name = "";
+            let n = idx;
+            while (n > 0) {
+                const rem = (n - 1) % 26;
+                name = String.fromCharCode(65 + rem) + name;
+                n = Math.floor((n - 1) / 26);
+            }
+            return name;
+        }
+
+        // Collect Unique Products
+        const productNamesSet = new Set();
+        for (const item of exportData) {
+            const fiveGallon = item.FIVE_GALLON_BOTTLE || item.fiveGallonBottle || {};
+            if (Number(fiveGallon.DEPOSIT || 0) > 0) productNamesSet.add("Five Gallon - Deposit");
+            if (Number(fiveGallon.FACILITY || 0) > 0) productNamesSet.add("Five Gallon - Facility");
+
+
+
+            const rawProds = item.PRODUCTS || item.products;
+            if (rawProds) {
+                if (Array.isArray(rawProds)) {
+                    for (const p of rawProds) {
+                        if (!p) continue;
+                        const name = String(p.NAME || p.name || p.PRODUCT_NAME || "").trim();
+                        if (name) productNamesSet.add(name);
+                    }
+                } else if (typeof rawProds === "object") {
+                    for (const key of Object.keys(rawProds)) {
+                        const p = rawProds[key];
+                        if (!p) continue;
+                        const name = String(p.NAME || p.name || p.PRODUCT_NAME || key || "").trim();
+                        if (name) productNamesSet.add(name);
+                    }
+                }
+            }
+        }
+
+        const dynamicProductColumns = Array.from(productNamesSet).sort();
+
+        // Fixed Headers
+        const headers = [
+            "Sl",
+            "Region",
+            "Route",
+            "Agreement Type",
+            "Date & Time",
+            "Remarks",
+            "Staff",
+            "Staff Type",
+            "Customer Type",
+            "Customer Name",
+            "Customer ID",
+            "Phone Number",
+            "Email",
+            "Service Day",
+            "DSR Bottles",
+            "Address",
+            "Building Name",
+            "Building Number",
+            "Floor",
+            "Room Number",
+        ];
+
+        const totalCols = headers.length + dynamicProductColumns.length;
+        const lastColumn = getExcelColName(totalCols);
+
+        // Title Block
+        sheet.mergeCells(`A1:${lastColumn}1`);
+        sheet.getCell("A1").value = "Service Agreements Report";
+        sheet.getCell("A1").font = { bold: true, size: 14 };
+
+        // Header Row (Row 3)
+        const headerRow = sheet.getRow(3);
+        headers.forEach((h, i) => {
+            const cell = headerRow.getCell(i + 1);
+            cell.value = h;
+            cell.font = { bold: true };
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
+        });
+
+        // Dynamic Product Header Columns
+        const dynamicStartCol = headers.length + 1;
+        dynamicProductColumns.forEach((name, i) => {
+            const cell = headerRow.getCell(dynamicStartCol + i);
+            cell.value = name;
+            cell.font = { bold: true };
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
+        });
+
+        // Data Rows
+        const rows = exportData.map((item, idx) => {
+            const rawDate = pickStr(item, ["ADDED_BY_DATE", "addedByDate"]) || item["ADDED_BY_DATE_MILLIS"] || (item["ADDED_BY_DATE"] && item["ADDED_BY_DATE"]["_seconds"] ? item["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
+
+            const rowData = [
+                String(idx + 1),
+                pickStr(item, ["REGION", "region"]),
+                pickStr(item, ["ROUTE_NUMBER", "route"]),
+                pickStr(item, ["AGREEMENT_TYPE", "agreementType"]),
+                fmtDate(rawDate),
+                pickStr(item, ["REMARKS", "remarks"]),
+                pickStr(item, ["ADDED_BY_NAME", "addedByName", "salesManName"]),
+                pickStr(item, ["ADDED_ADMIN_TYPE", "addedByType", "staffType"]),
+                pickStr(item, ["CUSTOMER_CATEGORY", "customerType"]),
+                pickStr(item, ["CUSTOMER_NAME", "customerName"]),
+                pickStr(item, ["CUSTOMER_ID", "customerId", "objectID"]),
+                pickStr(item, ["CUSTOMER_PHONE", "customerPhone"]),
+                pickStr(item, ["EMAIL_ID", "customerEmail"]),
+                Array.isArray(item["DELIVERY_DAY"]) ? item["DELIVERY_DAY"].join(", ") : pickStr(item, ["DELIVERY_DAY", "serviceDay"]),
+                String(pickNum(item, ["DSR_BOTTLES", "dsrBottle", "dsrBottles"])),
+                pickStr(item, ["ADDRESS", "streetName"]),
+                pickStr(item, ["BUILDING_NAME", "buildingName"]),
+                pickStr(item, ["BUILDING_NUMBER", "buildingNumber"]),
+                pickStr(item, ["FLOOR", "floor"]),
+                pickStr(item, ["ROOM_NUMBER", "roomNumber"]),
+            ];
+
+            const productQtyMap = {};
+            const fiveGallon = item.FIVE_GALLON_BOTTLE || item.fiveGallonBottle || {};
+            if (Number(fiveGallon.DEPOSIT || 0) > 0) {
+                productQtyMap["Five Gallon - Deposit"] = String(fiveGallon.DEPOSIT);
+            }
+            if (Number(fiveGallon.FACILITY || 0) > 0) {
+                productQtyMap["Five Gallon - Facility"] = String(fiveGallon.FACILITY);
+            }
+
+
+            const rawProds = item.PRODUCTS || item.products;
+            if (rawProds) {
+                if (Array.isArray(rawProds)) {
+                    for (const p of rawProds) {
+                        if (!p) continue;
+                        const name = String(p.NAME || p.name || p.PRODUCT_NAME || "").trim();
+                        const qty = Number(p.QUANTITY || p.quantity || p.COUNT || 0);
+                        if (name && qty > 0) productQtyMap[name] = String(qty);
+                    }
+                } else if (typeof rawProds === "object") {
+                    for (const key of Object.keys(rawProds)) {
+                        const p = rawProds[key];
+                        if (!p) continue;
+                        const name = String(p.NAME || p.name || p.PRODUCT_NAME || key || "").trim();
+                        const qty = Number(p.QUANTITY || p.quantity || p.COUNT || 0);
+                        if (name && qty > 0) productQtyMap[name] = String(qty);
+                    }
+                }
+            }
+
+            const productCells = dynamicProductColumns.map((name) => productQtyMap[name] ?? "");
+            return [...rowData, ...productCells];
+        });
+
+        sheet.addRows(rows, "i");
+
+        const dataStartRow = 4;
+        const dataEndRow = dataStartRow + rows.length - 1;
+        for (let r = dataStartRow; r <= dataEndRow; r++) {
+            const row = sheet.getRow(r);
+            for (let col = 1; col <= totalCols; col++) {
+                row.getCell(col).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFFF" } };
+            }
+        }
+
+        const allHeaderLabels = [...headers, ...dynamicProductColumns];
+        const colWidths = allHeaderLabels.map((label, colIdx) => {
+            let maxLen = String(label || "").length;
+            for (const row of rows) {
+                const val = row[colIdx];
+                const len = val ? String(val).length : 0;
+                if (len > maxLen) maxLen = len;
+            }
+            return Math.max(maxLen + 2, 12);
+        });
+
+        allHeaderLabels.forEach((_, i) => {
+            sheet.getColumn(i + 1).width = colWidths[i];
+        });
+
+        const todayStr = fmtDate(new Date()).split(" ")[0].replace(/\//g, "-");
+        const fileName = `service_agreements_report_${todayStr}.xlsx`;
+
+        res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+
+        await workbook.xlsx.write(res);
+        res.end();
+    } catch (error) {
+        console.error("Error in service agreements BigQuery Excel export:", error);
+        if (!res.headersSent) {
+            res.status(500).json({ success: false, message: error.message });
+        }
+    }
+});
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Server running on port ${PORT}`);
+});
+
+server.timeout = 10 * 60 * 1000;
+server.keepAliveTimeout = 10 * 60 * 1000;
+
+app.get("/api/admin/customer-consumption-report-bigquery", async (req, res) => {
+    try {
+        const {
+            startDate,
+            endDate,
+            createdStartDate,
+            createdEndDate,
+            purchaseStartDate,
+            purchaseEndDate,
+            regionQuery,
+            routeQuery,
+            customerTypeQuery,
+            serviceDay,
+            staffType,
+            staffName,
+            consumptionStatus,
+            consumptionBottle,
+            dsrBottles,
+            price,
+            fromPetBottle,
+            fromPetBottleFoc,
+            petBottleFocQty,
+            foc,
+            focQty,
+            mFoc,
+            mFocQty,
+            productCategory,
+            productName,
+            location,
+            buildingName,
+            buildingNumber,
+            queryText,
+            page,
+            pageSize,
+            isExport,
+            isIndividual,
+            exactMatch,
+        } = req.query;
+
+        const result = await fetchCustomerConsumptionBigQuery({
+            startDate,
+            endDate,
+            createdStartDate,
+            createdEndDate,
+            purchaseStartDate,
+            purchaseEndDate,
+            regionQuery,
+            routeQuery,
+            customerTypeQuery,
+            serviceDay,
+            staffType,
+            staffName,
+            consumptionStatus,
+            consumptionBottle,
+            dsrBottles,
+            price,
+            fromPetBottle,
+            fromPetBottleFoc,
+            petBottleFocQty,
+            foc,
+            focQty,
+            mFoc,
+            mFocQty,
+            productCategory,
+            productName,
+            location,
+            buildingName,
+            buildingNumber,
+            queryText,
+            page,
+            pageSize,
+            isExport: isExport === "true" || isExport === true,
+            isIndividual: isIndividual === "true" || isIndividual === true,
+            exactMatch: exactMatch === "true" || exactMatch === true,
+        });
+
+        res.status(200).json({
+            success: true,
+            data: result.data,
+            totalCount: result.totalCount,
+            totalPages: result.totalPages,
+            currentPage: result.currentPage,
+            pageSize: result.pageSize,
+        });
+    } catch (error) {
+        console.error("Error in customer consumption report BigQuery:", error);
+        if (!res.headersSent) {
+            res.status(500).json({ success: false, message: error.message });
+        }
+    }
+});
+
+
+app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res) => {
+    try {
+        const {
+            startDate,
+            endDate,
+            createdStartDate,
+            createdEndDate,
+            purchaseStartDate,
+            purchaseEndDate,
+            regionQuery,
+            routeQuery,
+            customerTypeQuery,
+            serviceDay,
+            staffType,
+            staffName,
+            consumptionStatus,
+            consumptionBottle,
+            dsrBottles,
+            price,
+            fromPetBottle,
+            fromPetBottleFoc,
+            petBottleFocQty,
+            foc,
+            focQty,
+            mFoc,
+            mFocQty,
+            productCategory,
+            productName,
+            location,
+            buildingName,
+            buildingNumber,
+            queryText,
+            isIndividual,
+            exactMatch,
+        } = req.query;
+
+        const result = await fetchCustomerConsumptionBigQuery({
+            startDate,
+            endDate,
+            createdStartDate,
+            createdEndDate,
+            purchaseStartDate,
+            purchaseEndDate,
+            regionQuery,
+            routeQuery,
+            customerTypeQuery,
+            serviceDay,
+            staffType,
+            staffName,
+            consumptionStatus,
+            consumptionBottle,
+            dsrBottles,
+            price,
+            fromPetBottle,
+            fromPetBottleFoc,
+            petBottleFocQty,
+            foc,
+            focQty,
+            mFoc,
+            mFocQty,
+            productCategory,
+            productName,
+            location,
+            buildingName,
+            buildingNumber,
+            queryText,
+            isExport: true,
+            isIndividual: isIndividual === "true" || isIndividual === true,
+            exactMatch: exactMatch === "true" || exactMatch === true,
+        });
+
+        const excelDataList = result.data || [];
+
+        const workbook = new ExcelJS.Workbook();
+        const sheet = workbook.addWorksheet("Customer Consumption Report");
+
+        // Helper pick functions
+        const pickStr = (obj, keys) => {
+            for (const k of keys) {
+                if (obj && obj[k] !== undefined && obj[k] !== null) return String(obj[k]).trim();
+            }
+            return "";
+        };
+
+        const pickNum = (obj, keys) => {
+            for (const k of keys) {
+                if (obj && obj[k] !== undefined && obj[k] !== null) {
+                    const n = Number(obj[k]);
+                    if (Number.isFinite(n)) return n;
+                }
+            }
+            return 0;
+        };
+
+        const pickProductList = (obj) => {
+            if (!obj) return [];
+            const result = [];
+            const rawProds = obj.PRODUCTS || obj.products;
+            if (rawProds) {
+                if (Array.isArray(rawProds)) {
+                    for (const p of rawProds) {
+                        if (!p) continue;
+                        result.push({
+                            name: String(p.NAME || p.name || p.PRODUCT_NAME || "").trim(),
+                            quantity: Number(p.QUANTITY || p.quantity || p.COUNT || 0),
+                            foc: Number(p.FOC || p.foc || p.FOC_COUNT || 0),
+                        });
+                    }
+                } else if (typeof rawProds === "object") {
+                    for (const key of Object.keys(rawProds)) {
+                        const p = rawProds[key];
+                        if (!p) continue;
+                        result.push({
+                            name: String(p.NAME || p.name || p.PRODUCT_NAME || key || "").trim(),
+                            quantity: Number(p.QUANTITY || p.quantity || p.COUNT || 0),
+                            foc: Number(p.FOC || p.foc || p.FOC_COUNT || 0),
+                        });
+                    }
+                }
+            }
+            return result;
+        };
+
+        const pickCouponList = (obj) => {
+            if (!obj) return [];
+            const result = [];
+            const rawCoupons = obj.COUPONS || obj.coupons || obj.COUPON_DATA || obj.couponData;
+            if (rawCoupons) {
+                if (Array.isArray(rawCoupons)) {
+                    for (const c of rawCoupons) {
+                        if (!c) continue;
+                        result.push({
+                            name: String(c.NAME || c.name || c.COUPON_NAME || "").trim(),
+                            quantity: Number(c.QUANTITY || c.quantity || c.COUNT || 0),
+                        });
+                    }
+                } else if (typeof rawCoupons === "object") {
+                    for (const key of Object.keys(rawCoupons)) {
+                        const c = rawCoupons[key];
+                        if (!c) continue;
+                        result.push({
+                            name: String(c.NAME || c.name || c.COUPON_NAME || key || "").trim(),
+                            quantity: Number(c.QUANTITY || c.quantity || c.COUNT || 0),
+                        });
+                    }
+                }
+            }
+            return result;
+        };
+
+        const fmtDate = (dLike) => {
+            if (!dLike) return "";
+            let d;
+            if (typeof dLike === "object") {
+                if (typeof dLike.toDate === "function") {
+                    d = dLike.toDate();
+                } else if (dLike._seconds !== undefined) {
+                    d = new Date(Number(dLike._seconds) * 1000);
+                } else if (dLike.seconds !== undefined) {
+                    d = new Date(Number(dLike.seconds) * 1000);
+                } else if (dLike._nanoseconds !== undefined && dLike._seconds === undefined) {
+                    d = new Date(Math.floor(Number(dLike._nanoseconds) / 1000000));
+                }
+            }
+            if (!d) {
+                if (typeof dLike === "number" || (typeof dLike === "string" && /^\d+$/.test(dLike))) {
+                    const num = Number(dLike);
+                    d = new Date(num < 10000000000 ? num * 1000 : num);
+                } else {
+                    d = new Date(dLike);
+                }
+            }
+            if (!d || isNaN(d.getTime())) return "";
+            const dd = String(d.getDate()).padStart(2, "0");
+            const mm = String(d.getMonth() + 1).padStart(2, "0");
+            const yyyy = d.getFullYear();
+            return `${dd}/${mm}/${yyyy}`;
+        };
+
+        function getExcelColName(idx) {
+            let name = "";
+            let n = idx;
+            while (n > 0) {
+                const rem = (n - 1) % 26;
+                name = String.fromCharCode(65 + rem) + name;
+                n = Math.floor((n - 1) / 26);
+            }
+            return name;
+        }
+
+        // Collect Unique Products (Five Gallon, FOC, M FOC, and other products / coupons)
+        const allProductNames = new Set();
+        let hasFoc = false;
+        let hasMFoc = false;
+
+        for (const c of excelDataList) {
+            const focBottles = pickNum(c, ["FOC_BOTTLES", "focBottles"]);
+            const mFocBottles = pickNum(c, ["M_FOC_BOTTLES", "mFocBottles"]);
+
+            if (focBottles > 0) hasFoc = true;
+            if (mFocBottles > 0) hasMFoc = true;
+
+            const products = pickProductList(c);
+            for (const p of products) {
+                if (!p || !p.name) continue;
+                const isFoc = Number(p.foc || 0) > 0;
+                allProductNames.add(isFoc ? `${p.name} (FOC)` : p.name);
+            }
+
+            const coupons = pickCouponList(c);
+            for (const cp of coupons) {
+                if (!cp || !cp.name) continue;
+                allProductNames.add(cp.name);
+            }
+        }
+
+        const productColumns = ["Five Gallon"];
+        if (hasFoc) productColumns.push("FOC");
+        if (hasMFoc) productColumns.push("M FOC");
+        productColumns.push(...Array.from(allProductNames));
+
+        // Fixed Headers
+        const headers = [
+            "Sl",
+            "Region",
+            "Route",
+            "Total Consumption",
+            "Customer Type",
+            "Customer Name",
+            "Customer ID",
+            "Customer Code",
+            "Phone Number",
+            "Service Day",
+            "DSR Bottles",
+            "Building Name",
+            "Building Number",
+            "Floor",
+            "Room Number",
+            "Active Date",
+            "Customer Joined Date",
+        ];
+
+        const totalCols = headers.length + productColumns.length;
+        const lastColumn = getExcelColName(totalCols);
+
+        // Title
+        sheet.mergeCells(`A1:${lastColumn}1`);
+        sheet.getCell("A1").value = "Customer Consumption Report";
+        sheet.getCell("A1").font = { bold: true, size: 14 };
+
+        // Fixed Header Row
+        const headerRow = sheet.getRow(3);
+        headers.forEach((h, i) => {
+            const cell = headerRow.getCell(i + 1);
+            cell.value = h;
+            cell.font = { bold: true };
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
+        });
+
+        // Product Header Row
+        const dynamicStartCol = headers.length + 1;
+        productColumns.forEach((name, i) => {
+            const cell = headerRow.getCell(dynamicStartCol + i);
+            cell.value = name;
+            cell.font = { bold: true };
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
+        });
+
+        // Data Rows
+        const rows = excelDataList.map((c, idx) => {
+            const fiveGallonCount = pickNum(c, ["FIVE_GALLON_TOTAL_COUNT", "fiveGallonTotalCount"]);
+            const totalConsumption = pickNum(c, ["FILLED_FIVE_GALLON_BOTTLE", "totalConsumption"]);
+            const displayValue = fiveGallonCount > 0 ? fiveGallonCount : totalConsumption;
+            const agreementType = pickStr(c, ["AGREEMENT_TYPE", "agreementType"]);
+            const focBottles = pickNum(c, ["FOC_BOTTLES", "focBottles"]);
+            const mFocBottles = pickNum(c, ["M_FOC_BOTTLES", "mFocBottles"]);
+            const products = pickProductList(c);
+            const coupons = pickCouponList(c);
+            const activeDateRaw = pickStr(c, ["ADDED_BY_DATE", "activeDate"]) || c["ADDED_BY_DATE_MILLIS"] || (c["ADDED_BY_DATE"] && c["ADDED_BY_DATE"]["_seconds"] ? c["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
+            const customerJoinedDateRaw = c.CUSTOMER_CREATED_DATE || c.customerCreatedDate || c.CUSTOMER_CREATED_DATE_MILLIS || c.CREATED_DATE || c.createdDate || c.CREATED_DATE_MILLIS || c.CREATED_AT || c.CREATED_AT_MILLIS || c.CUSTOMER_JOINED_DATE || c.JOINED_DATE || "";
+
+            const rowData = [
+                String(idx + 1),
+                pickStr(c, ["REGION", "region"]),
+                pickStr(c, ["ROUTE_NUMBER", "route"]),
+                totalConsumption ? String(totalConsumption) : "0",
+                pickStr(c, ["CUSTOMER_CATEGORY", "customerType"]),
+                pickStr(c, ["CUSTOMER_NAME", "customerName"]),
+                pickStr(c, ["CUSTOMER_ID", "customerID", "objectID"]),
+                pickStr(c, ["CUSTOMER_CODE", "customerCode"]),
+                pickStr(c, ["CUSTOMER_PHONE", "customerPhone"]),
+                pickStr(c, ["DELIVERY_DAY", "serviceDay"]),
+                String(pickNum(c, ["DSR_BOTTLES", "dsrBottles"])),
+                pickStr(c, ["BUILDING_NAME", "buildingName"]),
+                pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]),
+                pickStr(c, ["FLOOR", "floor"]),
+                pickStr(c, ["ROOM_NUMBER", "roomNumber"]),
+                fmtDate(activeDateRaw),
+                fmtDate(customerJoinedDateRaw),
+            ];
+
+            const productQtyMap = {};
+            if (displayValue > 0) {
+                productQtyMap["Five Gallon"] = String(displayValue);
+            }
+            if (focBottles > 0) productQtyMap["FOC"] = String(focBottles);
+            if (mFocBottles > 0) productQtyMap["M FOC"] = String(mFocBottles);
+
+            for (const p of products) {
+                if (!p) continue;
+                const name = String(p.name || "").trim();
+                const isFoc = Number(p.foc || 0) > 0;
+                if (isFoc) {
+                    productQtyMap[`${name} (FOC)`] = String(p.foc || "");
+                } else {
+                    productQtyMap[name] = String(p.quantity || "");
+                }
+            }
+
+            for (const cp of coupons) {
+                if (!cp) continue;
+                const name = String(cp.name || "").trim();
+                productQtyMap[name] = String(cp.quantity || "");
+            }
+
+            const productCells = productColumns.map((name) => productQtyMap[name] ?? "");
+
+            return [...rowData, ...productCells];
+        });
+
+        sheet.addRows(rows, "i");
+
+        const dataStartRow = 4;
+        const dataEndRow = dataStartRow + rows.length - 1;
+        for (let r = dataStartRow; r <= dataEndRow; r++) {
+            const row = sheet.getRow(r);
+            for (let col = 1; col <= totalCols; col++) {
+                row.getCell(col).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFFF" } };
+            }
+        }
+
+        const allHeaderLabels = [...headers, ...productColumns];
+        const colWidths = allHeaderLabels.map((label, colIdx) => {
+            let maxLen = String(label || "").length;
+            for (const row of rows) {
+                const val = row[colIdx];
+                const len = val ? String(val).length : 0;
+                if (len > maxLen) maxLen = len;
+            }
+            return Math.max(maxLen + 2, 10);
+        });
+
+        allHeaderLabels.forEach((_, i) => {
+            sheet.getColumn(i + 1).width = colWidths[i];
+        });
+
+        const todayStr = fmtDate(new Date()).replace(/\//g, "-");
+        const fileName = `customer_consumption_report_${todayStr}.xlsx`;
+
+        res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+
+        await workbook.xlsx.write(res);
+        res.end();
+    } catch (error) {
+        console.error("Error in customer consumption BigQuery Excel export:", error);
+        if (!res.headersSent) {
+            res.status(500).json({ success: false, message: error.message });
+        }
+    }
 });
