@@ -32,6 +32,7 @@ const depositReportExcel = require("./deposit-report-excel");
 const shiftedCustomerReportExcel = require("./shifted-customer-report-excel");
 const newEnquiriesReportExcel = require("./new-enquiries-report-excel");
 const couponCustomerReportExcel = require("./coupon-customer-report-excel");
+const allCustomersRouter = require('./all-customers-report');
 const fetchSeOrRouteSalesReportForCashier = require("./cashier_region_sale_report/fetchSeOrRouteSalesReportForCashier");
 const fetchSeOrRouteSalesReportForHeadCashier = require("./head_cashier_total_sales_report/fetchSeOrRouteSalesReportForHeadCashier");
 const fetchTotalProductsFromTotalSalesForHC = require("./head_cashier_total_sales_report/fetchTotalProductsFromTotalSalesForHC");
@@ -117,7 +118,7 @@ app.use(cors({
   ],
   exposedHeaders: ["Content-Length", "X-Requested-With"]
 }));
-app.use(express.json()); 
+app.use(express.json());
 app.post("/api/fetch-cashier-settlement-report", fetchCashierSettlementReport);
 app.post("/api/fetch-credit-settlement-report", fetchCreditSettlementGm);
 app.post("/api/increment-receiver-stock-driver-test", incrementReceiverStockDriverTest);
@@ -222,6 +223,9 @@ app.use("/api/bulk-change/report", bulkChangeExcel);
 app.use("/api/price-foc", priceFocExcel);
 app.use("/api/price-foc-gm", priceFocExcelGM);//sreerag
 app.use("/api/price-foc-admin", priceFocExcelAdmin);
+
+// Mount under /api/admin
+app.use('/api/admin', allCustomersRouter);
 app.use("/api/settlement-report", settlementReportExcelGM);
 app.use("/api/general-manager/settlement-report", settlementReportExcelGM);
 app.use("/api/branch-manager/settlement-report", settlementReportExcelBM);
