@@ -99,6 +99,65 @@ function generateSearchableFields({ id, name, phone, buildingName, region, locat
   return Array.from(keywords);
 }
 
+// Parse date from Excel (handles Date objects, DD/MM/YYYY, DD-MM-YYYY, YYYY-MM-DD, Excel serial numbers, etc.)
+function parseExcelDate(dateRaw, defaultTimestamp = null) {
+  if (dateRaw === undefined || dateRaw === null || dateRaw === "") return defaultTimestamp;
+
+  if (dateRaw instanceof Date) {
+    if (isNaN(dateRaw.getTime())) return defaultTimestamp;
+    // Add 60 seconds to eliminate Excel/SheetJS historical timezone drift (e.g., 23:59:50 -> 00:00:50)
+    const adjusted = new Date(dateRaw.getTime() + 60 * 1000);
+    const cleanDate = new Date(adjusted.getFullYear(), adjusted.getMonth(), adjusted.getDate());
+    return admin.firestore.Timestamp.fromDate(cleanDate);
+  }
+
+  if (typeof dateRaw === "number") {
+    // Excel serial date number (days since 1899-12-30)
+    const parsed = new Date(Math.round((dateRaw - 25569) * 86400 * 1000));
+    if (isNaN(parsed.getTime())) return defaultTimestamp;
+    const adjusted = new Date(parsed.getTime() + 60 * 1000);
+    const cleanDate = new Date(adjusted.getFullYear(), adjusted.getMonth(), adjusted.getDate());
+    return admin.firestore.Timestamp.fromDate(cleanDate);
+  }
+
+  if (typeof dateRaw === "string") {
+    const trimmed = dateRaw.trim();
+    if (!trimmed) return defaultTimestamp;
+
+    // Check for DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY
+    const dmyMatch = trimmed.match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{4})$/);
+    if (dmyMatch) {
+      const day = parseInt(dmyMatch[1], 10);
+      const month = parseInt(dmyMatch[2], 10) - 1;
+      const year = parseInt(dmyMatch[3], 10);
+      const parsed = new Date(year, month, day);
+      if (!isNaN(parsed.getTime())) {
+        return admin.firestore.Timestamp.fromDate(parsed);
+      }
+    }
+
+    // Check for YYYY-MM-DD or YYYY/MM/DD
+    const ymdMatch = trimmed.match(/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})$/);
+    if (ymdMatch) {
+      const year = parseInt(ymdMatch[1], 10);
+      const month = parseInt(ymdMatch[2], 10) - 1;
+      const day = parseInt(ymdMatch[3], 10);
+      const parsed = new Date(year, month, day);
+      if (!isNaN(parsed.getTime())) {
+        return admin.firestore.Timestamp.fromDate(parsed);
+      }
+    }
+
+    const parsed = new Date(trimmed);
+    if (!isNaN(parsed.getTime())) {
+      const adjusted = new Date(parsed.getTime() + 60 * 1000);
+      const cleanDate = new Date(adjusted.getFullYear(), adjusted.getMonth(), adjusted.getDate());
+      return admin.firestore.Timestamp.fromDate(cleanDate);
+    }
+  }
+
+  return defaultTimestamp;
+}
 
 async function processImportData({ sheetData, regionId, regionName, routeNumber, routeId, section, streetName }) {
   console.log("\n" + "=".repeat(70));
@@ -506,9 +565,11 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       let inactiveDate = "";
       let inactiveDateRaw = data["IN ACTIVE DATE"] || data["IN ACTIVE DATE?"] || data["INACTIVE DATE"] || data["INACTIVE_DATE"] || "";
       if (inactiveDateRaw) {
-        const parsed = new Date(inactiveDateRaw);
-        inactiveDate = !isNaN(parsed.getTime()) ? admin.firestore.Timestamp.fromDate(parsed) : inactiveDateRaw.toString().trim();
+        inactiveDate = parseExcelDate(inactiveDateRaw, inactiveDateRaw.toString().trim());
       }
+
+      const joinedDateRaw = data["DATE"] || data["Date"] || data["JOINED DATE"] || data["JOINED_DATE"] || data["Joined Date"] || "";
+      const joinedDate = parseExcelDate(joinedDateRaw, yesterdayTs);
 
       const floor = (data["FLR"] || data["FLOOR"] || data["Floor"] || "").toString();
       const room = (data["ROOM#"] || data["ROOM #"] || data["ROOM"] || data["Room"] || "").toString();
@@ -731,6 +792,8 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
         VACATION_STATUS: customerStatus === "ACTIVE" ? "Available" : "Vacation",
         CUSTOMER_STATUS: customerStatus,
         INACTIVE_DATE: inactiveDate,
+        JOINED_DATE: joinedDate,
+        CUSTOMER_JOINED_DATE: joinedDate,
         CUSTOMER_PRICE: customerPrice,
         REMARKS: "Imported via Flutter Client Web",
         DELIVERY_DAY: deliveryDay,
