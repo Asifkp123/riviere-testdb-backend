@@ -123,6 +123,7 @@ const { fetchActivitiesBigQuery } = require("./admin/fetchActivitiesBigQuery");
 const { fetchPendingTasksBigQuery } = require("./admin/fetchPendingTasksBigQuery");
 const { fetchTicketCountsBigQuery } = require("./admin/fetchTicketCountsBigQuery");
 const fetchServiceAgreementsBigQuery = require("./admin/fetchServiceAgreementsBigQuery");
+const fetchCompanyAdjustmentReportBigQuery = require("./admin/fetchCompanyAdjustmentReportBigQuery");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
 const incrementReceiverStockDriverTest = require("./Driver-StockUpdating-Testing/incrementReceiverStockDriver-Test");
@@ -2169,6 +2170,35 @@ app.post("/api/admin/fetch-pending-tasks-bigquery", fetchPendingTasksBigQuery);
 
 app.get("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
 app.post("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
+
+app.get("/api/admin/company-adjustment-report-bigquery", async (req, res) => {
+    try {
+        const result = await fetchCompanyAdjustmentReportBigQuery({
+            ...req.query,
+            ...req.body,
+        });
+        res.status(200).json(result);
+    } catch (error) {
+        console.error("Error in company adjustment report BigQuery:", error);
+        if (!res.headersSent) {
+            res.status(500).json({ success: false, message: error.message });
+        }
+    }
+});
+app.post("/api/admin/company-adjustment-report-bigquery", async (req, res) => {
+    try {
+        const result = await fetchCompanyAdjustmentReportBigQuery({
+            ...req.query,
+            ...req.body,
+        });
+        res.status(200).json(result);
+    } catch (error) {
+        console.error("Error in company adjustment report BigQuery:", error);
+        if (!res.headersSent) {
+            res.status(500).json({ success: false, message: error.message });
+        }
+    }
+});
 
 app.get("/api/admin/service-agreements-report-bigquery", async (req, res) => {
     try {
