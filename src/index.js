@@ -2368,6 +2368,9 @@ app.get("/api/admin/service-agreements-report-bigquery/excel", async (req, res) 
 
         const dynamicProductColumns = Array.from(productNamesSet).sort();
 
+        const agrTypeUpper = String(serviceAgreementType || "").trim().toUpperCase();
+        const isLostOrCancel = agrTypeUpper === "LOST" || agrTypeUpper === "CANCEL" || agrTypeUpper === "CANCELLED";
+
         // Fixed Headers
         const headers = [
             "Sl",
@@ -2375,7 +2378,7 @@ app.get("/api/admin/service-agreements-report-bigquery/excel", async (req, res) 
             "Route",
             "Agreement Type",
             "Date & Time",
-            "Remarks",
+            ...(isLostOrCancel ? ["Remarks"] : []),
             "Staff",
             "Staff Type",
             "Customer Type",
@@ -2428,7 +2431,7 @@ app.get("/api/admin/service-agreements-report-bigquery/excel", async (req, res) 
                 pickStr(item, ["ROUTE_NUMBER", "route"]),
                 pickStr(item, ["AGREEMENT_TYPE", "agreementType"]),
                 fmtDate(rawDate),
-                pickStr(item, ["REMARKS", "remarks"]),
+                ...(isLostOrCancel ? [pickStr(item, ["remark", "REMARKS", "remarks", "CANCELLED_REMARKS"])] : []),
                 pickStr(item, ["ADDED_BY_NAME", "addedByName", "salesManName"]),
                 pickStr(item, ["ADDED_ADMIN_TYPE", "addedByType", "staffType"]),
                 pickStr(item, ["CUSTOMER_CATEGORY", "customerType"]),
@@ -2915,6 +2918,8 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
             "Date",
             "Region",
             "Route",
+            "Staff Type",
+            "Staff Name",
             "Total Consumption",
             "Customer Joined Date",
             "Customer Type",
@@ -2979,11 +2984,16 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
             const customerIdVal = pickStr(c, ["CUSTOMER_ID", "customerID", "objectID"]);
             const displayCustomerCode = customerCodeVal || customerIdVal || "-";
 
+            const staffTypeVal = pickStr(c, ["ADDED_BY_DESIGNATION"]);
+            const staffNameVal = pickStr(c, ["ADDED_BY_NAME"]);
+
             const rowData = [
                 String(idx + 1),
                 fmtDate(activeDateRaw),
                 pickStr(c, ["REGION", "region"]),
                 pickStr(c, ["ROUTE_NUMBER", "route"]),
+                staffTypeVal,
+                staffNameVal,
                 totalConsumption ? String(totalConsumption) : "0",
                 fmtDate(customerJoinedDateRaw),
                 pickStr(c, ["CUSTOMER_CATEGORY", "customerType"]),
