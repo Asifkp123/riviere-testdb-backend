@@ -564,6 +564,7 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       let finalCustomerName = customerName || customerPhone || `Customer-${customerIndex}`;
       const route = (data["ROUTE"] || data["Route"] || routeNumber || "").toString();
       const customerCode = (data["CODE"] || data["Code"] || "").toString().trim();
+      const excelEmail = (data["EMAIL"] || data["Email"] || data["email"] || "").toString().trim();
 
       let buildingNameVal = (data["BUILDING"] || data["Building"] || data["BLDG NAME"] || data["Bldg Name"] || "").toString().trim();
       let buildingNumVal = (data["BLD.NO"] || data["BLD NO"] || data["BLDG NO"] || data["Bldg No"] || "").toString().trim();
@@ -903,6 +904,8 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       const customerNewId = `CT${Date.now() + customerIndex}`;
       const agreementId = `Nw${customerNewId}`;
 
+      const finalEmail = excelEmail || (customerCode ? `${customerCode}@riviere.com` : `${custId}@riviere.com`);
+
       const searchableField = generateTrigrams(
         finalCustomerName,
         customerPhone,
@@ -912,7 +915,7 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
         streetName || "",
         regionName,
         locationVal,
-        customerCode ? `${customerCode}@riviere.com` : "",
+        finalEmail,
         customerCode
       );
 
@@ -942,7 +945,7 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
           DEPOSIT_PRICE: btlDepositPrice,
           FACILITY_PRICE: customerPrice
         },
-        EMAIL: customerCode ? `${customerCode}@riviere.com` : `${custId}@riviere.com`,
+        EMAIL: finalEmail,
         BACHELOR: customerIndex % 2 === 0 ? "YES" : "NO",
         SECTION: assignedSection,
         SEARCHABLE_FIELD: searchableField,
