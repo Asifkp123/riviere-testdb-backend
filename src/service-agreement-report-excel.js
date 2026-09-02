@@ -384,6 +384,7 @@ router.get('/service-agreement-lost-csv-direct', async (req, res) => {
       agreementTypeLabel: 'Lost',
       bottleColumnLabel: 'Lost Bottles',
       bottleValueFn: (s) => pickStr(s, ['requiredBottle', 'REQUIRED_BOTTLES']),
+      includeRemarks: true,
     });
     sendCsv(res, csvContent, 'service_agreement_lost');
   } catch (err) {
@@ -401,7 +402,6 @@ router.get('/service-agreement-return-csv-direct', async (req, res) => {
       agreementTypeLabel: 'Return',
       bottleColumnLabel: 'Returned Bottles',
       bottleValueFn: (s) => pickStr(s, ['requiredBottle', 'REQUIRED_BOTTLES']),
-      includeRemarks: true,
     });
     sendCsv(res, csvContent, 'service_agreement_return');
   } catch (err) {

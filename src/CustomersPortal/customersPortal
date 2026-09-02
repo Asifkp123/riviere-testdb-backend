@@ -1,11 +1,7 @@
-
-
 const multer = require("multer");
 const XLSX = require("xlsx");
 const admin = require("../firebase");
 const db = admin.firestore();
-
-
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -13,7 +9,7 @@ const upload = multer({
 });
 
 // -----------------------------------------------------------------------------
-// Batch Manager to commit chunks of 450 documents safely
+// Batch Manager to commit chunks of documents safely with fallback
 // -----------------------------------------------------------------------------
 class BatchManager {
   constructor(db, maxOps = 25) {
@@ -73,32 +69,139 @@ class BatchManager {
   }
 }
 
+// Format date to string "DD-MM-YYYY"
+function formatDateToString(date) {
+  if (!date) return "";
+  const d = new Date(date);
+  const day = String(d.getDate()).padStart(2, "0");
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const year = d.getFullYear();
+  return `${day}-${month}-${year}`;
+}
+
 // Capitalize first letter of strings
 function capitalizeFirstLetter(string) {
   if (!string) return "";
   return string.toString().trim().charAt(0).toUpperCase() + string.toString().trim().slice(1);
 }
 
-// Generate searchable prefix fields (trigrams prefix logic)
-function generateSearchableFields({ id, name, phone, buildingName, region, locationName, customerCode }) {
-  const keywords = new Set();
-  function addPrefixes(input) {
-    if (!input) return;
-    const lower = input.toString().toLowerCase().trim();
-    for (let i = 1; i <= lower.length; i++) {
-      keywords.add(lower.substring(0, i));
+// Generate Trigrams matching local script logic
+function generateTrigrams(name, phone, buildingName, mainRoad, whatsappNumber, streetName, region, locationName, email, customerCode = "") {
+  const keywords = [];
+
+  const lowerCaseName = (name || "").toLowerCase();
+  for (let i = 1; i <= lowerCaseName.length; i++) {
+    keywords.push(lowerCaseName.substring(0, i));
+  }
+
+  const email1 = (email || "").toLowerCase();
+  for (let i = 1; i <= email1.length; i++) {
+    keywords.push(email1.substring(0, i));
+  }
+
+  const buildingName1 = (buildingName || "").toLowerCase();
+  for (let i = 1; i <= buildingName1.length; i++) {
+    keywords.push(buildingName1.substring(0, i));
+  }
+
+  const mainRoad1 = (mainRoad || "").toLowerCase();
+  for (let i = 1; i <= mainRoad1.length; i++) {
+    keywords.push(mainRoad1.substring(0, i));
+  }
+
+  const streetName1 = (streetName || "").toLowerCase();
+  for (let i = 1; i <= streetName1.length; i++) {
+    keywords.push(streetName1.substring(0, i));
+  }
+
+  const region1 = (region || "").toLowerCase();
+  for (let i = 1; i <= region1.length; i++) {
+    keywords.push(region1.substring(0, i));
+  }
+
+  const locationName1 = (locationName || "").toLowerCase();
+  for (let i = 1; i <= locationName1.length; i++) {
+    keywords.push(locationName1.substring(0, i));
+  }
+
+  const phoneStr = (phone || "").toString();
+  for (let i = 1; i <= phoneStr.length; i++) {
+    keywords.push(phoneStr.substring(0, i));
+  }
+
+  const whatsappStr = (whatsappNumber || "").toString();
+  for (let i = 1; i <= whatsappStr.length; i++) {
+    keywords.push(whatsappStr.substring(0, i));
+  }
+
+  if (customerCode) {
+    const lowerCode = customerCode.toString().toLowerCase();
+    for (let i = 1; i <= lowerCode.length; i++) {
+      keywords.push(lowerCode.substring(0, i));
     }
   }
-  addPrefixes(id);
-  addPrefixes(customerCode);
-  addPrefixes(name);
-  addPrefixes(buildingName);
-  addPrefixes(region);
-  addPrefixes(locationName);
-  addPrefixes(phone);
-  return Array.from(keywords);
+
+  return keywords;
 }
 
+// Parse date from Excel (handles Date objects, DD/MM/YYYY, DD-MM-YYYY, YYYY-MM-DD, Excel serial numbers, etc.)
+function parseExcelDate(dateRaw, defaultTimestamp = null) {
+  if (dateRaw === undefined || dateRaw === null || dateRaw === "") return defaultTimestamp;
+
+  if (dateRaw instanceof Date) {
+    if (isNaN(dateRaw.getTime())) return defaultTimestamp;
+    const adjusted = new Date(dateRaw.getTime() + 60 * 1000);
+    const cleanDate = new Date(adjusted.getFullYear(), adjusted.getMonth(), adjusted.getDate());
+    return admin.firestore.Timestamp.fromDate(cleanDate);
+  }
+
+  if (typeof dateRaw === "number") {
+    // Excel serial date number (days since 1899-12-30)
+    const parsed = new Date(Math.round((dateRaw - 25569) * 86400 * 1000));
+    if (isNaN(parsed.getTime())) return defaultTimestamp;
+    const adjusted = new Date(parsed.getTime() + 60 * 1000);
+    const cleanDate = new Date(adjusted.getFullYear(), adjusted.getMonth(), adjusted.getDate());
+    return admin.firestore.Timestamp.fromDate(cleanDate);
+  }
+
+  if (typeof dateRaw === "string") {
+    const trimmed = dateRaw.trim();
+    if (!trimmed) return defaultTimestamp;
+
+    // Check for DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY
+    const dmyMatch = trimmed.match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{4})$/);
+    if (dmyMatch) {
+      const day = parseInt(dmyMatch[1], 10);
+      const month = parseInt(dmyMatch[2], 10) - 1;
+      const year = parseInt(dmyMatch[3], 10);
+      const parsed = new Date(year, month, day);
+      if (!isNaN(parsed.getTime())) {
+        return admin.firestore.Timestamp.fromDate(parsed);
+      }
+    }
+
+    // Check for YYYY-MM-DD or YYYY/MM/DD
+    const ymdMatch = trimmed.match(/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})$/);
+    if (ymdMatch) {
+      const year = parseInt(ymdMatch[1], 10);
+      const month = parseInt(ymdMatch[2], 10) - 1;
+      const day = parseInt(ymdMatch[3], 10);
+      const parsed = new Date(year, month, day);
+      if (!isNaN(parsed.getTime())) {
+        return admin.firestore.Timestamp.fromDate(parsed);
+      }
+    }
+
+    const parsed = new Date(trimmed);
+    if (!isNaN(parsed.getTime())) {
+      const adjusted = new Date(parsed.getTime() + 60 * 1000);
+      const cleanDate = new Date(adjusted.getFullYear(), adjusted.getMonth(), adjusted.getDate());
+      return admin.firestore.Timestamp.fromDate(cleanDate);
+    }
+  }
+
+  return defaultTimestamp;
+}
 
 async function processImportData({ sheetData, regionId, regionName, routeNumber, routeId, section, streetName }) {
   console.log("\n" + "=".repeat(70));
@@ -129,6 +232,7 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
   const yesterdayTs = admin.firestore.Timestamp.fromDate(yesterday);
+  const yesterdayMillis = yesterday.getTime();
 
   const buildingMap = {};
   const locationMap = {};
@@ -429,7 +533,7 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
   await batchMgr.commit();
   console.log(`✅ STEP 3 DONE: ${staffCreated} staff + stock docs written`);
 
-  console.log("\n👥 STEP 4: Writing CUSTOMERS collection (this is the main loop)...");
+  console.log("\n👥 STEP 4: Writing CUSTOMERS & SERVICE_AGREEMENTS collections...");
   let customersProcessed = 0;
   let customersSkipped = 0;
   const errorRecords = [];
@@ -458,7 +562,9 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       }
       const customerPhone = phoneNumbers.length > 0 ? phoneNumbers[0] : "";
       let finalCustomerName = customerName || customerPhone || `Customer-${customerIndex}`;
+      const route = (data["ROUTE"] || data["Route"] || routeNumber || "").toString();
       const customerCode = (data["CODE"] || data["Code"] || "").toString().trim();
+      const excelEmail = (data["EMAIL"] || data["Email"] || data["email"] || "").toString().trim();
 
       let buildingNameVal = (data["BUILDING"] || data["Building"] || data["BLDG NAME"] || data["Bldg Name"] || "").toString().trim();
       let buildingNumVal = (data["BLD.NO"] || data["BLD NO"] || data["BLDG NO"] || data["Bldg No"] || "").toString().trim();
@@ -476,7 +582,7 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       let salesmanName = (data["SUPR"] || data["SUPERVISOR"] || "").toString().trim();
       let jobRole = "Salesman";
       if (!salesmanName) {
-        salesmanName = (data["SAL.EXE"] || data["SALESMAN"] || "").toString().trim();
+        salesmanName = (data["SAL.EXE"] || data["SALESMAN"] || data["SALESMAN "] || "").toString().trim();
         jobRole = "Sales Executive";
       }
       let addedById = "";
@@ -484,6 +590,9 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
         const staffKey = `${salesmanName}_${jobRole}_${routeId}_${regionId}`;
         addedById = staffIdMap[staffKey] || "";
       }
+
+      // Section assignment
+      let assignedSection = (salesmanName && salesmanToSectionMap[salesmanName]) ? salesmanToSectionMap[salesmanName] : (section || "Section A");
 
       const vatInclude = (data["VAT Include"] || data["VAT INCLUDE"] || data["VAT_INCLUDE"] || "").toString().trim();
       const vatExclude = (data["VAT Exclude"] || data["VAT EXCLUDE"] || data["VAT_EXCLUDE"] || "").toString().trim();
@@ -506,12 +615,15 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       let inactiveDate = "";
       let inactiveDateRaw = data["IN ACTIVE DATE"] || data["IN ACTIVE DATE?"] || data["INACTIVE DATE"] || data["INACTIVE_DATE"] || "";
       if (inactiveDateRaw) {
-        const parsed = new Date(inactiveDateRaw);
-        inactiveDate = !isNaN(parsed.getTime()) ? admin.firestore.Timestamp.fromDate(parsed) : inactiveDateRaw.toString().trim();
+        inactiveDate = parseExcelDate(inactiveDateRaw, inactiveDateRaw.toString().trim());
       }
 
-      const floor = (data["FLR"] || data["FLOOR"] || data["Floor"] || "").toString();
+      const joinedDateRaw = data["DATE"] || data["Date"] || data["JOINED DATE"] || data["JOINED_DATE"] || data["Joined Date"] || "";
+      const joinedDate = parseExcelDate(joinedDateRaw, yesterdayTs);
+
+      const floor = (data["FLR"] || data["FLOOR"] || data["Floor"] || data["FLR\t"] || "").toString();
       const room = (data["ROOM#"] || data["ROOM #"] || data["ROOM"] || data["Room"] || "").toString();
+      const sortNumber = parseInt(data["SORT NO"] || data["SNO"] || data["S.NO"] || data["S.No"] || 0, 10) || 0;
 
       const rawCategory = (data["CUST- CATEGORY"] || data["CUST-CATEGORY"] || data["CUST CATEGORY"] || data["CUSTOMER CATEGORY"] || "Residence Customer").toString().trim();
       let currentCategory = "Residence Customer";
@@ -522,26 +634,40 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       else if (catUpper.includes("SHOP")) currentCategory = "Shop";
       else currentCategory = rawCategory;
 
-      const customerPrice = parseFloat(data["CUST _ PRICE"] || data["CUST_PRICE"] || data["CUST PRICE"] || data["PRICE"] || data["Rate"] || 6.5) || 6.5;
-      const focBottles = parseInt(data["FOC"] || data["Foc"] || 0) || 0;
-      const mFocBottles = parseInt(data["M-FOC"] || data["M_FOC"] || data["M FOC"] || data["MFOC"] || 0) || 0;
+      // Credit customer determination
+      let creditCustomerForThisRow;
+      let approvedCreditForThisRow;
+      let creditCustomerStatusForThisRow;
+      if (rawCategory === "Credit Customer" || rawCategory === "CREDIT" || currentCategory === "Corporate Customer") {
+        creditCustomerForThisRow = "YES";
+        approvedCreditForThisRow = "YES";
+        creditCustomerStatusForThisRow = "APPROVED";
+      } else {
+        creditCustomerForThisRow = "NO";
+        approvedCreditForThisRow = "NO";
+        creditCustomerStatusForThisRow = "PENDING";
+      }
 
-      const depositBottleFromExcel = parseInt(data["BD"] || data["DEPOSIT"] || 0) || 0;
+      const customerPrice = parseFloat(data["CUST _ PRICE"] || data["CUST_PRICE"] || data["CUST PRICE"] || data["PRICE"] || data["Rate"] || 6.5) || 6.5;
+      const focBottles = parseInt(data["FOC"] || data["Foc"] || 0, 10) || 0;
+      const mFocBottles = parseInt(data["M-FOC"] || data["M_FOC"] || data["M FOC"] || data["MFOC"] || 0, 10) || 0;
+
+      const depositBottleFromExcel = parseInt(data["BD"] || data["DEPOSIT"] || 0, 10) || 0;
       let depositBottle = depositBottleFromExcel > 0 ? depositBottleFromExcel : 0;
-      let facilityBottle = parseInt(data["BN"] || data["FACILITY"] || 0) || 0;
-      let dsrBottle = parseInt(data["BT"] || 0) || (depositBottle + facilityBottle);
+      let facilityBottle = parseInt(data["BN"] || data["FACILITY"] || 0, 10) || 0;
+      let dsrBottle = parseInt(data["BT"] || 0, 10) || (depositBottle + facilityBottle);
 
       const btBnHeader = Object.keys(data).find(k => k.trim().replace(/\s+/g, "") === "BT/BN");
       if (btBnHeader && data[btBnHeader]) {
         const parts = data[btBnHeader].toString().split("/");
         if (parts.length >= 2) {
-          const parsedBt = parseInt(parts[0].trim()) || 0;
-          const parsedBn = parseInt(parts[1].trim()) || 0;
+          const parsedBt = parseInt(parts[0].trim(), 10) || 0;
+          const parsedBn = parseInt(parts[1].trim(), 10) || 0;
           facilityBottle = parsedBn;
           depositBottle = Math.max(0, parsedBt - parsedBn);
           dsrBottle = parsedBt;
         } else {
-          const parsedBt = parseInt(data[btBnHeader]) || 0;
+          const parsedBt = parseInt(data[btBnHeader], 10) || 0;
           facilityBottle = parsedBt;
           dsrBottle = parsedBt;
           depositBottle = 0;
@@ -556,12 +682,12 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
 
       let btlDepositPrice = parseFloat(data["BTL DST PRICE"] || 20) || 20;
 
-      let minidispensorDeposit = parseInt(data["DD"] || 0) || 0;
-      let minidispensorFacility = parseInt(data["DN"] || 0) || 0;
-      let coolerDeposit = parseInt(data["CD"] || 0) || 0;
-      let coolerFacility = parseInt(data["CN"] || 0) || 0;
-      let pumpDeposit = parseInt(data["PD"] || data["PT"] || 0) || 0;
-      let pumpFacility = parseInt(data["PN"] || 0) || 0;
+      let minidispensorDeposit = parseInt(data["DD"] || 0, 10) || 0;
+      let minidispensorFacility = parseInt(data["DN"] || 0, 10) || 0;
+      let coolerDeposit = parseInt(data["CD"] || 0, 10) || 0;
+      let coolerFacility = parseInt(data["CN"] || 0, 10) || 0;
+      let pumpDeposit = parseInt(data["PD"] || data["PT"] || 0, 10) || 0;
+      let pumpFacility = parseInt(data["PN"] || 0, 10) || 0;
 
       let dispenserPrice = parseFloat(data["DISPENSER PRICE"] || 0) || 0;
       let coolerPrice = parseFloat(data["COOLER PRICE"] || 0) || 0;
@@ -582,11 +708,52 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
               parsedEquip[name] = price;
             }
           }
+        } else {
+          const equipNames = ["bottle deposit", "cooler", "dispenser", "pump", "rak"];
+          const lowerEquipStr = equipStr.toLowerCase().replace(/\s+/g, "");
+          const matches = [];
+
+          for (const name of equipNames) {
+            const normalizedName = name.replace(/\s+/g, "");
+            let idx = lowerEquipStr.indexOf(normalizedName);
+            while (idx !== -1) {
+              matches.push({ index: idx, length: normalizedName.length, name });
+              idx = lowerEquipStr.indexOf(normalizedName, idx + 1);
+            }
+          }
+
+          matches.sort((a, b) => a.index - b.index);
+
+          for (let j = 0; j < matches.length; j++) {
+            const curr = matches[j];
+            const start = curr.index + curr.length;
+            const end = (j + 1 < matches.length) ? matches[j + 1].index : lowerEquipStr.length;
+            let priceSub = lowerEquipStr.substring(start, end).replace(/^[^0-9.]+/, "");
+            const priceMatch = priceSub.match(/^([0-9.]+)/);
+            const price = priceMatch ? parseFloat(priceMatch[1]) : 0;
+            parsedEquip[curr.name] = price;
+          }
         }
+
         if (parsedEquip["bottle deposit"] !== undefined) btlDepositPrice = parsedEquip["bottle deposit"];
-        if (parsedEquip["cooler"] !== undefined) coolerPrice = parsedEquip["cooler"];
-        if (parsedEquip["dispenser"] !== undefined) dispenserPrice = parsedEquip["dispenser"];
-        if (parsedEquip["pump"] !== undefined) pumpPrice = parsedEquip["pump"];
+        if (parsedEquip["cooler"] !== undefined) {
+          coolerPrice = parsedEquip["cooler"];
+          if (coolerDeposit === 0 && coolerFacility === 0 && coolerPrice > 0) {
+            coolerDeposit = 1;
+          }
+        }
+        if (parsedEquip["dispenser"] !== undefined) {
+          dispenserPrice = parsedEquip["dispenser"];
+          if (minidispensorDeposit === 0 && minidispensorFacility === 0 && dispenserPrice > 0) {
+            minidispensorDeposit = 1;
+          }
+        }
+        if (parsedEquip["pump"] !== undefined) {
+          pumpPrice = parsedEquip["pump"];
+          if (pumpDeposit === 0 && pumpFacility === 0 && pumpPrice > 0) {
+            pumpDeposit = 1;
+          }
+        }
         if (parsedEquip["rak"] !== undefined) rakPrice = parsedEquip["rak"];
       }
 
@@ -612,6 +779,7 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       addProduct("1747819407171", "Fresh Manual Pump", pumpPrice, pumpDeposit, "Sale", "1747819381960");
       addProduct("1747819407171", "Fresh Manual Pump", pumpPrice, pumpFacility, "Facility", "1747819381960");
 
+      const petBottleProductsMap = {};
       const productPricesHeader = Object.keys(data).find(k => k.trim().replace(/\s+/g, "").toLowerCase() === "productprices");
       const productPricesVal = productPricesHeader ? data[productPricesHeader] : null;
 
@@ -645,22 +813,62 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
             CATEGORY: curr.info.CATEGORY,
             RETURN_PRODUCT_ID: ""
           };
+          if (curr.info.CATEGORY === "Pet Bottles") {
+            petBottleProductsMap[curr.info.NAME] = {
+              FOC_APPROVAL_STATUS: "APPROVED",
+              FOC_QUANTITY: 0,
+              NAME: curr.info.NAME,
+              PRODUCT_ID: curr.info.PRODUCT_ID
+            };
+          }
         }
       } else {
         for (const [header, info] of Object.entries(PET_PRODUCT_MAP)) {
           const actualHeader = Object.keys(data).find(k => k.trim().toLowerCase() === header.toLowerCase());
           const val = actualHeader ? data[actualHeader] : null;
-          if (val) {
+
+          const actualFocHeader = Object.keys(data).find(k => {
+            const kUpper = k.toUpperCase().trim();
+            const hUpper = header.toUpperCase().trim();
+            return kUpper.includes(hUpper) && kUpper.includes("FOC");
+          });
+          const focVal = actualFocHeader ? data[actualFocHeader] : null;
+
+          if (val || focVal) {
             const productPrice = parseFloat(val) || 0;
+            let focQty = 0;
+            if (focVal) {
+              const strVal = String(focVal).trim().toUpperCase();
+              const parsedNum = parseFloat(strVal);
+              if (!isNaN(parsedNum)) {
+                focQty = parsedNum;
+              } else if (strVal.includes("FOC")) {
+                focQty = 50;
+              }
+            }
+
             productsMap[info.NAME] = {
               APPROVAL_STATUS: "APPROVED",
               CATEGORY: info.CATEGORY,
               NAME: info.NAME,
               PLAN: info.PLAN,
               PRICE: productPrice,
+              ORIGINAL_PRICE: productPrice,
               PRODUCT_ID: info.PRODUCT_ID,
-              QUANTITY: 1
+              QUANTITY: 1,
+              FOC: focQty,
+              FOC_QUANTITY: focQty,
+              FOC_APPROVAL_STATUS: focQty > 0 ? "APPROVED" : "PENDING"
             };
+
+            if (info.CATEGORY === "Pet Bottles") {
+              petBottleProductsMap[info.NAME] = {
+                FOC_APPROVAL_STATUS: "APPROVED",
+                FOC_QUANTITY: focQty,
+                NAME: info.NAME,
+                PRODUCT_ID: info.PRODUCT_ID
+              };
+            }
           }
         }
       }
@@ -676,7 +884,6 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
           if (mapped && !deliveryDay.includes(mapped)) {
             deliveryDay.push(mapped);
           } else if (!mapped) {
-            // Capitalize token fallback (e.g. "Tuesday", "Monday")
             const capToken = token.charAt(0).toUpperCase() + token.slice(1).toLowerCase();
             if (Object.values(dayNameMap).includes(capToken) && !deliveryDay.includes(capToken)) {
               deliveryDay.push(capToken);
@@ -688,18 +895,38 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
         deliveryDay = ["Monday"];
       }
 
+      const totalDepositPrice = depositBottle * btlDepositPrice;
+      const totalFacilityPrice = facilityBottle * customerPrice;
+      const agreementTotalFiveGallonPrice = totalDepositPrice + totalFacilityPrice;
+      const totalCount = depositBottle + facilityBottle;
+
       const custId = `CT${Date.now()}${customerIndex}`;
-      const searchableField = generateSearchableFields({
-        id: custId,
-        name: finalCustomerName,
-        phone: customerPhone,
-        buildingName: buildingNameVal,
-        region: regionName,
-        locationName: locationVal,
-        customerCode: customerCode
-      });
+      const customerNewId = `CT${Date.now() + customerIndex}`;
+      const agreementId = `Nw${customerNewId}`;
+
+      const finalEmail = excelEmail || (customerCode ? `${customerCode}@riviere.com` : `${custId}@riviere.com`);
+
+      const searchableField = generateTrigrams(
+        finalCustomerName,
+        customerPhone,
+        buildingNameVal,
+        "Abu Dhabi",
+        customerPhone,
+        streetName || "",
+        regionName,
+        locationVal,
+        finalEmail,
+        customerCode
+      );
+
+      const locationIdKey = `${locationVal.toLowerCase().replace(/\s+/g, "")}_${regionId}_${routeId}`;
+      const resolvedLocationId = locationIdMap[locationIdKey] || "";
 
       const customerDoc = {
+        ADDED_DATE: yesterdayTs,
+        ADDED_DATE_MILLIS: yesterdayMillis,
+        LOOP_NUMBER_NEW: 1,
+
         CUSTOMER_ID: custId,
         CUSTOMER_CODE: customerCode,
         customerCode: customerCode,
@@ -707,60 +934,183 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
         CUSTOMER_NAME_LOWERCASE: finalCustomerName.toLowerCase(),
         CUSTOMER_PHONE: customerPhone,
         WHATSAPP_NUMBER: customerPhone,
-        CUSTOMER_PHONE_NUMBERS: phoneNumbers,
-        EMAIL: customerCode ? `${customerCode}@riviere.com` : "",
-        BACHELOR: "NO",
-        SECTION: (salesmanName && salesmanToSectionMap[salesmanName]) ? salesmanToSectionMap[salesmanName] : section,
-        EXISTING_CUSTOMER: "NO",
-        SAME_AS_MOBILE: "YES",
-        DND_STATUS: "NO",
-        DSR_BOTTLES: dsrBottle,
-        BUILDING_NAME: buildingNameVal,
-        BUILDING_ID: buildingId,
-        BUILDING_NUMBER: buildingNumVal,
-        LOCATION: locationVal,
-        REQUIRED_BOTTLES: dsrBottle,
-        FLOOR: floor,
-        ROOM_NUMBER: room,
-        ROUTE_NUMBER: routeNumber,
-        ROUTE_ID: routeId,
-        REGION: regionName,
-        REGION_ID: regionId,
-        FOLLOWUP_STATUS: "NOT_VIEWED",
-        RECENTLY_ADDED: "YES",
-        VACATION_STATUS: customerStatus === "ACTIVE" ? "Available" : "Vacation",
-        CUSTOMER_STATUS: customerStatus,
-        INACTIVE_DATE: inactiveDate,
-        CUSTOMER_PRICE: customerPrice,
-        REMARKS: "Imported via Flutter Client Web",
-        DELIVERY_DAY: deliveryDay,
-        DELIVERY_DAYS: deliveryDay,
         CUSTOMER_CATEGORY: currentCategory,
-        TAX_CATEGORY: taxCategory,
-        CREDIT_CUSTOMER: currentCategory === "Corporate Customer" ? "YES" : "NO",
-        APPROVED: (customerIndex % 2 === 0) ? "YES" : "NO",
-        ADDED_BY: "Admin",
-        ADDED_DATE: yesterdayTs,
+        CUSTOMER_CATEGORY_LOWERCASE: currentCategory.toLowerCase(),
+        CUSTOMER_PHONE_NUMBERS: phoneNumbers,
         FIVE_GALLON_BOTTLE: {
           DEPOSIT: depositBottle,
           FACILITY: facilityBottle,
-          TOTAL_PRICE: (depositBottle * btlDepositPrice) + (facilityBottle * customerPrice),
-          TOTAL_COUNT: depositBottle + facilityBottle,
+          TOTAL_PRICE: agreementTotalFiveGallonPrice,
+          TOTAL_COUNT: totalCount,
+          DEPOSIT_PRICE: btlDepositPrice,
+          FACILITY_PRICE: customerPrice
+        },
+        EMAIL: finalEmail,
+        BACHELOR: customerIndex % 2 === 0 ? "YES" : "NO",
+        SECTION: assignedSection,
+        SEARCHABLE_FIELD: searchableField,
+        EXISTING_CUSTOMER: "YES",
+        SAME_AS_MOBILE: customerIndex % 2 === 0 ? "YES" : "NO",
+        DND_STATUS: customerIndex % 2 === 0 ? "YES" : "NO",
+        CUSTOMER_TAX_CATEGORY: taxCategory,
+        TAX_CATEGORY: taxCategory,
+
+        DSR_BOTTLES: dsrBottle,
+        LOCATION: locationVal,
+        LOCATION_LOWERCASE: locationVal.toLowerCase(),
+        LOCATION_ID: resolvedLocationId,
+        REQUIRED_BOTTLES: dsrBottle,
+        FLOOR: floor,
+        NAME_SEARCH: finalCustomerName.toLowerCase(),
+
+        ROOM_NUMBER: room,
+        SORT_NUMBER: sortNumber,
+
+        ROUTE_NUMBER: routeNumber,
+        ROUTE_ID: routeId,
+        REGION: regionName,
+        REGION_LOWERCASE: regionName.toLowerCase(),
+        REGION_ID: regionId,
+        BUILDING_ID: buildingId,
+        BUILDING_NUMBER: buildingNumVal,
+        BUILDING_NAME: buildingNameVal,
+        BUILDING_NAME_LOWERCASE: buildingNameVal.toLowerCase(),
+        STREET_NAME: streetName || "",
+        STREET: streetName || "",
+
+        ADDED_BY: "Admin",
+        ADDED_BY_ID: addedById || "",
+
+        FOLLOWUP_STATUS: "NOT_VIEWED",
+        VACATION_STATUS: customerStatus === "ACTIVE" ? "Available" : "Vacation",
+        CUSTOMER_STATUS: customerStatus,
+        CUSTOMER_PRICE: customerPrice,
+        REMARKS: customerIndex % 3 === 0 ? "Existing customer" : "New customer",
+        DELIVERY_DAY: deliveryDay,
+        DELIVERY_DAYS: deliveryDay,
+        DELIVERY_DAY_LOWERCASE: deliveryDay.map(d => d.toLowerCase()),
+
+        JOINED_DATE: joinedDate,
+        CUSTOMER_JOINED_DATE: joinedDate,
+        INACTIVE_DATE: inactiveDate,
+        PRODUCTS: productsMap,
+        PET_BOTTLE_PRODUCTS: petBottleProductsMap,
+        LOOP_TYPE: "Portal",
+        LOOP_NUMBER: 86,
+        TOTAL_FIVE_GALLON_PRICE: totalFacilityPrice,
+        CREDIT_CUSTOMER: creditCustomerForThisRow,
+        APPROVED_CREDIT_CUSTOMER: approvedCreditForThisRow,
+        CREDIT_CUSTOMER_STATUS: creditCustomerStatusForThisRow,
+        APPROVED: (customerIndex % 2 === 0) ? "YES" : "NO"
+      };
+
+      if (focBottles > 0) {
+        customerDoc["APPROVED_FOC_BOTTLES"] = focBottles;
+        customerDoc["NUMBER_OF_FOC_BOTTLES"] = focBottles;
+        customerDoc["FOC_STATUS"] = "APPROVED";
+      }
+      if (mFocBottles > 0) {
+        customerDoc["APPROVED_MARKETING_FOC_BOTTLES"] = mFocBottles;
+        customerDoc["NUMBER_OF_MARKETING_FOC_BOTTLES"] = mFocBottles;
+        customerDoc["MARKETING_FOC_STATUS"] = "APPROVED";
+      }
+
+      // -------------------------------------------------------------------------
+      // SERVICE_AGREEMENTS document (salesMap)
+      // -------------------------------------------------------------------------
+      const couponMap = {};
+      let salesMap = {
+        FILLED_FIVE_GALLON_BOTTLE: totalCount,
+        FIVE_GALLON_BOTTLE: {
+          DEPOSIT: depositBottle,
+          FACILITY: facilityBottle,
+          TOTAL_PRICE: agreementTotalFiveGallonPrice,
+          TOTAL_COUNT: totalCount,
           DEPOSIT_PRICE: btlDepositPrice,
           FACILITY_PRICE: customerPrice
         },
         PRODUCTS: productsMap,
-        SEARCHABLE_FIELD: searchableField,
-        ADDED_BY_ID: addedById,
-        LOOP_TYPE: "EXCEL"
+        PET_BOTTLE_PRODUCTS: petBottleProductsMap,
+        COUPON_DATA: couponMap,
+        CASH: 0.0,
+        CREDIT: 0.0,
+        CARD: 0.0,
+        COUPON: 0.0,
+        CREDIT_CUSTOMER: creditCustomerForThisRow,
+        APPROVED_CREDIT_CUSTOMER: approvedCreditForThisRow,
+        CREDIT_CUSTOMER_STATUS: creditCustomerStatusForThisRow
+      };
+
+      if (focBottles > 0) {
+        salesMap["APPROVED_FOC_BOTTLES"] = focBottles;
+        salesMap["NUMBER_OF_FOC_BOTTLES"] = focBottles;
+        salesMap["FOC_STATUS"] = "APPROVED";
+      }
+      if (mFocBottles > 0) {
+        salesMap["APPROVED_MARKETING_FOC_BOTTLES"] = mFocBottles;
+        salesMap["NUMBER_OF_MARKETING_FOC_BOTTLES"] = mFocBottles;
+        salesMap["MARKETING_FOC_STATUS"] = "APPROVED";
+      }
+
+      salesMap = {
+        ...salesMap,
+        BILL_ID: `${route}_${customerNewId}`,
+        DSR_BOTTLES: totalCount,
+        LAST_SERVICE_QUANTITY: totalCount,
+        LAST_SERVICE_DATE: admin.firestore.FieldValue.serverTimestamp(),
+        RETURN_BOTTLES: 0,
+        NUMBER_OF_COUPONS: 0,
+        TOTAL_FIVE_GALLON_BOTTLE_PRICE: totalFacilityPrice,
+        CUSTOMER_ID: customerNewId,
+        CUSTOMER_PHONE: customerPhone,
+        CUSTOMER_NAME: finalCustomerName,
+        CUSTOMER_CODE: customerCode,
+        CUSTOMER_CATEGORY: currentCategory,
+        CUSTOMER_CATEGORY_LOWERCASE: currentCategory.toLowerCase(),
+        CUSTOMER_TAX_CATEGORY: taxCategory,
+        LOCATION: locationVal,
+        LOCATION_LOWERCASE: locationVal.toLowerCase(),
+        LOCATION_ID: resolvedLocationId,
+        FLOOR: floor,
+        ROOM_NUMBER: room,
+        SORT_NUMBER: sortNumber,
+        CUSTOMER_PRICE: customerPrice,
+        ROUTE_NUMBER: routeNumber,
+        REGION: regionName,
+        REGION_LOWERCASE: regionName.toLowerCase(),
+        REGION_ID: regionId,
+        BUILDING_ID: buildingId,
+        BUILDING_NUMBER: buildingNumVal,
+        BUILDING_NAME: buildingNameVal,
+        BUILDING_NAME_LOWERCASE: buildingNameVal.toLowerCase(),
+        STREET_NAME: streetName || "",
+        STREET: streetName || "",
+        SECTION: assignedSection,
+        ADDED_BY_ID: addedById || "",
+        ADDED_DATE: yesterdayTs,
+        ADDED_BY_DATE: formatDateToString(yesterday),
+        ADDED_DATE_MILLIS: yesterdayMillis,
+        ADDED_BY_DATE_MILLIS: yesterdayMillis,
+        GRAND_TOTAL: 0,
+        TOTAL_PRICE: 0,
+        AGREEMENT_TYPE: "NEW",
+        AGREEMENT_ID: agreementId,
+        STATUS: "COMPLETED",
+        BILL_TYPE: "SALE",
+        INACTIVE_DATE: inactiveDate
       };
 
       if (customerIndex <= 3) {
-        console.log(`   📄 [Customer Row ${customerIndex}] FULL customerDoc: ${JSON.stringify(customerDoc)}`);
+        console.log(`   📄 [Customer Row ${customerIndex}] customerDoc: ${JSON.stringify(customerDoc)}`);
+        console.log(`   📄 [Customer Row ${customerIndex}] salesMap (Agreement): ${JSON.stringify(salesMap)}`);
       }
 
       const custRef = db.collection("CUSTOMERS").doc(custId);
+      const agreementRef = db.collection("SERVICE_AGREEMENTS").doc(agreementId);
+
       await batchMgr.set(custRef, customerDoc);
+      await batchMgr.set(agreementRef, salesMap);
+
       customersProcessed++;
 
       if (customerIndex % 100 === 0) {
@@ -818,7 +1168,6 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
     }
   };
 }
-
 
 async function customersPortalHandler(req, res) {
   console.log("==================================================");
@@ -918,7 +1267,6 @@ async function customersPortalHandler(req, res) {
     });
   }
 }
-
 
 module.exports = {
   customersPortalHandler,
