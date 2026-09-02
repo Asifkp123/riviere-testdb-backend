@@ -901,8 +901,7 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
       const totalCount = depositBottle + facilityBottle;
 
       const custId = `CT${Date.now()}${customerIndex}`;
-      const customerNewId = `CT${Date.now() + customerIndex}`;
-      const agreementId = `Nw${customerNewId}`;
+      const agreementId = `Nw${custId}`;
 
       const finalEmail = excelEmail || (customerCode ? `${customerCode}@riviere.com` : `${custId}@riviere.com`);
 
@@ -997,6 +996,7 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
         PET_BOTTLE_PRODUCTS: petBottleProductsMap,
         LOOP_TYPE: "Portal",
         LOOP_NUMBER: 86,
+        AGREEMENT_ID: agreementId,
         TOTAL_FIVE_GALLON_PRICE: totalFacilityPrice,
         CREDIT_CUSTOMER: creditCustomerForThisRow,
         APPROVED_CREDIT_CUSTOMER: approvedCreditForThisRow,
@@ -1054,14 +1054,14 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
 
       salesMap = {
         ...salesMap,
-        BILL_ID: `${route}_${customerNewId}`,
+        BILL_ID: `${route}_${custId}`,
         DSR_BOTTLES: totalCount,
         LAST_SERVICE_QUANTITY: totalCount,
         LAST_SERVICE_DATE: admin.firestore.FieldValue.serverTimestamp(),
         RETURN_BOTTLES: 0,
         NUMBER_OF_COUPONS: 0,
         TOTAL_FIVE_GALLON_BOTTLE_PRICE: totalFacilityPrice,
-        CUSTOMER_ID: customerNewId,
+        CUSTOMER_ID: custId,
         CUSTOMER_PHONE: customerPhone,
         CUSTOMER_NAME: finalCustomerName,
         CUSTOMER_CODE: customerCode,
@@ -1076,6 +1076,9 @@ async function processImportData({ sheetData, regionId, regionName, routeNumber,
         SORT_NUMBER: sortNumber,
         CUSTOMER_PRICE: customerPrice,
         ROUTE_NUMBER: routeNumber,
+        ROUTE_ID: routeId,
+        DELIVERY_DAY: deliveryDay,
+        DELIVERY_DAY_LOWERCASE: deliveryDay.map(d => d.toLowerCase()),
         REGION: regionName,
         REGION_LOWERCASE: regionName.toLowerCase(),
         REGION_ID: regionId,
