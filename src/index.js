@@ -2971,7 +2971,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       const products = pickProductList(c);
       const coupons = pickCouponList(c);
       const activeDateRaw = pickStr(c, ["ADDED_BY_DATE", "activeDate"]) || c["ADDED_BY_DATE_MILLIS"] || (c["ADDED_BY_DATE"] && c["ADDED_BY_DATE"]["_seconds"] ? c["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
-      const customerJoinedDateRaw = c.CUSTOMER_CREATED_DATE || c.customerCreatedDate || c.CUSTOMER_CREATED_DATE_MILLIS || c.CREATED_DATE || c.createdDate || c.CREATED_DATE_MILLIS || c.CREATED_AT || c.CREATED_AT_MILLIS || c.CUSTOMER_JOINED_DATE || c.JOINED_DATE || "";
+      const customerJoinedDateRaw = c.JOINED_DATE || c.CUSTOMER_JOINED_DATE ;
 
             const formatServiceDay = (day) => {
                 if (!day || !String(day).trim()) return "-";
