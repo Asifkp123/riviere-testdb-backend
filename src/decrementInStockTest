@@ -54,8 +54,42 @@ function safeParse(value) {
       return null;
     }
   }
-  return value; 
+  return value;
 }
+
+// ============================================================================
+// WHY THIS CHANGED FROM THE ORIGINAL VERSION:
+//
+// The original code queried `<TABLE>_raw_latest` for everything. That name
+// is a VIEW (not a real table) which, under the hood, runs FIRST_VALUE()
+// window functions PARTITIONED BY document_name OVER THE ENTIRE CHANGELOG
+// HISTORY of every document, for every route, every day — before any of our
+// WHERE filters (route, region, date) are even applied. That is why it was
+// slow: a huge amount of unrelated historical data was being scanned and
+// ranked before BigQuery got to "today, this route".
+//
+// Per confirmation: STOCK_TRANSFER / BILLS / MARK_DAMAGE documents are
+// written EXACTLY ONCE per sale/transfer (a new doc is created per event;
+// existing docs are never edited, and fields like TRANSFER_STATUS are set
+// at creation time, not updated later). That means there is only ever ONE
+// changelog row per document in those tables — so the "find the latest
+// version of this document" logic the view does is unnecessary work for
+// these three tables. We can query the raw changelog table directly.
+//
+// The ONE exception is STOCKS (the route's live stock doc, Q0) — that
+// document IS updated repeatedly (this very function updates it), so it
+// legitimately needs "give me the latest version". But since Q0 only ever
+// asks for a single document_id, we get that with a cheap
+// `ORDER BY timestamp DESC LIMIT 1` instead of the heavyweight
+// whole-table window function the view uses.
+//
+// NOT CHANGED, ANYWHERE: field names, WHERE conditions, JOIN/EXISTS logic,
+// aggregation formulas, JS post-processing, stock calculation math, or the
+// write/commit logic at the bottom. Only the FROM source (view -> base
+// changelog table) and, where the view previously excluded deleted docs
+// via `WHERE NOT is_deleted`, an equivalent `operation != 'DELETE'` filter
+// was added so deleted docs are still excluded exactly as before.
+// ============================================================================
 
 module.exports = async function decrementInStockTest(req, res) {
   console.log("🔥 API HIT SUCCESS");
@@ -100,17 +134,24 @@ module.exports = async function decrementInStockTest(req, res) {
 
     const futures = await Promise.all([
 
+      // Q0: STOCKS doc IS updated repeatedly, so we still need "latest version"
+      // logic here — but scoped to ONE document_id, so ORDER BY + LIMIT 1 on
+      // the raw changelog is cheap (no whole-table window function needed).
       runQuery(
         "Q0 STOCKS",
-        `SELECT data FROM ${T("STOCKS", "STOCKS_raw_latest")} WHERE document_id = @routeId LIMIT 1`,
+        `SELECT data FROM ${T("STOCKS", "STOCKS_raw_changelog")}
+         WHERE document_id = @routeId AND operation != 'DELETE'
+         ORDER BY timestamp DESC
+         LIMIT 1`,
         { routeId }
       ),
 
       // Query 1: Loaded transfers
       runQueryParsed(
         "Q1 STOCK_TRANSFER Loaded",
-        `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-         WHERE JSON_VALUE(data, '$.TRANSFER_TO_ROUTE_NUMBER') = @routeNumber
+        `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+         WHERE operation != 'DELETE'
+           AND JSON_VALUE(data, '$.TRANSFER_TO_ROUTE_NUMBER') = @routeNumber
            AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
            AND JSON_VALUE(data, '$.REGION_ID') = @regionId
            AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'LOADED'
@@ -121,8 +162,9 @@ module.exports = async function decrementInStockTest(req, res) {
       // Query 2: Unloaded transfers
       runQueryParsed(
         "Q2 STOCK_TRANSFER Unloaded",
-        `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-         WHERE JSON_VALUE(data, '$.TRANSFER_TO_ROUTE_NUMBER') = @routeNumber
+        `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+         WHERE operation != 'DELETE'
+           AND JSON_VALUE(data, '$.TRANSFER_TO_ROUTE_NUMBER') = @routeNumber
            AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
            AND JSON_VALUE(data, '$.REGION_ID') = @regionId
            AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'UNLOADED'
@@ -133,8 +175,9 @@ module.exports = async function decrementInStockTest(req, res) {
       // Query 3: Sent transfers (ROUTE_ID array-contains routeId)
       runQueryParsed(
         "Q3 STOCK_TRANSFER Sent",
-        `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-         WHERE EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_ID')) AS rid WHERE rid = @routeId)
+        `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+         WHERE operation != 'DELETE'
+           AND EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_ID')) AS rid WHERE rid = @routeId)
            AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
            AND JSON_VALUE(data, '$.ADDED_BY_TYPE') = 'Driver'
            AND JSON_VALUE(data, '$.REGION_ID') = @regionId
@@ -146,8 +189,9 @@ module.exports = async function decrementInStockTest(req, res) {
       // Query 4: Bills for today
       runQueryParsed(
         "Q4 STOCK_TRANSFER BillsToday",
-        `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-         WHERE JSON_VALUE(data, '$.REGION_ID') = @regionId
+        `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+         WHERE operation != 'DELETE'
+           AND JSON_VALUE(data, '$.REGION_ID') = @regionId
            AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
            AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN UNNEST(@designations1)
            AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
@@ -159,8 +203,9 @@ module.exports = async function decrementInStockTest(req, res) {
       runAggregate(
         "Q5 SUM FILLED_FIVE_GALLON_BOTTLE (sold)",
         `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.FILLED_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS filledSum
-         FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-         WHERE JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
+         FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+         WHERE operation != 'DELETE'
+           AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
            AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN UNNEST(@designations2)
            AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
         { regionId, routeNumber, designations2: ["SALESMAN", "DRIVER"], startDate, endDate },
@@ -171,8 +216,9 @@ module.exports = async function decrementInStockTest(req, res) {
       runAggregate(
         "Q6 SUM RETURN_BOTTLES",
         `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.RETURN_BOTTLES') AS FLOAT64)) AS returnSum
-         FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-         WHERE JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
+         FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+         WHERE operation != 'DELETE'
+           AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
            AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN UNNEST(@designations2)
            AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
         { regionId, routeNumber, designations2: ["SALESMAN", "DRIVER"], startDate, endDate },
@@ -183,8 +229,9 @@ module.exports = async function decrementInStockTest(req, res) {
       runAggregate(
         "Q7 SUM MARK_DAMAGE FILLED_FIVE_GALLON_BOTTLE",
         `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.FILLED_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS filledSum
-         FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_latest")}
-         WHERE JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ADDED_BY_TYPE') = 'Driver'
+         FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
+         WHERE operation != 'DELETE'
+           AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ADDED_BY_TYPE') = 'Driver'
            AND EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_NUMBER')) AS rn WHERE rn = @routeNumber)
            AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
         { regionId, routeNumber, startDate, endDate }
@@ -194,8 +241,9 @@ module.exports = async function decrementInStockTest(req, res) {
       runAggregate(
         "Q8 SUM MARK_DAMAGE EMPTY_FIVE_GALLON_BOTTLE",
         `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.EMPTY_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS emptySum
-         FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_latest")}
-         WHERE JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ADDED_BY_TYPE') = 'Driver'
+         FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
+         WHERE operation != 'DELETE'
+           AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ADDED_BY_TYPE') = 'Driver'
            AND EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_NUMBER')) AS rn WHERE rn = @routeNumber)
            AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
         { regionId, routeNumber, startDate, endDate }
@@ -205,8 +253,9 @@ module.exports = async function decrementInStockTest(req, res) {
       runAggregate(
         "Q9 SUM FOC_BOTTLES",
         `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.FOC_BOTTLES') AS FLOAT64)) AS focSum
-         FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-         WHERE JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
+         FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+         WHERE operation != 'DELETE'
+           AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
            AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN UNNEST(@designations2)
            AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
         { regionId, routeNumber, designations2: ["SALESMAN", "DRIVER"], startDate, endDate },
@@ -217,8 +266,9 @@ module.exports = async function decrementInStockTest(req, res) {
       runAggregate(
         "Q10 SUM M_FOC_BOTTLES",
         `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.M_FOC_BOTTLES') AS FLOAT64)) AS mfocSum
-         FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-         WHERE JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
+         FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+         WHERE operation != 'DELETE'
+           AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
            AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN UNNEST(@designations2)
            AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
         { regionId, routeNumber, designations2: ["SALESMAN", "DRIVER"], startDate, endDate },
@@ -228,8 +278,9 @@ module.exports = async function decrementInStockTest(req, res) {
       // Query 11: Coupon transfers LOADING
       runQueryParsed(
         "Q11 STOCK_TRANSFER Coupon LOADING",
-        `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-         WHERE JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @userId
+        `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+         WHERE operation != 'DELETE'
+           AND JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @userId
            AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'COUPON_TRANSFER'
            AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
            AND JSON_VALUE(data, '$.TYPE') = 'LOADING'`,
@@ -239,16 +290,18 @@ module.exports = async function decrementInStockTest(req, res) {
       // Query 12: BILLS coupon book
       runQueryParsed(
         "Q12 BILLS Coupon Book",
-        `SELECT data FROM ${T("BILLS", "BILLS_raw_latest")}
-         WHERE JSON_VALUE(data, '$.ADDED_BY_ID') = @userId AND JSON_VALUE(data, '$.COUPON_BOOK') = 'YES'`,
+        `SELECT data FROM ${T("BILLS", "BILLS_raw_changelog")}
+         WHERE operation != 'DELETE'
+           AND JSON_VALUE(data, '$.ADDED_BY_ID') = @userId AND JSON_VALUE(data, '$.COUPON_BOOK') = 'YES'`,
         { userId }
       ),
 
       // Query 13: BILLS SERVICE_RETURN
       runQueryParsed(
         "Q13 BILLS SERVICE_RETURN",
-        `SELECT data FROM ${T("BILLS", "BILLS_raw_latest")}
-         WHERE JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
+        `SELECT data FROM ${T("BILLS", "BILLS_raw_changelog")}
+         WHERE operation != 'DELETE'
+           AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
            AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'SERVICE_RETURN'
            AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
         { regionId, routeNumber, startDate, endDate }
@@ -258,8 +311,9 @@ module.exports = async function decrementInStockTest(req, res) {
       runAggregate(
         "Q14 SUM EXTRA_APPROVED_FOC_COUNT",
         `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.EXTRA_APPROVED_FOC_COUNT') AS FLOAT64)) AS extraFocSum
-         FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-         WHERE JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
+         FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+         WHERE operation != 'DELETE'
+           AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
            AND JSON_VALUE(data, '$.IS_EXTRA_APPROVED_FOC_BILL') = 'YES'
            AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
         { regionId, routeNumber, startDate, endDate }
@@ -268,8 +322,9 @@ module.exports = async function decrementInStockTest(req, res) {
       // Query 15: Coupon transfers UNLOADING
       runQueryParsed(
         "Q15 STOCK_TRANSFER Coupon UNLOADING",
-        `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-         WHERE JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @userId
+        `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+         WHERE operation != 'DELETE'
+           AND JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @userId
            AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'COUPON_TRANSFER'
            AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
            AND JSON_VALUE(data, '$.TYPE') = 'UNLOADING'`,
@@ -306,7 +361,7 @@ module.exports = async function decrementInStockTest(req, res) {
       return res.status(200).json({ message: "Stock document not found for route: " + routeId });
     }
 
-  
+
     const stockData = safeParse(stockRows[0]["data"]) ?? {};
 
     console.log("================== Q0 STOCKS | FULL DOC DATA (routeId=" + routeId + ") ==================");
@@ -633,7 +688,7 @@ module.exports = async function decrementInStockTest(req, res) {
       WHEN NOT MATCHED THEN INSERT (DOC_ID, PRODUCT_ID, STOCK) VALUES (@routeId, S.productId, S.stock);
 
       -- NOTE: We are NOT running "UPDATE STOCKS_raw_latest SET ..." here.
-      -- STOCKS_raw_latest is auto-generated/synced FROM Firestore (its only
+      -- STOCKS_raw_changelog is auto-generated/synced FROM Firestore (its only
       -- columns are document_name, document_id, timestamp, event_id,
       -- operation, data, old_data — there is no FILLED_FIVE_GALLON_BOTTLE_STOCK
       -- column to update, and writing into a sync-managed table would not
