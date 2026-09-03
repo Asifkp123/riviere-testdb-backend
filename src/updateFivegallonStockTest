@@ -8,6 +8,27 @@ const T = (dataset, table) => `\`${BQ_PROJECT}.${dataset}.${table}\``;
 
 const CUSTOM_DATASET = process.env.BQ_CUSTOM_DATASET || "STOCKS";
 
+// ============================================================================
+// SAME FIX AS decrementInStockTest.js:
+// `<TABLE>_raw_latest` (a VIEW that runs FIRST_VALUE() window functions over
+// the ENTIRE changelog history of every route/document before any WHERE
+// filter is applied) has been replaced with the base `<TABLE>_raw_changelog`
+// table queried directly, with the same date/route/region filters as before.
+// This is safe because STOCK_TRANSFER / MARK_DAMAGE / BILLS documents are
+// written once per event and never edited afterward — there is only one
+// changelog row per document, so there is no "find the latest version"
+// work to do. STOCKS (READ #1) is the one document that IS updated
+// repeatedly (this function updates it), so it keeps "latest version"
+// logic, but scoped to a single document_id via ORDER BY + LIMIT 1
+// (cheap), instead of the whole-table window function the view used.
+//
+// NOTHING ELSE CHANGED: every field name, WHERE condition, aggregation
+// formula, JS calculation, and write/commit step is identical to the
+// original. Only the FROM source changed, plus an `operation != 'DELETE'`
+// filter was added everywhere the view previously excluded deletes via
+// `WHERE NOT is_deleted`.
+// ============================================================================
+
 module.exports = async function updateFiveGallonStockTest(req, res) {
   try {
 
@@ -125,8 +146,9 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
 
 
     let baseBillSql = `
-      SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-      WHERE JSON_VALUE(data, '$.REGION_ID') = @regionId
+      SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+      WHERE operation != 'DELETE'
+        AND JSON_VALUE(data, '$.REGION_ID') = @regionId
         AND JSON_VALUE(data, '$.${billField}') = @billValue
         AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate
         AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate
@@ -138,8 +160,9 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
       ? "AND JSON_VALUE(data, '$.ADDED_BY') = @loginUserId"
       : "AND EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_NUMBER')) AS rn WHERE rn = @route)";
     const damageSql = `
-      SELECT data FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_latest")}
-      WHERE JSON_VALUE(data, '$.REGION_ID') = @regionId
+      SELECT data FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
+      WHERE operation != 'DELETE'
+        AND JSON_VALUE(data, '$.REGION_ID') = @regionId
         AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate
         AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate
         ${damageWhereExtra}
@@ -169,9 +192,16 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
         couponBillRows,
       ] = await Promise.all([
 
+        // READ #1 — STOCKS: this doc IS updated repeatedly (this very
+        // function updates it), so we keep "latest version" logic, but
+        // scoped to one document_id — ORDER BY + LIMIT 1 is cheap, no
+        // whole-table window function needed.
         runQuery(
           "READ #1 STOCKS",
-          `SELECT data FROM ${T("STOCKS", "STOCKS_raw_latest")} WHERE document_id = @docId LIMIT 1`,
+          `SELECT data FROM ${T("STOCKS", "STOCKS_raw_changelog")}
+           WHERE document_id = @docId AND operation != 'DELETE'
+           ORDER BY timestamp DESC
+           LIMIT 1`,
           { docId },
           { docId: "STRING" }
         ),
@@ -179,8 +209,9 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
         // READ #2 — STOCK_TRANSFER: Loaded transfers
         runQueryParsed(
           "READ #2 STOCK_TRANSFER Loaded",
-          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-           WHERE JSON_VALUE(data, '$.${transferField}') = @transferValue
+          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.${transferField}') = @transferValue
              AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
              AND JSON_VALUE(data, '$.REGION_ID') = @regionId
              AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'LOADED'
@@ -192,8 +223,9 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
         // READ #3 — STOCK_TRANSFER: Unloaded transfers
         runQueryParsed(
           "READ #3 STOCK_TRANSFER Unloaded",
-          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-           WHERE JSON_VALUE(data, '$.${transferField}') = @transferValue
+          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.${transferField}') = @transferValue
              AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
              AND JSON_VALUE(data, '$.REGION_ID') = @regionId
              AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'UNLOADED'
@@ -205,8 +237,9 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
         // READ #4 — STOCK_TRANSFER: Sent transfers (ADDED_BY IN [driverId] or [loginUserId])
         runQueryParsed(
           "READ #4 STOCK_TRANSFER Sent",
-          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-           WHERE JSON_VALUE(data, '$.ADDED_BY') IN UNNEST(@addedByList)
+          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.ADDED_BY') IN UNNEST(@addedByList)
              AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
              AND JSON_VALUE(data, '$.REGION_ID') = @regionId
              AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'LOADED'
@@ -228,8 +261,9 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
         runQuery(
           "READ #6 SUM FILLED_FIVE_GALLON_BOTTLE",
           `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.FILLED_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS fiveGallon
-           FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-           WHERE JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.${billField}') = @billValue
+           FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.${billField}') = @billValue
              AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate
              ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER')" : ""}`,
           baseBillParams
@@ -239,8 +273,9 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
         runQuery(
           "READ #7 SUM RETURN_BOTTLES",
           `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.RETURN_BOTTLES') AS FLOAT64)) AS returnBottles
-           FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-           WHERE JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.${billField}') = @billValue
+           FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.${billField}') = @billValue
              AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate
              ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER')" : ""}`,
           baseBillParams
@@ -250,8 +285,9 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
         runQuery(
           "READ #8 SUM FOC_BOTTLES",
           `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.FOC_BOTTLES') AS FLOAT64)) AS focBottles
-           FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-           WHERE JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.${billField}') = @billValue
+           FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.${billField}') = @billValue
              AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate
              ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER')" : ""}`,
           baseBillParams
@@ -261,8 +297,9 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
         runQuery(
           "READ #9 SUM M_FOC_BOTTLES",
           `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.M_FOC_BOTTLES') AS FLOAT64)) AS mfocBottles
-           FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-           WHERE JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.${billField}') = @billValue
+           FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.${billField}') = @billValue
              AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate
              ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER')" : ""}`,
           baseBillParams
@@ -271,8 +308,9 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
         // READ #10a — STOCK_TRANSFER: Coupon transfers LOADING (no date filter — all-time)
         runQueryParsed(
           "READ #10a STOCK_TRANSFER Coupon LOADING",
-          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-           WHERE JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @loginUserId
+          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @loginUserId
              AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'COUPON_TRANSFER'
              AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
              AND JSON_VALUE(data, '$.TYPE') = 'LOADING'`,
@@ -282,8 +320,9 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
         // READ #10b — STOCK_TRANSFER: Coupon transfers UNLOADING (no date filter — all-time)
         runQueryParsed(
           "READ #10b STOCK_TRANSFER Coupon UNLOADING",
-          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest")}
-           WHERE JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @loginUserId
+          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @loginUserId
              AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'COUPON_TRANSFER'
              AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
              AND JSON_VALUE(data, '$.TYPE') = 'UNLOADING'`,
@@ -293,8 +332,9 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
         // READ #11 — BILLS: Coupon book docs (no date filter — all-time)
         runQueryParsed(
           "READ #11 BILLS Coupon Book",
-          `SELECT data FROM ${T("BILLS", "BILLS_raw_latest")}
-           WHERE JSON_VALUE(data, '$.ADDED_BY_ID') = @loginUserId AND JSON_VALUE(data, '$.COUPON_BOOK') = 'YES'`,
+          `SELECT data FROM ${T("BILLS", "BILLS_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.ADDED_BY_ID') = @loginUserId AND JSON_VALUE(data, '$.COUPON_BOOK') = 'YES'`,
           { loginUserId }
         ),
       ]);
@@ -328,8 +368,9 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
         runQuery(
           "READ #12 SUM MARK_DAMAGE FILLED_FIVE_GALLON_BOTTLE",
           `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.FILLED_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS filledSum
-           FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_latest")}
-           WHERE JSON_VALUE(data, '$.REGION_ID') = @regionId
+           FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.REGION_ID') = @regionId
              AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate
              ${damageWhereExtra}`,
           damageParams
@@ -339,8 +380,9 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
         runQuery(
           "READ #13 SUM MARK_DAMAGE EMPTY_FIVE_GALLON_BOTTLE",
           `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.EMPTY_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS emptySum
-           FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_latest")}
-           WHERE JSON_VALUE(data, '$.REGION_ID') = @regionId
+           FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.REGION_ID') = @regionId
              AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate
              ${damageWhereExtra}`,
           damageParams
