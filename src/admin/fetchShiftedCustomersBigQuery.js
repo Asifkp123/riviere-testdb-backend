@@ -170,7 +170,8 @@ async function fetchShiftedCustomersBigQuery({
     dynamicFilters += ` AND (
       LOWER(JSON_VALUE(data, '$.ADDED_BY_NAME')) = LOWER(@staffName) OR
       LOWER(JSON_VALUE(data, '$.salesExecutive')) = LOWER(@staffName) OR
-      LOWER(JSON_VALUE(data, '$.CUSTOMER_NAME')) = LOWER(@staffName)
+      LOWER(JSON_VALUE(data, '$.STAFF_NAME')) = LOWER(@staffName) OR
+      LOWER(JSON_VALUE(data, '$.staffName')) = LOWER(@staffName)
     )`;
     queryParams.staffName = staffName.trim();
   }
