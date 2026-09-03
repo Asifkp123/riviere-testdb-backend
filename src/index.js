@@ -1,4 +1,5 @@
 const { fetchExistingCustomersBigQuery } = require("./admin/fetchExistingCustomersBigQuery");
+const { fetchFocRequestReportBigQuery } = require("./admin/fetchFocRequestReportBigQuery");
 const ExcelJS = require('exceljs');
 const fetchCustomerConsumptionBigQuery = require('./admin/fetchCustomerConsumptionBigQuery');
 const fetchShiftedCustomersBigQuery = require('./admin/fetchShiftedCustomersBigQuery');
@@ -2198,6 +2199,36 @@ app.post("/api/admin/company-adjustment-report-bigquery", async (req, res) => {
         res.status(200).json(result);
     } catch (error) {
         console.error("Error in company adjustment report BigQuery:", error);
+        if (!res.headersSent) {
+            res.status(500).json({ success: false, message: error.message });
+        }
+    }
+});
+
+app.get("/api/admin/foc-request-report-bigquery", async (req, res) => {
+    try {
+        const result = await fetchFocRequestReportBigQuery({
+            ...req.query,
+            ...req.body,
+        });
+        res.status(200).json(result);
+    } catch (error) {
+        console.error("Error in FOC request report BigQuery:", error);
+        if (!res.headersSent) {
+            res.status(500).json({ success: false, message: error.message });
+        }
+    }
+});
+
+app.post("/api/admin/foc-request-report-bigquery", async (req, res) => {
+    try {
+        const result = await fetchFocRequestReportBigQuery({
+            ...req.query,
+            ...req.body,
+        });
+        res.status(200).json(result);
+    } catch (error) {
+        console.error("Error in FOC request report BigQuery:", error);
         if (!res.headersSent) {
             res.status(500).json({ success: false, message: error.message });
         }
