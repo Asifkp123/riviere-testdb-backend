@@ -174,7 +174,7 @@ module.exports = async function decrementInStockTest(req, res) {
 
       // Query 3: Sent transfers (ROUTE_ID array-contains routeId)
       runQueryParsed(
-        "Q3 STOCK_TRANSFER Sent",
+        "Q3 STOCK_TRANSFER Sent", 
         `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
          WHERE operation != 'DELETE'
            AND EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_ID')) AS rid WHERE rid = @routeId)
