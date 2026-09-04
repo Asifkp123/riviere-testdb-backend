@@ -1,4 +1,5 @@
 const { fetchExistingCustomersBigQuery } = require("./admin/fetchExistingCustomersBigQuery");
+const { fetchFocRequestReportBigQuery } = require("./admin/fetchFocRequestReportBigQuery");
 const ExcelJS = require('exceljs');
 const fetchCustomerConsumptionBigQuery = require('./admin/fetchCustomerConsumptionBigQuery');
 const express = require("express");
@@ -2175,6 +2176,68 @@ app.post("/api/admin/fetch-pending-tasks-bigquery", fetchPendingTasksBigQuery);
 app.get("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
 app.post("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
 
+<<<<<<< HEAD
+=======
+app.get("/api/admin/company-adjustment-report-bigquery", async (req, res) => {
+    try {
+        const result = await fetchCompanyAdjustmentReportBigQuery({
+            ...req.query,
+            ...req.body,
+        });
+        res.status(200).json(result);
+    } catch (error) {
+        console.error("Error in company adjustment report BigQuery:", error);
+        if (!res.headersSent) {
+            res.status(500).json({ success: false, message: error.message });
+        }
+    }
+});
+app.post("/api/admin/company-adjustment-report-bigquery", async (req, res) => {
+    try {
+        const result = await fetchCompanyAdjustmentReportBigQuery({
+            ...req.query,
+            ...req.body,
+        });
+        res.status(200).json(result);
+    } catch (error) {
+        console.error("Error in company adjustment report BigQuery:", error);
+        if (!res.headersSent) {
+            res.status(500).json({ success: false, message: error.message });
+        }
+    }
+});
+
+app.get("/api/admin/foc-request-report-bigquery", async (req, res) => {
+    try {
+        const result = await fetchFocRequestReportBigQuery({
+            ...req.query,
+            ...req.body,
+        });
+        res.status(200).json(result);
+    } catch (error) {
+        console.error("Error in FOC request report BigQuery:", error);
+        if (!res.headersSent) {
+            res.status(500).json({ success: false, message: error.message });
+        }
+    }
+});
+
+app.post("/api/admin/foc-request-report-bigquery", async (req, res) => {
+    try {
+        const result = await fetchFocRequestReportBigQuery({
+            ...req.query,
+            ...req.body,
+        });
+        res.status(200).json(result);
+    } catch (error) {
+        console.error("Error in FOC request report BigQuery:", error);
+        if (!res.headersSent) {
+            res.status(500).json({ success: false, message: error.message });
+        }
+    }
+});
+
+>>>>>>> 9f2323fa60d89330a9b580617845bc4472a04aea
 app.get("/api/admin/service-agreements-report-bigquery", async (req, res) => {
     try {
         const {
@@ -2908,13 +2971,37 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
         sheet.getCell("A1").value = "Customer Consumption Report";
         sheet.getCell("A1").font = { bold: true, size: 14 };
 
+<<<<<<< HEAD
         // Fixed Header Row
         const headerRow = sheet.getRow(3);
+=======
+        const borderStyle = {
+            top: { style: "thin", color: { argb: "FFD3D3D3" } },
+            left: { style: "thin", color: { argb: "FFD3D3D3" } },
+            bottom: { style: "thin", color: { argb: "FFD3D3D3" } },
+            right: { style: "thin", color: { argb: "FFD3D3D3" } },
+        };
+
+        const headerBorderStyle = {
+            top: { style: "thin", color: { argb: "FF999999" } },
+            left: { style: "thin", color: { argb: "FF999999" } },
+            bottom: { style: "thin", color: { argb: "FF999999" } },
+            right: { style: "thin", color: { argb: "FF999999" } },
+        };
+
+        // Header row (row 4)
+        const headerRow = sheet.getRow(4);
+>>>>>>> 9f2323fa60d89330a9b580617845bc4472a04aea
         headers.forEach((h, i) => {
             const cell = headerRow.getCell(i + 1);
             cell.value = h;
             cell.font = { bold: true };
+<<<<<<< HEAD
             cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
+=======
+            cell.alignment = { horizontal: "center", vertical: "middle" };
+            cell.border = headerBorderStyle;
+>>>>>>> 9f2323fa60d89330a9b580617845bc4472a04aea
         });
 
         // Product Header Row
@@ -2998,12 +3085,13 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
             return [...rowData, ...productCells];
         });
 
-        sheet.addRows(rows, "i");
+        sheet.addRows(rows);
 
         const dataStartRow = 4;
         const dataEndRow = dataStartRow + rows.length - 1;
         for (let r = dataStartRow; r <= dataEndRow; r++) {
             const row = sheet.getRow(r);
+<<<<<<< HEAD
             for (let col = 1; col <= totalCols; col++) {
                 row.getCell(col).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFFF" } };
             }
@@ -3015,6 +3103,20 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
             for (const row of rows) {
                 const val = row[colIdx];
                 const len = val ? String(val).length : 0;
+=======
+            for (let c = 1; c <= headers.length; c++) {
+                const cell = row.getCell(c);
+                cell.border = borderStyle;
+            }
+        }
+
+        sheet.views = [{ showGridLines: true }];
+
+        sheet.columns.forEach((col) => {
+            let maxLen = 10;
+            col.eachCell({ includeEmpty: true }, (cell) => {
+                const len = cell.value ? String(cell.value).length : 0;
+>>>>>>> 9f2323fa60d89330a9b580617845bc4472a04aea
                 if (len > maxLen) maxLen = len;
             }
             return Math.max(maxLen + 2, 10);
