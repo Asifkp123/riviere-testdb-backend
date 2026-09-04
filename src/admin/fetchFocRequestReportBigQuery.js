@@ -70,7 +70,10 @@ async function fetchFocRequestReportBigQuery(params = {}) {
         queryText,
         searchTerm,
         staffType,
+        staffTypeQuery,
         staffName,
+        staff,
+        staffQuery,
         page,
         pageSize,
         isExport = false,
@@ -96,8 +99,8 @@ async function fetchFocRequestReportBigQuery(params = {}) {
         }
     }
 
-    console.log("========== fetchFocRequestReportBigQuery ==========");
-    console.log("Selected Filters:", selectedFilters);
+    // console.log("========== fetchFocRequestReportBigQuery ==========");
+    // console.log("Selected Filters:", selectedFilters);
 
     const reqType = String(type || "FOC").trim().toUpperCase().replace(/\s+/g, "_");
     const isPaginated = !isExport && (page !== undefined || pageSize !== undefined);
@@ -257,37 +260,56 @@ async function fetchFocRequestReportBigQuery(params = {}) {
         }
     }
 
-    // 6. Staff Type Filter
-    if (staffType && String(staffType).trim().length > 0) {
-        const cleanStaffType = String(staffType).trim();
+    // 6. Staff Type Filter (ASSIGNED_TO, etc.) - Commented out
+    /*
+    const targetStaffType = staffType || staffTypeQuery;
+    if (targetStaffType && String(targetStaffType).trim().length > 0) {
+        const cleanStaffType = String(targetStaffType).trim();
         if (
             cleanStaffType.toLowerCase() !== "all" &&
             cleanStaffType.toLowerCase() !== "staff type" &&
             cleanStaffType.toLowerCase() !== "null" &&
             cleanStaffType.toLowerCase() !== "undefined"
         ) {
-            dynamicFilters += ` AND (
-                UPPER(TRIM(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE'))) = UPPER(TRIM(@staffTypeParam)) OR
-                UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) = UPPER(TRIM(@staffTypeParam)) OR
-                UPPER(TRIM(JSON_VALUE(data, '$.ADDED_BY_TYPE'))) = UPPER(TRIM(@staffTypeParam))
-            )`;
-            queryParams.staffTypeParam = cleanStaffType;
+            const upperType = cleanStaffType.toUpperCase();
+            if (upperType === "SALES MAN" || upperType === "SALESMAN") {
+                dynamicFilters += ` AND (
+                    UPPER(TRIM(JSON_VALUE(data, '$.ASSIGNED_TO'))) IN ('SALES MAN', 'SALESMAN') OR
+                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE'))) IN ('SALES MAN', 'SALESMAN') OR
+                    UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) IN ('SALES MAN', 'SALESMAN') OR
+                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_BY_TYPE'))) IN ('SALES MAN', 'SALESMAN')
+                )`;
+            } else if (upperType === "CUSTOMER CARE") {
+                dynamicFilters += ` AND (
+                    UPPER(TRIM(JSON_VALUE(data, '$.ASSIGNED_TO'))) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER') OR
+                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE'))) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER') OR
+                    UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER') OR
+                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_BY_TYPE'))) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER')
+                )`;
+            } else {
+                dynamicFilters += ` AND (
+                    UPPER(TRIM(JSON_VALUE(data, '$.ASSIGNED_TO'))) = UPPER(TRIM(@staffTypeParam)) OR
+                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE'))) = UPPER(TRIM(@staffTypeParam)) OR
+                    UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) = UPPER(TRIM(@staffTypeParam)) OR
+                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_BY_TYPE'))) = UPPER(TRIM(@staffTypeParam))
+                )`;
+                queryParams.staffTypeParam = cleanStaffType;
+            }
         }
     }
+    */
 
-    // 7. Staff Name Filter
-    if (staffName && String(staffName).trim().length > 0) {
-        const cleanStaffName = String(staffName).trim();
+    // 7. Staff Name Filter (Filters strictly based on table's "Added By" column: ADDED_BY_NAME)
+    const targetStaff = staffName || staff || staffQuery;
+    if (targetStaff && String(targetStaff).trim().length > 0) {
+        const cleanStaffName = String(targetStaff).trim();
         if (
             cleanStaffName.toLowerCase() !== "all" &&
             cleanStaffName.toLowerCase() !== "staff" &&
             cleanStaffName.toLowerCase() !== "null" &&
             cleanStaffName.toLowerCase() !== "undefined"
         ) {
-            dynamicFilters += ` AND (
-                LOWER(TRIM(JSON_VALUE(data, '$.ADDED_BY_NAME'))) = LOWER(TRIM(@staffNameParam)) OR
-                LOWER(TRIM(JSON_VALUE(data, '$.STAFF_NAME'))) = LOWER(TRIM(@staffNameParam))
-            )`;
+            dynamicFilters += " AND LOWER(TRIM(JSON_VALUE(data, '$.ADDED_BY_NAME'))) = LOWER(TRIM(@staffNameParam))";
             queryParams.staffNameParam = cleanStaffName;
         }
     }
@@ -408,7 +430,7 @@ async function fetchFocRequestReportBigQuery(params = {}) {
 
     const totalPages = Math.ceil(totalCount / limit);
 
-    console.log(`fetchFocRequestReportBigQuery returning ${resultList.length} items (total: ${totalCount}).`);
+    //console.log(`fetchFocRequestReportBigQuery returning ${resultList.length} items (total: ${totalCount}).`);
 
     return {
         success: true,
