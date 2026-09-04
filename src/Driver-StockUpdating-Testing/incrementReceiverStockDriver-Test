@@ -2047,7 +2047,7 @@ async function querySubLatestParsed(label, table, stockId, extraWhereSql, extraP
       SELECT data, document_id, operation,
         ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY timestamp DESC) AS rn
       FROM ${T("STOCKS", table)}
-      WHERE stockId = @stockId
+      WHERE SPLIT(document_name, '/')[SAFE_OFFSET(6)] = @stockId
     )
     WHERE rn = 1 AND operation != 'DELETE'
     ${extraWhereSql ? "AND " + extraWhereSql : ""}
@@ -2102,6 +2102,7 @@ async function buildProductDocIdMap(label, stockId) {
     if (pid !== "") map[pid] = row.documentId;
   }
   console.log(`PRODUCT_DOC_ID_MAP built | stockId=${stockId} | products=${Object.keys(map).length}`);
+  console.log(`PRODUCT_DOC_ID_MAP FULL | stockId=${stockId} | map=${JSON.stringify(map)}`);
   return map;
 }
 
@@ -2797,7 +2798,8 @@ async function incrementReceiverStockDriverTest(req, res) {
     // ─── PRODUCT SUBCOLLECTION LOOKUP — ONE BigQuery query instead of N ──
     const productDocIdMap = await buildProductDocIdMap("READ PRODUCTS map (increment)", stockDocId);
     const productIds = Object.keys(finalStock);
-
+console.log(`FINAL_STOCK_KEYS | ${JSON.stringify(productIds)}`);
+console.log(`MISSING_IN_PRODUCT_MAP | ${JSON.stringify(productIds.filter(pid => !productDocIdMap[pid]))}`);
     await debugLog({
       PRODUCT_IDS_TO_UPDATE: productIds,
       PRODUCT_IDS_TO_UPDATE_COUNT: productIds.length,
