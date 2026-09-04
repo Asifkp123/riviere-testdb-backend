@@ -2235,6 +2235,167 @@ app.post("/api/admin/foc-request-report-bigquery", async (req, res) => {
     }
 });
 
+app.get("/api/admin/foc-request-report-bigquery/excel", async (req, res) => {
+    try {
+        const {
+            type = "FOC",
+            status = "ALL",
+            region,
+            route,
+            staffType,
+            staffName,
+            startDate,
+            endDate,
+            fromDate,
+            toDate,
+            searchText,
+            queryText,
+        } = req.query;
+
+        const result = await fetchFocRequestReportBigQuery({
+            type,
+            status,
+            region,
+            route,
+            staffType,
+            staffName,
+            startDate: startDate || fromDate,
+            endDate: endDate || toDate,
+            searchText: searchText || queryText,
+            isExport: true,
+        });
+
+        const exportList = result.data || [];
+        const isApproved = status.toUpperCase() === 'APPROVED';
+        const isRejected = status.toUpperCase() === 'REJECTED';
+        const isPending = status.toUpperCase() === 'PENDING';
+
+        const staffDateHeaderName = isRejected
+            ? 'Rejected Staff Name'
+            : isApproved
+            ? 'Approved Staff Name'
+            : 'Staff Name';
+
+        const staffDateTimeHeaderName = isRejected
+            ? 'Rejected Date & Time'
+            : isApproved
+            ? 'Approved Date & Time'
+            : 'Date & Time';
+
+        const workbook = new ExcelJS.Workbook();
+        const sheet = workbook.addWorksheet(`${type} Report`);
+
+        let columns = [];
+        if (type === 'PET_BOTTLE_FOC') {
+            columns = [
+                { header: 'SL', key: 'sl', width: 8 },
+                { header: 'Customer Code', key: 'customerCode', width: 18 },
+                { header: 'Customer', key: 'customerName', width: 25 },
+                { header: 'Phone', key: 'phone', width: 18 },
+                { header: 'Region', key: 'region', width: 18 },
+                { header: 'Route', key: 'route', width: 15 },
+                { header: 'Product', key: 'product', width: 25 },
+                { header: 'FOC Qty', key: 'focQty', width: 12 },
+                { header: 'Added By', key: 'addedBy', width: 22 },
+                { header: 'Date', key: 'date', width: 18 },
+            ];
+        } else {
+            columns = [
+                { header: 'SL', key: 'sl', width: 8 },
+                { header: 'Customer Code', key: 'customerCode', width: 18 },
+                { header: 'Customer', key: 'customerName', width: 25 },
+                { header: 'Phone', key: 'phone', width: 18 },
+                { header: 'Region', key: 'region', width: 18 },
+                { header: 'Route', key: 'route', width: 15 },
+                { header: 'Bottles', key: 'bottles', width: 12 },
+                { header: 'Added By', key: 'addedBy', width: 22 },
+                { header: 'Date', key: 'date', width: 18 },
+            ];
+        }
+
+        if (isApproved) {
+            columns.push({ header: 'Approved Price', key: 'approvedPrice', width: 16 });
+        }
+        if (!isPending) {
+            columns.push({ header: staffDateHeaderName, key: 'staffName', width: 22 });
+            columns.push({ header: staffDateTimeHeaderName, key: 'staffDateTime', width: 22 });
+        }
+        columns.push({ header: 'Status', key: 'status', width: 14 });
+
+        sheet.columns = columns;
+
+        sheet.getRow(1).eachCell((cell) => {
+            cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+            cell.fill = {
+                type: "pattern",
+                pattern: "solid",
+                fgColor: { argb: "FF304BA5" },
+            };
+            cell.alignment = { horizontal: "center", vertical: "middle" };
+        });
+
+        exportList.forEach((item, index) => {
+            const itemStatus = (item.STATUS || item.status || "PENDING").toString().toUpperCase();
+            const customerCode = item.CUSTOMER_CODE || item.CUSTOMER_ID || item.id || "";
+            const customerName = item.CUSTOMER_NAME || item.customerName || "";
+            const phone = item.CUSTOMER_PHONE || item.WHATSAPP_NUMBER || item.PHONE_NUMBER || "";
+            const region = item.REGION || item.region || "";
+            const route = item.ROUTE_NUMBER || item.ROUTE || "";
+            const addedBy = item.ADDED_BY_NAME || item.addedByName || "";
+            const date = item.ADDED_DATE || item.addedDate || "";
+
+            const rowData = {
+                sl: index + 1,
+                customerCode,
+                customerName,
+                phone,
+                region,
+                route,
+                addedBy,
+                date,
+                status: itemStatus,
+            };
+
+            if (type === 'PET_BOTTLE_FOC') {
+                const products = item.PET_BOTTLE_PRODUCTS || item.petBottleProducts || {};
+                const pNames = Object.values(products).map(p => p.NAME || "").filter(Boolean).join(", ");
+                const totalQty = Object.values(products).reduce((sum, p) => sum + (Number(p.FOC_QUANTITY) || 0), 0);
+                rowData.product = pNames;
+                rowData.focQty = totalQty;
+            } else {
+                rowData.bottles = Number(item.NUMBER_OF_BOTTLES) || 0;
+            }
+
+            if (isApproved) {
+                rowData.approvedPrice = item.APPROVED_PRICE || item.approvedPrice || "0.00";
+            }
+            if (!isPending) {
+                rowData.staffName = item.APPROVED_BY_NAME || item.approvedByName || item.REJECTED_BY_NAME || "";
+                rowData.staffDateTime = item.APPROVED_DATE || item.approvedDate || item.REJECTED_DATE || "";
+            }
+
+            sheet.addRow(rowData);
+        });
+
+        res.setHeader(
+            "Content-Type",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        );
+        res.setHeader(
+            "Content-Disposition",
+            `attachment; filename=foc_request_report_${type.toLowerCase()}_${status.toLowerCase()}.xlsx`
+        );
+
+        await workbook.xlsx.write(res);
+        res.end();
+    } catch (error) {
+        console.error("Error in FOC request report BigQuery excel:", error);
+        if (!res.headersSent) {
+            res.status(500).json({ success: false, message: error.message });
+        }
+    }
+});
+
 app.get("/api/admin/service-agreements-report-bigquery", async (req, res) => {
   try {
     const {
