@@ -128,6 +128,8 @@ const { fetchActivitiesBigQuery } = require("./admin/fetchActivitiesBigQuery");
 const { fetchPendingTasksBigQuery } = require("./admin/fetchPendingTasksBigQuery");
 const { fetchTicketCountsBigQuery } = require("./admin/fetchTicketCountsBigQuery");
 const fetchServiceAgreementsBigQuery = require("./admin/fetchServiceAgreementsBigQuery");
+const fetchServiceReportBigQuery = require("./admin/fetchServiceReportBigQuery");
+
 const fetchCompanyAdjustmentReportBigQuery = require("./admin/fetchCompanyAdjustmentReportBigQuery");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
@@ -2720,6 +2722,311 @@ const server =
 
 server.timeout = 10 * 60 * 1000;
 server.keepAliveTimeout = 10 * 60 * 1000;
+
+
+
+app.get("/api/admin/service-report-bigquery", async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      staffType,
+      staffName,
+      technicianName,
+      complaintType,
+      serviceStatus,
+      coolerCategory,
+      standbyStatus,
+      productName,
+      productCategory,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      page,
+      pageSize,
+      isExport,
+      isIndividual,
+      exactMatch,
+    } = req.query;
+
+    const result = await fetchServiceReportBigQuery({
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      staffType,
+      staffName,
+      technicianName,
+      complaintType,
+      serviceStatus,
+      coolerCategory,
+      standbyStatus,
+      productName,
+      productCategory,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      page,
+      pageSize,
+      isExport: isExport === "true" || isExport === true,
+      isIndividual: isIndividual === "true" || isIndividual === true,
+      exactMatch: exactMatch === "true" || exactMatch === true,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: result.data,
+      totalCount: result.totalCount,
+      totalPages: result.totalPages,
+      currentPage: result.currentPage,
+      pageSize: result.pageSize,
+    });
+  } catch (error) {
+    console.error("Error in service report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/admin/service-report-bigquery/excel", async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      staffType,
+      staffName,
+      technicianName,
+      complaintType,
+      serviceStatus,
+      coolerCategory,
+      standbyStatus,
+      productName,
+      productCategory,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      isIndividual,
+      exactMatch,
+    } = req.query;
+
+    const result = await fetchServiceReportBigQuery({
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      staffType,
+      staffName,
+      technicianName,
+      complaintType,
+      serviceStatus,
+      coolerCategory,
+      standbyStatus,
+      productName,
+      productCategory,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      isExport: true,
+      isIndividual: isIndividual === "true" || isIndividual === true,
+      exactMatch: exactMatch === "true" || exactMatch === true,
+    });
+
+    const exportData = result.data || [];
+
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Service Report");
+
+    const fmtDate = (dLike) => {
+      if (!dLike) return "-";
+      if (typeof dLike === "object" && dLike._seconds !== undefined) {
+        const d = new Date(dLike._seconds * 1000);
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const yyyy = d.getFullYear();
+        return `${dd}/${mm}/${yyyy}`;
+      }
+      if (typeof dLike === "number") {
+        const d = new Date(dLike > 1e11 ? dLike : dLike * 1000);
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const yyyy = d.getFullYear();
+        return `${dd}/${mm}/${yyyy}`;
+      }
+      const d = dLike && typeof dLike.toDate === "function" ? dLike.toDate() : new Date(dLike);
+      if (isNaN(d.getTime())) return String(dLike || "-");
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const yyyy = d.getFullYear();
+      return `${dd}/${mm}/${yyyy}`;
+    };
+
+    const headers = [
+      "SL",
+      "Product",
+      "Serial No",
+      "Product Type",
+      "Complaint",
+      "Complaint Brief",
+      "Customer Name",
+      "Customer ID",
+      "Region",
+      "Route",
+      "Salesman",
+      "Technician",
+      "Pickup Date",
+      "Pending Date",
+      "Postponed Date",
+      "Returned Date",
+      "Serviced Date",
+      "Damage Date",
+      "Damage Reason",
+      "Spare Parts",
+      "Service Amount",
+    ];
+
+    const headerRow = sheet.addRow(headers);
+    headerRow.height = 26;
+    headerRow.eachCell((cell) => {
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FF304BA5" },
+      };
+      cell.font = {
+        name: "Calibri",
+        size: 11,
+        bold: true,
+        color: { argb: "FFFFFFFF" },
+      };
+      cell.alignment = {
+        vertical: "middle",
+        horizontal: "center",
+      };
+      cell.border = {
+        top: { style: "thin", color: { argb: "FFCCCCCC" } },
+        bottom: { style: "thin", color: { argb: "FFCCCCCC" } },
+        left: { style: "thin", color: { argb: "FFCCCCCC" } },
+        right: { style: "thin", color: { argb: "FFCCCCCC" } },
+      };
+    });
+
+    exportData.forEach((item, index) => {
+      const sparePartsList = item.SPARE_PARTS_LIST;
+      let sparePartsStr = "-";
+      if (Array.isArray(sparePartsList) && sparePartsList.length > 0) {
+        sparePartsStr = sparePartsList
+          .map((p) => {
+            const name = p.PRODUCT_NAME || p.productName || "";
+            const qty = p.REQUESTED_QUANTITY || p.requestedQuantity || "";
+            return qty ? `${name} x${qty}` : name;
+          })
+          .filter(Boolean)
+          .join(", ");
+      }
+
+      const productsObj = item.PRODUCTS || item.products || {};
+      const prodName = productsObj.PRODUCT_NAME || productsObj.productName || item.PRODUCT_NAME || "-";
+      const serialNo = item.SERIAL_NUMBER || item.productSerialNumber || productsObj.SERIAL_NUMBER || "-";
+      const prodType = productsObj.SALE_TYPE || productsObj.saleType || item.SALE_TYPE || "-";
+
+      const rowValues = [
+        index + 1,
+        prodName,
+        serialNo,
+        prodType,
+        item.MAIN_ISSUE || item.COMPLAINT_TITLE || item.complaint || "-",
+        item.COMPLAINT_BRIEF || item.COMPLAINT_DETAILS || item.complaintBrief || "-",
+        item.CUSTOMER_NAME || item.customerName || "-",
+        item.CUSTOMER_ID || item.CUSTOMER_CODE || item.customerId || "-",
+        item.REGION || item.CUSTOMER_REGION || item.region || "-",
+        item.ROUTE_NUMBER || item.ROUTE || item.route || "-",
+        item.PICKED_UP_BY || item.ADDED_ADMIN_NAME || item.SALES_MAN || item.salesMan || "-",
+        item.SERVICED_USER_NAME || item.IN_PROGRESS_USER_NAME || item.technicianName || "-",
+        fmtDate(item.PICKED_UP_TIMESTAMP || item.PICKED_UP_DATE || item.pickupDate),
+        fmtDate(item.PENDING_TIMESTAMP || item.pendingDate),
+        fmtDate(item.POSTPONED_DATE_TIME || item.POSTPONED_TIME || item.postponedDate),
+        fmtDate(item.RETURNED_TIME || item.RETURNED_TIMESTAMP || item.returnedDate),
+        fmtDate(item.SERVICE_TIME || item.SERVICED_TIMESTAMP || item.servicedDate),
+        fmtDate(item.DAMAGE_DATE || item.DAMAGE_TIMESTAMP || item.damageDate),
+        item.DAMAGE_REASON || item.damageReason || "-",
+        sparePartsStr,
+        item.SERVICE_AMOUNT || item.serviceAmount || "-",
+      ];
+
+      const row = sheet.addRow(rowValues);
+      row.height = 22;
+      const isEven = index % 2 === 1;
+      row.eachCell((cell, colNumber) => {
+        cell.fill = {
+          type: "pattern",
+          pattern: "solid",
+          fgColor: { argb: isEven ? "FFF9FAFB" : "FFFFFFFF" },
+        };
+        cell.font = {
+          name: "Calibri",
+          size: 10,
+          color: { argb: "FF333333" },
+        };
+        cell.alignment = {
+          vertical: "middle",
+          horizontal: colNumber === 1 ? "center" : "left",
+        };
+        cell.border = {
+          top: { style: "thin", color: { argb: "FFE5E7EB" } },
+          bottom: { style: "thin", color: { argb: "FFE5E7EB" } },
+          left: { style: "thin", color: { argb: "FFE5E7EB" } },
+          right: { style: "thin", color: { argb: "FFE5E7EB" } },
+        };
+      });
+    });
+
+    sheet.columns.forEach((column) => {
+      let maxLength = 0;
+      column.eachCell({ includeEmpty: true }, (cell) => {
+        const columnLength = cell.value ? String(cell.value).length : 0;
+        if (columnLength > maxLength) {
+          maxLength = columnLength;
+        }
+      });
+      column.width = Math.max(maxLength + 4, 12);
+    });
+
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const todayStr = `${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}`;
+    const fileName = `service_report_${todayStr}.xlsx`;
+
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${fileName}"`
+    );
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in service report BigQuery Excel export:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
 
 
 app.get("/api/admin/existing-customers-bigquery", async (req, res) => {
