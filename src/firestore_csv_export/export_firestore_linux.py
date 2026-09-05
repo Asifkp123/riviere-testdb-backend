@@ -25,7 +25,7 @@ firebase_admin.initialize_app(cred)
 db = firestore.client()
 
 # Collection name (defaults to FOC_REQUESTS, can be passed as 1st CLI argument)
-collection_name = sys.argv[1] if len(sys.argv) > 1 else "SERVICE_REQUEST"
+collection_name = sys.argv[1] if len(sys.argv) > 1 else "PETBOTTLE_PRICE_DISCOUNT_APPROVALS"
 # Output CSV file (defaults to <COLLECTION_NAME>_1.csv, can be passed as 2nd CLI argument)
 output_file = sys.argv[2] if len(sys.argv) > 2 else f"{collection_name}_1.csv"
 
