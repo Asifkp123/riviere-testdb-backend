@@ -4,23 +4,23 @@ const db = admin.firestore();
 async function getDriverStockHome(req, res) {
   try {
     const { routeId } = req.body;
-    console.log("getDriverStockHome: request received, routeId =", routeId);
+    // console.log("getDriverStockHome: request received, routeId =", routeId);
 
     if (!routeId) {
-      console.log("getDriverStockHome: routeId missing, returning 400");
+      // console.log("getDriverStockHome: routeId missing, returning 400");
       return res.status(400).json({ error: "routeId required" });
     }
 
     const stockSnapshot = await db.collection("STOCKS").doc(routeId).get();
-    console.log("getDriverStockHome: stockSnapshot exists =", stockSnapshot.exists);
+    // console.log("getDriverStockHome: stockSnapshot exists =", stockSnapshot.exists);
 
     if (!stockSnapshot.exists) {
-      console.log("getDriverStockHome: no stock doc found for routeId =", routeId);
+      // console.log("getDriverStockHome: no stock doc found for routeId =", routeId);
       return res.status(200).json(null);
     }
 
     const driverData = stockSnapshot.data();
-    console.log("getDriverStockHome: driverData =", driverData);
+    // console.log("getDriverStockHome: driverData =", driverData);
 
     const driverId = driverData["TYPE_ID"] || "";
     const driverName = driverData["TYPE_NAME"] || "";
@@ -35,18 +35,18 @@ async function getDriverStockHome(req, res) {
       ? driverData["ROUTE_ID"].map((e) => String(e))
       : [];
 
-    console.log("getDriverStockHome: routes =", routes, "routeIds =", routeIds);
+    // console.log("getDriverStockHome: routes =", routes, "routeIds =", routeIds);
 
     const filledStock = driverData["FILLED_FIVE_GALLON_BOTTLE_STOCK"] || 0;
     const emptyStock = driverData["EMPTY_FIVE_GALLON_BOTTLE_STOCK"] || 0;
-    console.log("getDriverStockHome: filledStock =", filledStock, "emptyStock =", emptyStock);
+    // console.log("getDriverStockHome: filledStock =", filledStock, "emptyStock =", emptyStock);
 
     const lastUpdatedRaw = driverData["LAST_UPDATED"];
     const lastUpdated =
       lastUpdatedRaw && typeof lastUpdatedRaw.toDate === "function"
         ? lastUpdatedRaw.toDate()
         : new Date();
-    console.log("getDriverStockHome: lastUpdated =", lastUpdated);
+    // console.log("getDriverStockHome: lastUpdated =", lastUpdated);
 
     const productsSnapshot = await db
       .collection("STOCKS")
@@ -66,7 +66,7 @@ async function getDriverStockHome(req, res) {
       try {
         const productData = productDoc.data();
         const item = { ...productData };
-        console.log("getDriverStockHome: product doc =", productDoc.id, "categoryName =", item.PRODUCT_CATEGORY_NAME, "data =", item);
+        // console.log("getDriverStockHome: product doc =", productDoc.id, "categoryName =", item.PRODUCT_CATEGORY_NAME, "data =", item);
 
         switch (item.PRODUCT_CATEGORY_NAME) {
           case "Pet Bottles":
@@ -82,7 +82,7 @@ async function getDriverStockHome(req, res) {
             serviceCoolers.push(item);
             break;
           default:
-            console.log("getDriverStockHome: uncategorized product, categoryName =", item.PRODUCT_CATEGORY_NAME, "docId =", productDoc.id);
+            // console.log("getDriverStockHome: uncategorized product, categoryName =", item.PRODUCT_CATEGORY_NAME, "docId =", productDoc.id);
             break;
         }
       } catch (e) {

@@ -13,7 +13,7 @@ module.exports = async function updateFiveGallonStock(req, res) {
             route,
             loginJobRole,
             regionId,
-           
+            driverId,
         } = req.body;
 
         // ===============================
@@ -31,7 +31,7 @@ module.exports = async function updateFiveGallonStock(req, res) {
         if (!regionId || typeof regionId !== "string")
             return res.status(400).json({ error: "Invalid regionId" });
 
-      
+
 
         // ===============================
         // 3️⃣ DATE SETUP
@@ -81,7 +81,12 @@ module.exports = async function updateFiveGallonStock(req, res) {
             transferValue = route;
             addedByType = "Driver";
         }
-
+console.log("========== ROUTE DEBUG ==========");
+        console.log("route:", route);
+        console.log("loginJobRole:", loginJobRole);
+        console.log("loginUserId:", loginUserId);
+        console.log("driverId:", driverId);
+        console.log("================================");
         // ===============================
         // 5️⃣ BUILD QUERIES
         // ===============================
@@ -167,7 +172,8 @@ module.exports = async function updateFiveGallonStock(req, res) {
 
                 // READ #4 — STOCK_TRANSFER: Sent transfers
                 db.collection('STOCK_TRANSFER')
-                    .where('ADDED_BY', '==', loginUserId)
+                    // .where('ADDED_BY', '==', loginUserId)
+                    .where('ADDED_BY', 'in', (loginJobRole === "Salesman" && driverId) ? [driverId] : [loginUserId])
                     .where('TRANSFER_STATUS', '==', 'Approved')
                     .where('REGION_ID', '==', regionId)
                     .where('TRANSFER_TYPE', '==', 'LOADED')
@@ -273,6 +279,7 @@ module.exports = async function updateFiveGallonStock(req, res) {
 
         for (const doc of transferQuery.docs) {
             const data = doc.data();
+            console.log(`LOADED-DOC | id=${doc.id} | ADDED_BY=${data['ADDED_BY']} | FILLED_FIVE_GALLON=${data['FILLED_FIVE_GALLON_BOTTLE']} | TRANSFER_TO_ROUTE=${data['TRANSFER_TO_ROUTE_NUMBER']}`);
             totalFilledGallonStock += (typeof data['FILLED_FIVE_GALLON_BOTTLE'] === 'number' ? data['FILLED_FIVE_GALLON_BOTTLE'] : 0);
             totalEmptyGallonStock += (typeof data['EMPTY_FIVE_GALLON_BOTTLE'] === 'number' ? data['EMPTY_FIVE_GALLON_BOTTLE'] : 0);
             const otherProducts = data['OTHER_PRODUCTS'];
@@ -467,10 +474,10 @@ module.exports = async function updateFiveGallonStock(req, res) {
                 }
             }
 
-            
+
         }
 
-      
+
 
         console.log(`PROCESS SUCCESS | READ #5 | STOCK_TRANSFER Bill Docs | otherProductsFound=${Object.keys(allBillProducts).length} | couponPlusCoolerQuantity=${couponPlusCoolerQuantity}`);
 

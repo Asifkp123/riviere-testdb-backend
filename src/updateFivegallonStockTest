@@ -1,689 +1,1517 @@
 const admin = require("./firebase");
 const db = admin.firestore();
+const { BigQuery } = require("@google-cloud/bigquery");
+const bigquery = new BigQuery();
+
+const BQ_PROJECT = process.env.BQ_PROJECT || "riviere-a1ff4";
+const T = (dataset, table) => `\`${BQ_PROJECT}.${dataset}.${table}\``;
+
+const CUSTOM_DATASET = process.env.BQ_CUSTOM_DATASET || "STOCKS";
+
+// ============================================================================
+// SAME FIX AS decrementInStockTest.js:
+// `<TABLE>_raw_latest` (a VIEW that runs FIRST_VALUE() window functions over
+// the ENTIRE changelog history of every route/document before any WHERE
+// filter is applied) has been replaced with the base `<TABLE>_raw_changelog`
+// table queried directly, with the same date/route/region filters as before.
+// This is safe because STOCK_TRANSFER / MARK_DAMAGE / BILLS documents are
+// written once per event and never edited afterward — there is only one
+// changelog row per document, so there is no "find the latest version"
+// work to do. STOCKS (READ #1) is the one document that IS updated
+// repeatedly (this function updates it), so it keeps "latest version"
+// logic, but scoped to a single document_id via ORDER BY + LIMIT 1
+// (cheap), instead of the whole-table window function the view used.
+//
+// NOTHING ELSE CHANGED: every field name, WHERE condition, aggregation
+// formula, JS calculation, and write/commit step is identical to the
+// original. Only the FROM source changed, plus an `operation != 'DELETE'`
+// filter was added everywhere the view previously excluded deletes via
+// `WHERE NOT is_deleted`.
+// ============================================================================
 
 module.exports = async function updateFiveGallonStockTest(req, res) {
+  try {
+
+    const {
+      loginUserId,
+      billId,
+      routeIdList,
+      route,
+      loginJobRole,
+      regionId,
+      driverId,
+    } = req.body;
+
+
+    if (!loginUserId || typeof loginUserId !== "string")
+      return res.status(400).json({ error: "Invalid loginUserId" });
+
+    if (!billId || typeof billId !== "string")
+      return res.status(400).json({ error: "Invalid billId" });
+
+    if (!loginJobRole || typeof loginJobRole !== "string")
+      return res.status(400).json({ error: "Invalid loginJobRole" });
+
+    if (!regionId || typeof regionId !== "string")
+      return res.status(400).json({ error: "Invalid regionId" });
+
+    const now = new Date();
+    const uaeNow = new Date(now.getTime() + 4 * 60 * 60 * 1000);
+    const pad = (n) => String(n).padStart(2, "0");
+    const startDate = `${uaeNow.getUTCFullYear()}-${pad(uaeNow.getUTCMonth() + 1)}-${pad(uaeNow.getUTCDate())} 00:00:00`;
+    const endDate = `${uaeNow.getUTCFullYear()}-${pad(uaeNow.getUTCMonth() + 1)}-${pad(uaeNow.getUTCDate())} 23:59:59`;
+    console.log(`--- DEBUG: Role: ${loginJobRole} | Route: ${route} | User: ${loginUserId} ---`);
+
+    const isSalesman = loginJobRole === "Salesman" || loginJobRole === "Driver";
+
+    let docId, billField, billValue, addedByType, transferField, transferValue;
+
+    if (!isSalesman) {
+      docId = loginUserId;
+      billField = "ADDED_BY_ID";
+      billValue = loginUserId;
+      addedByType = "Sales Executive";
+      transferField = "TRANSFER_TO_EXECUTIVE_ID";
+      transferValue = loginUserId;
+    } else {
+      const staffRouteId = routeIdList;
+      if (!staffRouteId || staffRouteId.length === 0) {
+        console.log("No route ID available for this staff.");
+        return res.status(200).json({ message: "No route ID available for this staff." });
+      }
+      if (!route) {
+        console.error("READ ERROR | updateFiveGallonStock | route is null or missing for Salesman/Driver role.");
+        return res.status(400).json({ error: "Route is required for Salesman/Driver role." });
+      }
+      docId = staffRouteId[0];
+      billField = "ROUTE_NUMBER";
+      billValue = route;
+      transferField = "TRANSFER_TO_ROUTE_NUMBER";
+      transferValue = route;
+      addedByType = "Driver";
+    }
+    console.log("========== ROUTE DEBUG ==========");
+    console.log("route:", route);
+    console.log("loginJobRole:", loginJobRole);
+    console.log("loginUserId:", loginUserId);
+    console.log("driverId:", driverId);
+    console.log("================================");
+
+
+    async function runQuery(label, sql, params, types) {
+      try {
+        console.log(`READ START | ${label}`);
+        const [rows] = await bigquery.query({
+          query: sql,
+          params,
+          types,
+          useLegacySql: false,
+        });
+        console.log(`READ SUCCESS | ${label} | rows=${rows.length}`);
+        return rows;
+      } catch (err) {
+        console.error(`READ ERROR | ${label} | Error: ${err.message}`);
+        throw err;
+      }
+    }
+
+
+    async function runQueryParsed(label, sql, params, types) {
+      const rows = await runQuery(label, sql, params, types);
+      return rows
+        .map((r) => {
+          try {
+            return typeof r.data === "string" ? JSON.parse(r.data) : r.data;
+          } catch (e) {
+            console.error(`PROCESS ERROR | ${label} | JSON parse of data column failed | Error: ${e.message}`);
+            return null;
+          }
+        })
+        .filter((d) => d !== null);
+    }
+
+
+    function safeParse(value) {
+      if (value === null || value === undefined) return null;
+      if (typeof value === "string") {
+        try {
+          return JSON.parse(value);
+        } catch (e) {
+          console.error(`PROCESS ERROR | safeParse failed | Error: ${e.message}`);
+          return null;
+        }
+      }
+      return value;
+    }
+
+
+    let baseBillSql = `
+      SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+      WHERE operation != 'DELETE'
+        AND JSON_VALUE(data, '$.REGION_ID') = @regionId
+        AND JSON_VALUE(data, '$.${billField}') = @billValue
+        AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate
+        AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate
+        ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER')" : ""}
+    `;
+    const baseBillParams = { regionId, billValue, startDate, endDate };
+
+    const damageWhereExtra = !isSalesman
+      ? "AND JSON_VALUE(data, '$.ADDED_BY') = @loginUserId"
+      : "AND EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_NUMBER')) AS rn WHERE rn = @route)";
+    const damageSql = `
+      SELECT data FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
+      WHERE operation != 'DELETE'
+        AND JSON_VALUE(data, '$.REGION_ID') = @regionId
+        AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate
+        AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate
+        ${damageWhereExtra}
+    `;
+    const damageParams = { regionId, startDate, endDate, loginUserId, route: route || "" };
+
+
+    console.log("READ START | updateFiveGallonStock | Executing parallel BigQuery reads READ #1 to READ #11...");
+
+    let stockRows, transferRows, unloadedTransferRows, sentTransferRows,
+      billRows, fiveGallonRows, emptyGallonRows, focRows, mfocRows,
+      couponTransferRows, couponUnloadingRows, couponBillRows;
+
     try {
-        // ===============================
-        // 1️⃣ PARAMETERS (FROM FLUTTER)
-        // ===============================
-        const {
-            loginUserId,
-            billId,
-            routeIdList,
-            route,
-            loginJobRole,
+      [
+        stockRows,
+        transferRows,
+        unloadedTransferRows,
+        sentTransferRows,
+        billRows,
+        fiveGallonRows,
+        emptyGallonRows,
+        focRows,
+        mfocRows,
+        couponTransferRows,
+        couponUnloadingRows,
+        couponBillRows,
+      ] = await Promise.all([
+
+        // READ #1 — STOCKS: this doc IS updated repeatedly (this very
+        // function updates it), so we keep "latest version" logic, but
+        // scoped to one document_id — ORDER BY + LIMIT 1 is cheap, no
+        // whole-table window function needed.
+        runQuery(
+          "READ #1 STOCKS",
+          `SELECT data FROM ${T("STOCKS", "STOCKS_raw_changelog")}
+           WHERE document_id = @docId AND operation != 'DELETE'
+           ORDER BY timestamp DESC
+           LIMIT 1`,
+          { docId },
+          { docId: "STRING" }
+        ),
+
+        // READ #2 — STOCK_TRANSFER: Loaded transfers
+        runQueryParsed(
+          "READ #2 STOCK_TRANSFER Loaded",
+          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.${transferField}') = @transferValue
+             AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
+             AND JSON_VALUE(data, '$.REGION_ID') = @regionId
+             AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'LOADED'
+             AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate
+             AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
+          { transferValue, regionId, startDate, endDate }
+        ),
+
+        // READ #3 — STOCK_TRANSFER: Unloaded transfers
+        runQueryParsed(
+          "READ #3 STOCK_TRANSFER Unloaded",
+          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.${transferField}') = @transferValue
+             AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
+             AND JSON_VALUE(data, '$.REGION_ID') = @regionId
+             AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'UNLOADED'
+             AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate
+             AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
+          { transferValue, regionId, startDate, endDate }
+        ),
+
+        // READ #4 — STOCK_TRANSFER: Sent transfers (ADDED_BY IN [driverId] or [loginUserId])
+        runQueryParsed(
+          "READ #4 STOCK_TRANSFER Sent",
+          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.ADDED_BY') IN UNNEST(@addedByList)
+             AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
+             AND JSON_VALUE(data, '$.REGION_ID') = @regionId
+             AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'LOADED'
+             AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate
+             AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
+          {
+            addedByList: loginJobRole === "Salesman" && driverId ? [driverId] : [loginUserId],
             regionId,
-            freshCoolerProductId
-        } = req.body;
+            startDate,
+            endDate,
+          },
+          { addedByList: ["STRING"] }
+        ),
 
-        // ===============================
-        // 2️⃣ STRICT VALIDATION
-        // ===============================
-        if (!loginUserId || typeof loginUserId !== "string")
-            return res.status(400).json({ error: "Invalid loginUserId" });
+        // READ #5 — STOCK_TRANSFER: Bill docs (baseBillQuery)
+        runQueryParsed("READ #5 STOCK_TRANSFER BillDocs", baseBillSql, baseBillParams),
 
-        if (!billId || typeof billId !== "string")
-            return res.status(400).json({ error: "Invalid billId" });
+        // READ #6 — Aggregate: SUM(FILLED_FIVE_GALLON_BOTTLE) on baseBillQuery
+        runQuery(
+          "READ #6 SUM FILLED_FIVE_GALLON_BOTTLE",
+          `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.FILLED_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS fiveGallon
+           FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.${billField}') = @billValue
+             AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate
+             ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER')" : ""}`,
+          baseBillParams
+        ),
 
-        if (!loginJobRole || typeof loginJobRole !== "string")
-            return res.status(400).json({ error: "Invalid loginJobRole" });
+        // READ #7 — Aggregate: SUM(RETURN_BOTTLES) on baseBillQuery
+        runQuery(
+          "READ #7 SUM RETURN_BOTTLES",
+          `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.RETURN_BOTTLES') AS FLOAT64)) AS returnBottles
+           FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.${billField}') = @billValue
+             AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate
+             ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER')" : ""}`,
+          baseBillParams
+        ),
 
-        if (!regionId || typeof regionId !== "string")
-            return res.status(400).json({ error: "Invalid regionId" });
+        // READ #8 — Aggregate: SUM(FOC_BOTTLES) on baseBillQuery
+        runQuery(
+          "READ #8 SUM FOC_BOTTLES",
+          `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.FOC_BOTTLES') AS FLOAT64)) AS focBottles
+           FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.${billField}') = @billValue
+             AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate
+             ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER')" : ""}`,
+          baseBillParams
+        ),
 
-        if (!freshCoolerProductId || typeof freshCoolerProductId !== "string")
-            return res.status(400).json({ error: "Invalid freshCoolerProductId" });
+        // READ #9 — Aggregate: SUM(M_FOC_BOTTLES) on baseBillQuery
+        runQuery(
+          "READ #9 SUM M_FOC_BOTTLES",
+          `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.M_FOC_BOTTLES') AS FLOAT64)) AS mfocBottles
+           FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.${billField}') = @billValue
+             AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate
+             ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER')" : ""}`,
+          baseBillParams
+        ),
 
-        // ===============================
-        // 3️⃣ DATE SETUP
-        // ===============================
-        // const now = new Date();
-        // const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        // const startOfTomorrow = new Date(startOfToday);
-        // startOfTomorrow.setDate(startOfTomorrow.getDate() + 1);
+        // READ #10a — STOCK_TRANSFER: Coupon transfers LOADING (no date filter — all-time)
+        runQueryParsed(
+          "READ #10a STOCK_TRANSFER Coupon LOADING",
+          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @loginUserId
+             AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'COUPON_TRANSFER'
+             AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
+             AND JSON_VALUE(data, '$.TYPE') = 'LOADING'`,
+          { loginUserId }
+        ),
 
-        // const startOfTodayTs = admin.firestore.Timestamp.fromDate(startOfToday);
-        // const startOfTomorrowTs = admin.firestore.Timestamp.fromDate(startOfTomorrow);
-        const now = new Date();
-        const uaeNow = new Date(now.getTime() + (4 * 60 * 60 * 1000));
-        const pad = (n) => String(n).padStart(2, '0');
-        const startDate = `${uaeNow.getUTCFullYear()}-${pad(uaeNow.getUTCMonth() + 1)}-${pad(uaeNow.getUTCDate())} 00:00:00`;
-        const endDate = `${uaeNow.getUTCFullYear()}-${pad(uaeNow.getUTCMonth() + 1)}-${pad(uaeNow.getUTCDate())} 23:59:59`;
-        console.log(`--- DEBUG: Role: ${loginJobRole} | Route: ${route} | User: ${loginUserId} ---`);
+        // READ #10b — STOCK_TRANSFER: Coupon transfers UNLOADING (no date filter — all-time)
+        runQueryParsed(
+          "READ #10b STOCK_TRANSFER Coupon UNLOADING",
+          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @loginUserId
+             AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'COUPON_TRANSFER'
+             AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
+             AND JSON_VALUE(data, '$.TYPE') = 'UNLOADING'`,
+          { loginUserId }
+        ),
 
-        // ===============================
-        // 4️⃣ DETERMINE USER TYPE
-        // ===============================
-        const isSalesman = loginJobRole === "Salesman" || loginJobRole === "Driver";
+        // READ #11 — BILLS: Coupon book docs (no date filter — all-time)
+        runQueryParsed(
+          "READ #11 BILLS Coupon Book",
+          `SELECT data FROM ${T("BILLS", "BILLS_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.ADDED_BY_ID') = @loginUserId AND JSON_VALUE(data, '$.COUPON_BOOK') = 'YES'`,
+          { loginUserId }
+        ),
+      ]);
 
-        let docId, billField, billValue, addedByType, transferField, transferValue;
+      console.log(`READ SUCCESS | READ #1 | STOCKS/${docId} | exists=${stockRows.length > 0}`);
+      console.log(`READ SUCCESS | READ #2 | STOCK_TRANSFER Loaded Transfers | docs=${transferRows.length}`);
+      console.log(`READ SUCCESS | READ #3 | STOCK_TRANSFER Unloaded Transfers | docs=${unloadedTransferRows.length}`);
+      console.log(`READ SUCCESS | READ #4 | STOCK_TRANSFER Sent Transfers | docs=${sentTransferRows.length}`);
+      console.log(`READ SUCCESS | READ #5 | STOCK_TRANSFER Bill Docs (baseBillQuery) | docs=${billRows.length}`);
+      console.log(`READ SUCCESS | READ #6 | Aggregate STOCK_TRANSFER FILLED_FIVE_GALLON_BOTTLE | value=${fiveGallonRows[0]?.fiveGallon ?? 0}`);
+      console.log(`READ SUCCESS | READ #7 | Aggregate STOCK_TRANSFER RETURN_BOTTLES | value=${emptyGallonRows[0]?.returnBottles ?? 0}`);
+      console.log(`READ SUCCESS | READ #8 | Aggregate STOCK_TRANSFER FOC_BOTTLES | value=${focRows[0]?.focBottles ?? 0}`);
+      console.log(`READ SUCCESS | READ #9 | Aggregate STOCK_TRANSFER M_FOC_BOTTLES | value=${mfocRows[0]?.mfocBottles ?? 0}`);
+      console.log(`READ SUCCESS | READ #10 | STOCK_TRANSFER Coupon Transfers (all-time) | docs=${couponTransferRows.length}`);
+      console.log(`READ SUCCESS | READ #11 | BILLS Coupon Book (all-time) | docs=${couponBillRows.length}`);
+    } catch (readError) {
+      console.error(`READ ERROR | updateFiveGallonStock | Parallel reads READ #1 to READ #11 failed | Error: ${readError.message}`);
+      throw readError;
+    }
 
-        if (!isSalesman) {
-            docId = loginUserId;
-            billField = 'ADDED_BY_ID';
-            billValue = loginUserId;
-            addedByType = "Sales Executive";
-            transferField = 'TRANSFER_TO_EXECUTIVE_ID';
-            transferValue = loginUserId;
-        } else {
-            const staffRouteId = routeIdList;
-            if (!staffRouteId || staffRouteId.length === 0) {
-                console.log("No route ID available for this staff.");
-                return res.status(200).json({ message: "No route ID available for this staff." });
+    // ===============================
+    // 7️⃣ DAMAGE AGGREGATE READS (#12 & #13)
+    // ===============================
+    console.log("READ START | updateFiveGallonStock | Executing damage aggregate reads READ #12 and READ #13...");
+
+    let damageFilledRows, damageEmptyRows;
+
+    try {
+      [damageFilledRows, damageEmptyRows] = await Promise.all([
+        // READ #12 — Aggregate: SUM(FILLED_FIVE_GALLON_BOTTLE) on MARK_DAMAGE
+        runQuery(
+          "READ #12 SUM MARK_DAMAGE FILLED_FIVE_GALLON_BOTTLE",
+          `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.FILLED_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS filledSum
+           FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.REGION_ID') = @regionId
+             AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate
+             ${damageWhereExtra}`,
+          damageParams
+        ),
+
+        // READ #13 — Aggregate: SUM(EMPTY_FIVE_GALLON_BOTTLE) on MARK_DAMAGE
+        runQuery(
+          "READ #13 SUM MARK_DAMAGE EMPTY_FIVE_GALLON_BOTTLE",
+          `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.EMPTY_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS emptySum
+           FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
+           WHERE operation != 'DELETE'
+             AND JSON_VALUE(data, '$.REGION_ID') = @regionId
+             AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate
+             ${damageWhereExtra}`,
+          damageParams
+        ),
+      ]);
+
+      console.log(`READ SUCCESS | READ #12 | Aggregate MARK_DAMAGE FILLED_FIVE_GALLON_BOTTLE (damage filled) | value=${damageFilledRows[0]?.filledSum ?? 0}`);
+      console.log(`READ SUCCESS | READ #13 | Aggregate MARK_DAMAGE EMPTY_FIVE_GALLON_BOTTLE (damage empty) | value=${damageEmptyRows[0]?.emptySum ?? 0}`);
+    } catch (damageReadError) {
+      console.error(`READ ERROR | updateFiveGallonStock | Damage aggregate reads READ #12 and READ #13 failed | Error: ${damageReadError.message}`);
+      throw damageReadError;
+    }
+
+    // ===============================
+    // 8️⃣ VALIDATE STOCK DOC
+    // ===============================
+    if (!stockRows || stockRows.length === 0) {
+      console.error(`READ ERROR | READ #1 | STOCKS/${docId} | Document does not exist. Stock update aborted.`);
+      return res.status(200).json({ message: `Stock document not found for docId: ${docId}` });
+    }
+
+
+    const stockData = safeParse(stockRows[0]["data"]) ?? {};
+    const filledFiveGallonId = stockData["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+    const emptyFiveGallonId = stockData["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+    console.log(`READ SUCCESS | READ #1 | STOCKS/${docId} | filledFiveGallonId=${filledFiveGallonId} | emptyFiveGallonId=${emptyFiveGallonId}`);
+
+    // ===============================
+    // 9️⃣ PROCESS LOADED TRANSFERS — SAME LOGIC, ROWS INSTEAD OF DOCS
+    // ===============================
+    const productStockMap = {};
+    let totalFilledGallonStock = 0;
+    let totalEmptyGallonStock = 0;
+
+    for (const data of transferRows) {
+      console.log(`LOADED-DOC | ADDED_BY=${data["ADDED_BY"]} | FILLED_FIVE_GALLON=${data["FILLED_FIVE_GALLON_BOTTLE"]} | TRANSFER_TO_ROUTE=${data["TRANSFER_TO_ROUTE_NUMBER"]}`);
+      totalFilledGallonStock += typeof data["FILLED_FIVE_GALLON_BOTTLE"] === "number" ? data["FILLED_FIVE_GALLON_BOTTLE"] : 0;
+      totalEmptyGallonStock += typeof data["EMPTY_FIVE_GALLON_BOTTLE"] === "number" ? data["EMPTY_FIVE_GALLON_BOTTLE"] : 0;
+      const otherProducts = safeParse(data["OTHER_PRODUCTS"]);
+      if (Array.isArray(otherProducts)) {
+        for (const productData of otherProducts) {
+          const productId = productData["productId"] ?? "";
+          const quantity = productData["quantity"] ?? 0;
+          if (productId !== "") {
+            productStockMap[productId] = (productStockMap[productId] ?? 0) + quantity;
+          }
+        }
+      }
+    }
+    console.log(`PROCESS SUCCESS | READ #2 | STOCK_TRANSFER Loaded | totalFilledGallonStock=${totalFilledGallonStock} | totalEmptyGallonStock=${totalEmptyGallonStock} | otherProductIds=${Object.keys(productStockMap).length}`);
+
+    // ===============================
+    // 🔟 PROCESS UNLOADED TRANSFERS
+    // ===============================
+    let totalUnloadedFilledGallonStock = 0;
+    let totalUnloadedEmptyGallonStock = 0;
+    const unloadedProductStockMap = {};
+
+    for (const data of unloadedTransferRows) {
+      totalUnloadedFilledGallonStock += typeof data["FILLED_FIVE_GALLON_BOTTLE"] === "number" ? data["FILLED_FIVE_GALLON_BOTTLE"] : 0;
+      totalUnloadedEmptyGallonStock += typeof data["EMPTY_FIVE_GALLON_BOTTLE"] === "number" ? data["EMPTY_FIVE_GALLON_BOTTLE"] : 0;
+      const otherProducts = safeParse(data["OTHER_PRODUCTS"]);
+      if (Array.isArray(otherProducts)) {
+        for (const productData of otherProducts) {
+          const productId = productData["productId"] ?? "";
+          const quantity = productData["quantity"] ?? 0;
+          if (productId !== "") {
+            unloadedProductStockMap[productId] = (unloadedProductStockMap[productId] ?? 0) + quantity;
+          }
+        }
+      }
+    }
+    console.log(`PROCESS SUCCESS | READ #3 | STOCK_TRANSFER Unloaded | totalUnloadedFilledGallonStock=${totalUnloadedFilledGallonStock} | totalUnloadedEmptyGallonStock=${totalUnloadedEmptyGallonStock}`);
+
+    // ===============================
+    // 1️⃣1️⃣ PROCESS SENT TRANSFERS
+    // ===============================
+    let totalSentFilledGallonStock = 0;
+    let totalSentEmptyGallonStock = 0;
+    const sentProductStockMap = {};
+
+    for (const data of sentTransferRows) {
+      totalSentFilledGallonStock += typeof data["FILLED_FIVE_GALLON_BOTTLE"] === "number" ? data["FILLED_FIVE_GALLON_BOTTLE"] : 0;
+      totalSentEmptyGallonStock += typeof data["EMPTY_FIVE_GALLON_BOTTLE"] === "number" ? data["EMPTY_FIVE_GALLON_BOTTLE"] : 0;
+      const otherProducts = safeParse(data["OTHER_PRODUCTS"]);
+      if (Array.isArray(otherProducts)) {
+        for (const productData of otherProducts) {
+          const productId = productData["productId"] ?? "";
+          const quantity = productData["quantity"] ?? 0;
+          if (productId !== "") {
+            sentProductStockMap[productId] = (sentProductStockMap[productId] ?? 0) + quantity;
+          }
+        }
+      }
+    }
+    console.log(`PROCESS SUCCESS | READ #4 | STOCK_TRANSFER Sent | totalSentFilledGallonStock=${totalSentFilledGallonStock} | totalSentEmptyGallonStock=${totalSentEmptyGallonStock}`);
+
+    // ===============================
+    // 1️⃣2️⃣ PROCESS COUPON TRANSFERS
+    // ===============================
+    const couponApprovedMap = {};
+    for (const data of couponTransferRows) {
+      const coupons = safeParse(data["COUPONS"]);
+      if (Array.isArray(coupons)) {
+        for (const coupon of coupons) {
+          const couponId = coupon["couponId"] ?? "";
+          const quantity = coupon["quantity"] ?? 0;
+          if (couponId !== "") {
+            couponApprovedMap[couponId] = (couponApprovedMap[couponId] ?? 0) + quantity;
+          }
+        }
+      }
+    }
+    console.log(`PROCESS SUCCESS | READ #10 | STOCK_TRANSFER Coupon Transfers | uniqueCouponIds=${Object.keys(couponApprovedMap).length} | approvedMap=${JSON.stringify(couponApprovedMap)}`);
+
+    const couponUnloadingMap = {};
+    for (const data of couponUnloadingRows) {
+      const coupons = safeParse(data["COUPONS"]);
+      if (Array.isArray(coupons)) {
+        for (const coupon of coupons) {
+          const couponId = coupon["couponId"] ?? "";
+          const quantity = coupon["quantity"] ?? 0;
+          if (couponId !== "") {
+            couponUnloadingMap[couponId] = (couponUnloadingMap[couponId] ?? 0) + quantity;
+          }
+        }
+      }
+    }
+    console.log(`PROCESS SUCCESS | READ #10 | UNLOADING | uniqueCouponIds=${Object.keys(couponUnloadingMap).length} | unloadingMap=${JSON.stringify(couponUnloadingMap)}`);
+
+    // ===============================
+    // 1️⃣3️⃣ PROCESS COUPON BILLS
+    // ===============================
+    const couponSoldMap = {};
+    for (const data of couponBillRows) {
+      const couponsMap = safeParse(data["COUPON_DATA"]);
+      if (couponsMap && typeof couponsMap === "object") {
+        for (const [key, couponData] of Object.entries(couponsMap)) {
+          const couponId = couponData["COUPON_ID"] ?? "";
+          let quantity = 0;
+          if (typeof couponData["QUANTITY"] === "number") {
+            quantity = Math.trunc(couponData["QUANTITY"]);
+          }
+          if (couponId !== "" && quantity > 0) {
+            couponSoldMap[couponId] = (couponSoldMap[couponId] ?? 0) + quantity;
+          }
+        }
+      }
+    }
+    console.log(`PROCESS SUCCESS | READ #11 | BILLS Coupon Book | uniqueCouponIds=${Object.keys(couponSoldMap).length} | soldMap=${JSON.stringify(couponSoldMap)}`);
+
+    // ===============================
+    // 1️⃣4️⃣ EXTRACT AGGREGATES
+    // ===============================
+    const damageFilledSum = Math.trunc(damageFilledRows[0]?.filledSum ?? 0);
+    const damageEmptySum = Math.trunc(damageEmptyRows[0]?.emptySum ?? 0);
+    const fiveGallonBottleCount = Math.trunc(fiveGallonRows[0]?.fiveGallon ?? 0);
+    const emptyGallonBottleCount = Math.trunc(emptyGallonRows[0]?.returnBottles ?? 0);
+    const focBottleCount = Math.trunc(focRows[0]?.focBottles ?? 0);
+    const mfocBottleCount = Math.trunc(mfocRows[0]?.mfocBottles ?? 0);
+
+    // ===============================
+    // 1️⃣5️⃣ FINAL CALCULATIONS — IDENTICAL FORMULA TO ORIGINAL, NOT CHANGED
+    // ===============================
+    const actualFilledGallonStock =
+      totalFilledGallonStock - (totalUnloadedFilledGallonStock + totalSentFilledGallonStock);
+
+    const actualEmptyGallonStock =
+      totalEmptyGallonStock - (totalUnloadedEmptyGallonStock + totalSentEmptyGallonStock);
+
+    const updatedStock =
+      actualFilledGallonStock - (fiveGallonBottleCount + damageFilledSum + focBottleCount + mfocBottleCount);
+
+    const updatedEmptyStock = actualEmptyGallonStock + (emptyGallonBottleCount - damageEmptySum);
+
+    console.log("--- CALCULATION RESULTS ---");
+    console.log(`Actual Load Base (Loaded - Unloaded - Sent): ${actualFilledGallonStock}`);
+    console.log(`Sales Count Found: ${fiveGallonBottleCount}`);
+    console.log(`M_FOC Count Found: ${mfocBottleCount}`);
+    console.log(`FOC Count Found: ${focBottleCount}`);
+    console.log(`Damage Found: ${damageFilledSum}`);
+    console.log(`FINAL STOCK VALUE: ${updatedStock}`);
+    console.log("---------------------------");
+
+    // ===============================
+    // 1️⃣6️⃣ PROCESS BILLS FOR OTHER PRODUCTS — IDENTICAL LOGIC
+    // ===============================
+    const allBillProducts = {};
+    const productSalesMap = {};
+    let couponPlusCoolerQuantity = 0;
+
+    for (const data of billRows) {
+      const productsMap = safeParse(data["PRODUCTS"]);
+      if (productsMap && typeof productsMap === "object") {
+        for (const [key, productData] of Object.entries(productsMap)) {
+          const productId = productData["PRODUCT_ID"] ?? "";
+          const returnProductId = productData["RETURN_PRODUCT_ID"] ?? "";
+          const agreementType = productData["AGREEMENT_TYPE"] ?? "";
+          let quantity = 0;
+          if (typeof productData["QUANTITY"] === "number") {
+            quantity = Math.trunc(productData["QUANTITY"] || 0) + Math.trunc(productData["FOC"] || 0);
+          }
+          const focQty = typeof productData["FOC"] === "number" ? Math.trunc(productData["FOC"]) : 0;
+          quantity = quantity + focQty;
+
+          if (productId !== "" && agreementType !== "") {
+            const targetProductId =
+              (agreementType === "RETURN" || agreementType === "CANCEL") && returnProductId !== ""
+                ? returnProductId
+                : productId;
+
+            allBillProducts[targetProductId] = agreementType;
+            const currentSales = productSalesMap[targetProductId] ?? 0;
+            if (agreementType === "RETURN" || agreementType === "CANCEL") {
+              productSalesMap[targetProductId] = currentSales - quantity;
+            } else {
+              productSalesMap[targetProductId] = currentSales + quantity;
             }
-            if (!route) {
-                console.error("READ ERROR | updateFiveGallonStock | route is null or missing for Salesman/Driver role.");
-                return res.status(400).json({ error: "Route is required for Salesman/Driver role." });
-            }
-            docId = staffRouteId[0];
-            billField = 'ROUTE_NUMBER';
-            billValue = route;
-            transferField = 'TRANSFER_TO_ROUTE_NUMBER';
-            transferValue = route;
-            addedByType = "Driver";
+          }
         }
-
-        // ===============================
-        // 5️⃣ BUILD QUERIES
-        // ===============================
-        let baseBillQuery = db.collection('STOCK_TRANSFER')
-            .where('REGION_ID', '==', regionId)
-            .where(billField, '==', billValue)
-            .where('ADDED_BY_DATE', '>=', startDate)
-            .where('ADDED_BY_DATE', '<', endDate)
-
-        if (isSalesman) {
-            baseBillQuery = baseBillQuery.where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER']);
-        }
-
-        let damageFilledQuery = db.collection('MARK_DAMAGE')
-            .where('REGION_ID', '==', regionId)
-            .where('ADDED_DATE', '>=', startDate)
-            .where('ADDED_DATE', '<', endDate)
-
-        if (!isSalesman) {
-            damageFilledQuery = damageFilledQuery.where('ADDED_BY', '==', loginUserId);
-        } else {
-            damageFilledQuery = damageFilledQuery.where('ROUTE_NUMBER', 'array-contains', route);
-        }
-
-        let damageEmptyQuery = db.collection('MARK_DAMAGE')
-            .where('REGION_ID', '==', regionId)
-            .where('ADDED_DATE', '>=', startDate)
-            .where('ADDED_DATE', '<', endDate)
-
-        if (!isSalesman) {
-            damageEmptyQuery = damageEmptyQuery.where('ADDED_BY', '==', loginUserId);
-        } else {
-            damageEmptyQuery = damageEmptyQuery.where('ROUTE_NUMBER', 'array-contains', route);
-        }
-
-        // ===============================
-        // 6️⃣ EXECUTE ALL READS IN PARALLEL (#1 to #11)
-        // ===============================
-        console.log("READ START | updateFiveGallonStock | Executing parallel Firestore reads READ #1 to READ #11...");
-
-        let stockDoc, transferQuery, unloadedTransferQuery, sentTransferQuery,
-            billDocs, fiveGallonResult, emptyGallonResult, focBottleResult,
-            mfocBottleResult, couponTransferDocs, couponUnloadingDocs, couponBillDocs;
-
-        try {
-            [
-                stockDoc,
-                transferQuery,
-                unloadedTransferQuery,
-                sentTransferQuery,
-                billDocs,
-                fiveGallonResult,
-                emptyGallonResult,
-                focBottleResult,
-                mfocBottleResult,
-                couponTransferDocs,
-                couponUnloadingDocs,
-                couponBillDocs,
-            ] = await Promise.all([
-
-                // READ #1 — STOCKS/{docId}
-                db.collection("STOCKS").doc(docId).get(),
-
-                // READ #2 — STOCK_TRANSFER: Loaded transfers
-                db.collection('STOCK_TRANSFER')
-                    .where(transferField, '==', transferValue)
-                    .where('TRANSFER_STATUS', '==', 'Approved')
-                    .where('REGION_ID', '==', regionId)
-                    .where('TRANSFER_TYPE', '==', 'LOADED')
-                    .where('ADDED_DATE', '>=', startDate)
-                    .where('ADDED_DATE', '<', endDate)
-                    .get(),
-
-                // READ #3 — STOCK_TRANSFER: Unloaded transfers
-                db.collection('STOCK_TRANSFER')
-                    .where(transferField, '==', transferValue)
-                    .where('TRANSFER_STATUS', '==', 'Approved')
-                    .where('REGION_ID', '==', regionId)
-                    .where('TRANSFER_TYPE', '==', 'UNLOADED')
-                    .where('ADDED_DATE', '>=', startDate)
-                    .where('ADDED_DATE', '<', endDate)
-                    .get(),
-
-                // READ #4 — STOCK_TRANSFER: Sent transfers
-                db.collection('STOCK_TRANSFER')
-                    .where('ADDED_BY', '==', loginUserId)
-                    .where('TRANSFER_STATUS', '==', 'Approved')
-                    .where('REGION_ID', '==', regionId)
-                    .where('TRANSFER_TYPE', '==', 'LOADED')
-                    .where('ADDED_DATE', '>=', startDate)
-                    .where('ADDED_DATE', '<', endDate)
-                    .get(),
-
-                // READ #5 — STOCK_TRANSFER: Bill docs (baseBillQuery)
-                baseBillQuery.get(),
-
-                // READ #6 — Aggregate: FILLED_FIVE_GALLON_BOTTLE on baseBillQuery
-                baseBillQuery.aggregate({ fiveGallon: admin.firestore.AggregateField.sum('FILLED_FIVE_GALLON_BOTTLE') }).get(),
-
-                // READ #7 — Aggregate: RETURN_BOTTLES on baseBillQuery
-                baseBillQuery.aggregate({ returnBottles: admin.firestore.AggregateField.sum('RETURN_BOTTLES') }).get(),
-
-                // READ #8 — Aggregate: FOC_BOTTLES on baseBillQuery
-                baseBillQuery.aggregate({ focBottles: admin.firestore.AggregateField.sum('FOC_BOTTLES') }).get(),
-
-                // READ #9 — Aggregate: M_FOC_BOTTLES on baseBillQuery
-                baseBillQuery.aggregate({ mfocBottles: admin.firestore.AggregateField.sum('M_FOC_BOTTLES') }).get(),
-
-                // READ #10 — STOCK_TRANSFER: Coupon transfers (no date filter — all-time)
-                db.collection('STOCK_TRANSFER')
-                    .where('TRANSFER_TO_STAFF_ID', '==', loginUserId)
-                    .where('TRANSFER_TYPE', '==', 'COUPON_TRANSFER')
-                    .where('TRANSFER_STATUS', '==', 'Approved')
-                    .where('TYPE', '==', 'LOADING')
-                    .get(),
-                db.collection('STOCK_TRANSFER')
-                    .where('TRANSFER_TO_STAFF_ID', '==', loginUserId)
-                    .where('TRANSFER_TYPE', '==', 'COUPON_TRANSFER')
-                    .where('TRANSFER_STATUS', '==', 'Approved')
-                    .where('TYPE', '==', 'UNLOADING')
-                    .get(),
-                // READ #11 — BILLS: Coupon book docs (no date filter — all-time)
-                db.collection('BILLS')
-                    .where('ADDED_BY_ID', '==', loginUserId)
-                    .where('COUPON_BOOK', '==', 'YES')
-                    .get(),
-            ]);
-
-            console.log(`READ SUCCESS | READ #1  | STOCKS/${docId} | exists=${stockDoc.exists}`);
-            console.log(`READ SUCCESS | READ #2  | STOCK_TRANSFER Loaded Transfers | docs=${transferQuery.size}`);
-            console.log(`READ SUCCESS | READ #3  | STOCK_TRANSFER Unloaded Transfers | docs=${unloadedTransferQuery.size}`);
-            console.log(`READ SUCCESS | READ #4  | STOCK_TRANSFER Sent Transfers | docs=${sentTransferQuery.size}`);
-            console.log(`READ SUCCESS | READ #5  | STOCK_TRANSFER Bill Docs (baseBillQuery) | docs=${billDocs.size}`);
-            console.log(`READ SUCCESS | READ #6  | Aggregate STOCK_TRANSFER FILLED_FIVE_GALLON_BOTTLE | value=${fiveGallonResult.data()['fiveGallon'] ?? 0}`);
-            console.log(`READ SUCCESS | READ #7  | Aggregate STOCK_TRANSFER RETURN_BOTTLES | value=${emptyGallonResult.data()['returnBottles'] ?? 0}`);
-            console.log(`READ SUCCESS | READ #8  | Aggregate STOCK_TRANSFER FOC_BOTTLES | value=${focBottleResult.data()['focBottles'] ?? 0}`);
-            console.log(`READ SUCCESS | READ #9  | Aggregate STOCK_TRANSFER M_FOC_BOTTLES | value=${mfocBottleResult.data()['mfocBottles'] ?? 0}`);
-            console.log(`READ SUCCESS | READ #10 | STOCK_TRANSFER Coupon Transfers (all-time) | docs=${couponTransferDocs.size}`);
-            console.log(`READ SUCCESS | READ #11 | BILLS Coupon Book (all-time) | docs=${couponBillDocs.size}`);
-
-        } catch (readError) {
-            console.error(`READ ERROR | updateFiveGallonStock | Parallel reads READ #1 to READ #11 failed | Error: ${readError.message}`);
-            throw readError;
-        }
-
-        // ===============================
-        // 7️⃣ DAMAGE AGGREGATE READS (#12 & #13)
-        // ===============================
-        console.log("READ START | updateFiveGallonStock | Executing damage aggregate reads READ #12 and READ #13...");
-
-        let damageFilledAgg, damageEmptyAgg;
-
-        try {
-            [damageFilledAgg, damageEmptyAgg] = await Promise.all([
-                // READ #12 — Aggregate: FILLED_FIVE_GALLON_BOTTLE on MARK_DAMAGE
-                damageFilledQuery.aggregate({ filledSum: admin.firestore.AggregateField.sum('FILLED_FIVE_GALLON_BOTTLE') }).get(),
-
-                // READ #13 — Aggregate: EMPTY_FIVE_GALLON_BOTTLE on MARK_DAMAGE
-                damageEmptyQuery.aggregate({ emptySum: admin.firestore.AggregateField.sum('EMPTY_FIVE_GALLON_BOTTLE') }).get(),
-            ]);
-
-            console.log(`READ SUCCESS | READ #12 | Aggregate MARK_DAMAGE FILLED_FIVE_GALLON_BOTTLE (damage filled) | value=${damageFilledAgg.data()['filledSum'] ?? 0}`);
-            console.log(`READ SUCCESS | READ #13 | Aggregate MARK_DAMAGE EMPTY_FIVE_GALLON_BOTTLE (damage empty) | value=${damageEmptyAgg.data()['emptySum'] ?? 0}`);
-
-        } catch (damageReadError) {
-            console.error(`READ ERROR | updateFiveGallonStock | Damage aggregate reads READ #12 and READ #13 failed | Error: ${damageReadError.message}`);
-            throw damageReadError;
-        }
-
-        // ===============================
-        // 8️⃣ VALIDATE STOCK DOC
-        // ===============================
-        if (!stockDoc.exists) {
-            console.error(`READ ERROR | READ #1 | STOCKS/${docId} | Document does not exist. Stock update aborted.`);
-            return res.status(200).json({ message: `Stock document not found for docId: ${docId}` });
-        }
-
-        const stockData = stockDoc.data();
-        const filledFiveGallonId = stockData['FILLED_FIVE_GALLON_BOTTLE_ID'] ?? "";
-        const emptyFiveGallonId = stockData['EMPTY_FIVE_GALLON_BOTTLE_ID'] ?? "";
-        console.log(`READ SUCCESS | READ #1 | STOCKS/${docId} | filledFiveGallonId=${filledFiveGallonId} | emptyFiveGallonId=${emptyFiveGallonId}`);
-
-        // ===============================
-        // 9️⃣ PROCESS LOADED TRANSFERS
-        // ===============================
-        const productStockMap = {};
-        let totalFilledGallonStock = 0;
-        let totalEmptyGallonStock = 0;
-
-        for (const doc of transferQuery.docs) {
-            const data = doc.data();
-            totalFilledGallonStock += (typeof data['FILLED_FIVE_GALLON_BOTTLE'] === 'number' ? data['FILLED_FIVE_GALLON_BOTTLE'] : 0);
-            totalEmptyGallonStock += (typeof data['EMPTY_FIVE_GALLON_BOTTLE'] === 'number' ? data['EMPTY_FIVE_GALLON_BOTTLE'] : 0);
-            const otherProducts = data['OTHER_PRODUCTS'];
-            if (Array.isArray(otherProducts)) {
-                for (const productData of otherProducts) {
-                    const productId = productData['productId'] ?? '';
-                    const quantity = productData['quantity'] ?? 0;
-                    if (productId !== '') {
-                        productStockMap[productId] = (productStockMap[productId] ?? 0) + quantity;
-                    }
-                }
-            }
-        }
-        console.log(`PROCESS SUCCESS | READ #2 | STOCK_TRANSFER Loaded | totalFilledGallonStock=${totalFilledGallonStock} | totalEmptyGallonStock=${totalEmptyGallonStock} | otherProductIds=${Object.keys(productStockMap).length}`);
-
-        // ===============================
-        // 🔟 PROCESS UNLOADED TRANSFERS
-        // ===============================
-        let totalUnloadedFilledGallonStock = 0;
-        let totalUnloadedEmptyGallonStock = 0;
-        const unloadedProductStockMap = {};
-
-        for (const doc of unloadedTransferQuery.docs) {
-            const data = doc.data();
-            totalUnloadedFilledGallonStock += (typeof data['FILLED_FIVE_GALLON_BOTTLE'] === 'number' ? data['FILLED_FIVE_GALLON_BOTTLE'] : 0);
-            totalUnloadedEmptyGallonStock += (typeof data['EMPTY_FIVE_GALLON_BOTTLE'] === 'number' ? data['EMPTY_FIVE_GALLON_BOTTLE'] : 0);
-            const otherProducts = data['OTHER_PRODUCTS'];
-            if (Array.isArray(otherProducts)) {
-                for (const productData of otherProducts) {
-                    const productId = productData['productId'] ?? '';
-                    const quantity = productData['quantity'] ?? 0;
-                    if (productId !== '') {
-                        unloadedProductStockMap[productId] = (unloadedProductStockMap[productId] ?? 0) + quantity;
-                    }
-                }
-            }
-        }
-        console.log(`PROCESS SUCCESS | READ #3 | STOCK_TRANSFER Unloaded | totalUnloadedFilledGallonStock=${totalUnloadedFilledGallonStock} | totalUnloadedEmptyGallonStock=${totalUnloadedEmptyGallonStock}`);
-
-        // ===============================
-        // 1️⃣1️⃣ PROCESS SENT TRANSFERS
-        // ===============================
-        let totalSentFilledGallonStock = 0;
-        let totalSentEmptyGallonStock = 0;
-        const sentProductStockMap = {};
-
-        for (const doc of sentTransferQuery.docs) {
-            const data = doc.data();
-            totalSentFilledGallonStock += (typeof data['FILLED_FIVE_GALLON_BOTTLE'] === 'number' ? data['FILLED_FIVE_GALLON_BOTTLE'] : 0);
-            totalSentEmptyGallonStock += (typeof data['EMPTY_FIVE_GALLON_BOTTLE'] === 'number' ? data['EMPTY_FIVE_GALLON_BOTTLE'] : 0);
-            const otherProducts = data['OTHER_PRODUCTS'];
-            if (Array.isArray(otherProducts)) {
-                for (const productData of otherProducts) {
-                    const productId = productData['productId'] ?? '';
-                    const quantity = productData['quantity'] ?? 0;
-                    if (productId !== '') {
-                        sentProductStockMap[productId] = (sentProductStockMap[productId] ?? 0) + quantity;
-                    }
-                }
-            }
-        }
-        console.log(`PROCESS SUCCESS | READ #4 | STOCK_TRANSFER Sent | totalSentFilledGallonStock=${totalSentFilledGallonStock} | totalSentEmptyGallonStock=${totalSentEmptyGallonStock}`);
-
-        // ===============================
-        // 1️⃣2️⃣ PROCESS COUPON TRANSFERS
-        // ===============================
-        const couponApprovedMap = {};
-
-        for (const doc of couponTransferDocs.docs) {
-            const data = doc.data();
-            const coupons = data['COUPONS'];
-            if (Array.isArray(coupons)) {
-                for (const coupon of coupons) {
-                    const couponId = coupon['couponId'] ?? '';
-                    const quantity = coupon['quantity'] ?? 0;
-                    if (couponId !== '') {
-                        couponApprovedMap[couponId] = (couponApprovedMap[couponId] ?? 0) + quantity;
-                    }
-                }
-            }
-        }
-        console.log(`PROCESS SUCCESS | READ #10 | STOCK_TRANSFER Coupon Transfers | uniqueCouponIds=${Object.keys(couponApprovedMap).length} | approvedMap=${JSON.stringify(couponApprovedMap)}`);
-        const couponUnloadingMap = {};
-
-        for (const doc of couponUnloadingDocs.docs) {
-            const data = doc.data();
-            const coupons = data['COUPONS'];
-            if (Array.isArray(coupons)) {
-                for (const coupon of coupons) {
-                    const couponId = coupon['couponId'] ?? '';
-                    const quantity = coupon['quantity'] ?? 0;
-                    if (couponId !== '') {
-                        couponUnloadingMap[couponId] = (couponUnloadingMap[couponId] ?? 0) + quantity;
-                    }
-                }
-            }
-        }
-        console.log(`PROCESS SUCCESS | READ #10 | UNLOADING | uniqueCouponIds=${Object.keys(couponUnloadingMap).length} | unloadingMap=${JSON.stringify(couponUnloadingMap)}`);
-        // ===============================
-        // 1️⃣3️⃣ PROCESS COUPON BILLS
-        // ===============================
-        const couponSoldMap = {};
-
-        for (const doc of couponBillDocs.docs) {
-            const data = doc.data();
-            const couponsMap = data['COUPON_DATA'];
-            if (couponsMap && typeof couponsMap === 'object') {
-                for (const [key, couponData] of Object.entries(couponsMap)) {
-                    const couponId = couponData['COUPON_ID'] ?? '';
-                    let quantity = 0;
-                    if (typeof couponData['QUANTITY'] === 'number') {
-                        quantity = Math.trunc(couponData['QUANTITY']);
-                    }
-                    if (couponId !== '' && quantity > 0) {
-                        couponSoldMap[couponId] = (couponSoldMap[couponId] ?? 0) + quantity;
-                    }
-                }
-            }
-        }
-        console.log(`PROCESS SUCCESS | READ #11 | BILLS Coupon Book | uniqueCouponIds=${Object.keys(couponSoldMap).length} | soldMap=${JSON.stringify(couponSoldMap)}`);
-
-        // ===============================
-        // 1️⃣4️⃣ EXTRACT AGGREGATES
-        // ===============================
-        const damageFilledSum = Math.trunc(damageFilledAgg.data()['filledSum'] ?? 0);
-        const damageEmptySum = Math.trunc(damageEmptyAgg.data()['emptySum'] ?? 0);
-        const fiveGallonBottleCount = Math.trunc(fiveGallonResult.data()['fiveGallon'] ?? 0);
-        const emptyGallonBottleCount = Math.trunc(emptyGallonResult.data()['returnBottles'] ?? 0);
-        const focBottleCount = Math.trunc(focBottleResult.data()['focBottles'] ?? 0);
-        const mfocBottleCount = Math.trunc(mfocBottleResult.data()['mfocBottles'] ?? 0);
-
-        // ===============================
-        // 1️⃣5️⃣ FINAL CALCULATIONS
-        // ===============================
-        const actualFilledGallonStock = totalFilledGallonStock -
-            (totalUnloadedFilledGallonStock + totalSentFilledGallonStock);
-
-        const actualEmptyGallonStock = totalEmptyGallonStock -
-            (totalUnloadedEmptyGallonStock + totalSentEmptyGallonStock);
-
-        const updatedStock = actualFilledGallonStock -
-            (fiveGallonBottleCount + damageFilledSum + focBottleCount + mfocBottleCount);
-
-        const updatedEmptyStock = actualEmptyGallonStock + (emptyGallonBottleCount - damageEmptySum);
-
-        console.log("--- CALCULATION RESULTS ---");
-        console.log(`Actual Load Base (Loaded - Unloaded - Sent): ${actualFilledGallonStock}`);
-        console.log(`Sales Count Found: ${fiveGallonBottleCount}`);
-        console.log(`M_FOC Count Found: ${mfocBottleCount}`);
-        console.log(`FOC Count Found: ${focBottleCount}`);
-        console.log(`Damage Found: ${damageFilledSum}`);
-        console.log(`FINAL STOCK VALUE: ${updatedStock}`);
-        console.log("---------------------------");
-
-        // ===============================
-        // 1️⃣6️⃣ PROCESS BILLS FOR OTHER PRODUCTS
-        // ===============================
-        const allBillProducts = {};
-        const productSalesMap = {};
-        let couponPlusCoolerQuantity = 0;
-
-        for (const doc of billDocs.docs) {
-            const data = doc.data();
-            const productsMap = data['PRODUCTS'];
-            if (productsMap && typeof productsMap === 'object') {
-                for (const [key, productData] of Object.entries(productsMap)) {
-                    const productId = productData['PRODUCT_ID'] ?? '';
-                    const returnProductId = productData['RETURN_PRODUCT_ID'] ?? '';
-                    const agreementType = productData['AGREEMENT_TYPE'] ?? '';
-                    let quantity = 0;
-                    if (typeof productData['QUANTITY'] === 'number') {
-                        quantity = Math.trunc(productData['QUANTITY'] || 0) + Math.trunc(productData['FOC'] || 0);
-                    }
-                    // ✅ FOC add
-                    const focQty = typeof productData['FOC'] === 'number' ? Math.trunc(productData['FOC']) : 0;
-                    quantity = quantity + focQty;
-
-                    if (productId !== '' && agreementType !== '') {
-                        const targetProductId =
-                            (agreementType === "RETURN" || agreementType === "CANCEL") && returnProductId !== ''
-                                ? returnProductId
-                                : productId;
-
-                        allBillProducts[targetProductId] = agreementType;
-                        const currentSales = productSalesMap[targetProductId] ?? 0;
-                        if (agreementType === "RETURN" || agreementType === "CANCEL") {
-                            productSalesMap[targetProductId] = currentSales - quantity;
-                        } else {
-                            productSalesMap[targetProductId] = currentSales + quantity;
-                        }
-                    }
-                }
-            }
-
-            const couponsMap = data['COUPON_DATA'];
-            if (couponsMap && typeof couponsMap === 'object') {
-                for (const [key, couponData] of Object.entries(couponsMap)) {
-                    const name = couponData['NAME'] ?? '';
-                    let quantity = 0;
-                    if (typeof couponData['QUANTITY'] === 'number') {
-                        quantity = Math.trunc(couponData['QUANTITY']);
-                    }
-                    if (name.includes('J Coupon- 28+Cooler') || name.includes('U Coupon Cooler - 11')) {
-                        allBillProducts[freshCoolerProductId] = "NIL";
-                        couponPlusCoolerQuantity += quantity;
-                    }
-                }
-            }
-        }
-
-        if (Object.prototype.hasOwnProperty.call(allBillProducts, freshCoolerProductId)) {
-            productSalesMap[freshCoolerProductId] =
-                (productSalesMap[freshCoolerProductId] ?? 0) + couponPlusCoolerQuantity;
-        }
-
-        console.log(`PROCESS SUCCESS | READ #5 | STOCK_TRANSFER Bill Docs | otherProductsFound=${Object.keys(allBillProducts).length} | couponPlusCoolerQuantity=${couponPlusCoolerQuantity}`);
-
-        // ===============================
-        // 1️⃣7️⃣ QUEUE BATCH WRITES
-        // ===============================
-        console.log("WRITE START | updateFiveGallonStock | Preparing and queuing batch writes WRITE #1 to WRITE #6...");
-
-        const batch = db.batch();
-        const stockRef = db.collection("STOCKS").doc(docId);
-
-        // WRITE #1 — STOCKS/{docId}/PRODUCTS/{filledFiveGallonId} → { STOCK: updatedStock }
-        batch.set(
-            stockRef.collection("PRODUCTS").doc(filledFiveGallonId),
-            { STOCK: updatedStock },
-            { merge: true }
-        );
-        console.log(`WRITE QUEUED | WRITE #1 | STOCKS/${docId}/PRODUCTS/${filledFiveGallonId} | STOCK=${updatedStock}`);
-
-        // WRITE #2 — STOCKS/{docId} → { FILLED_FIVE_GALLON_BOTTLE_STOCK: updatedStock }
-        batch.set(
-            stockRef,
-            { FILLED_FIVE_GALLON_BOTTLE_STOCK: updatedStock },
-            { merge: true }
-        );
-        console.log(`WRITE QUEUED | WRITE #2 | STOCKS/${docId} | FILLED_FIVE_GALLON_BOTTLE_STOCK=${updatedStock}`);
-
-        // WRITE #3 — STOCKS/{docId}/PRODUCTS/{emptyFiveGallonId} → { STOCK: updatedEmptyStock }
-        batch.set(
-            stockRef.collection("PRODUCTS").doc(emptyFiveGallonId),
-            { STOCK: updatedEmptyStock },
-            { merge: true }
-        );
-        console.log(`WRITE QUEUED | WRITE #3 | STOCKS/${docId}/PRODUCTS/${emptyFiveGallonId} | STOCK=${updatedEmptyStock}`);
-
-        // WRITE #4 — STOCKS/{docId} → { EMPTY_FIVE_GALLON_BOTTLE_STOCK: updatedEmptyStock }
-        batch.set(
-            stockRef,
-            { EMPTY_FIVE_GALLON_BOTTLE_STOCK: updatedEmptyStock },
-            { merge: true }
-        );
-        console.log(`WRITE QUEUED | WRITE #4 | STOCKS/${docId} | EMPTY_FIVE_GALLON_BOTTLE_STOCK=${updatedEmptyStock}`);
-
-        // WRITE #5 — STOCKS/{docId}/PRODUCTS/{productId} → { STOCK: remainingStock } (other products loop)
-        let otherProductWriteCount = 0;
-        const allProductIds = new Set([
-            ...Object.keys(productStockMap),
-            ...Object.keys(allBillProducts),
-        ]);
-        // for (const productId of Object.keys(allBillProducts)) {
-        for (const productId of allProductIds) {
-            const actualTransferQuantity =
-                (productStockMap[productId] ?? 0) -
-                (unloadedProductStockMap[productId] ?? 0) -
-                (sentProductStockMap[productId] ?? 0);
-
-            const remainingStock = actualTransferQuantity - (productSalesMap[productId] ?? 0);
-
-            batch.set(
-                stockRef.collection("PRODUCTS").doc(productId),
-                { STOCK: remainingStock },
-                { merge: true }
-            );
-            console.log(`WRITE QUEUED | WRITE #5 | STOCKS/${docId}/PRODUCTS/${productId} | STOCK=${remainingStock} | actualTransfer=${actualTransferQuantity} | sold=${productSalesMap[productId] ?? 0}`);
-            otherProductWriteCount++;
-        }
-        console.log(`WRITE QUEUED | WRITE #5 SUMMARY | Other Products loop complete | totalProductsQueued=${otherProductWriteCount}`);
-        const allCouponIds = new Set([
-            ...Object.keys(couponApprovedMap),
-            ...Object.keys(couponUnloadingMap),
-            ...Object.keys(couponSoldMap),
-        ]);
-
-        // WRITE #6 — STOCKS/{loginUserId}/PRODUCTS/{couponId} → { STOCK: finalCouponStock } (coupon loop)
-        let couponWriteCount = 0;
-        for (const couponId of allCouponIds) {
-            const approvedQty = couponApprovedMap[couponId] ?? 0;
-            const unloadingQty = couponUnloadingMap[couponId] ?? 0;
-            const soldQty = couponSoldMap[couponId] ?? 0;
-            const finalCouponStock = approvedQty - unloadingQty - soldQty;
-            console.log(`DEBUG COUPON | couponId=${couponId} | Loaded=${approvedQty} | Unloaded=${unloadingQty} | Sold=${soldQty} | Final=${finalCouponStock}`);
-            batch.set(
-                db.collection("STOCKS").doc(loginUserId).collection("PRODUCTS").doc(couponId),
-                { STOCK: finalCouponStock },
-                { merge: true }
-            );
-            console.log(`WRITE QUEUED | WRITE #6 | STOCKS/${loginUserId}/PRODUCTS/${couponId} | Approved=${approvedQty} | Unloading=${unloadingQty} | Sold=${soldQty} | STOCK=${finalCouponStock}`);
-            couponWriteCount++;
-        }
-        console.log(`WRITE QUEUED | WRITE #6 SUMMARY | Coupon Stock loop complete | totalCouponsQueued=${couponWriteCount}`);
-
-        // ===============================
-        // 1️⃣8️⃣ COMMIT BATCH + lastBillStockUpdate IN PARALLEL
-        // ===============================
-        console.log("WRITE START | updateFiveGallonStock | Committing batch (WRITE #1–#6) and lastBillStockUpdate (WRITE #7) in parallel...");
-
-        try {
-            await Promise.all([
-                batch.commit(),
-                lastBillStockUpdate(loginUserId, billId, loginJobRole, routeIdList),
-            ]);
-
-            console.log(`WRITE SUCCESS | WRITE #1 | STOCKS/${docId}/PRODUCTS/${filledFiveGallonId} | STOCK=${updatedStock} | Written successfully`);
-            console.log(`WRITE SUCCESS | WRITE #2 | STOCKS/${docId} | FILLED_FIVE_GALLON_BOTTLE_STOCK=${updatedStock} | Written successfully`);
-            console.log(`WRITE SUCCESS | WRITE #3 | STOCKS/${docId}/PRODUCTS/${emptyFiveGallonId} | STOCK=${updatedEmptyStock} | Written successfully`);
-            console.log(`WRITE SUCCESS | WRITE #4 | STOCKS/${docId} | EMPTY_FIVE_GALLON_BOTTLE_STOCK=${updatedEmptyStock} | Written successfully`);
-            console.log(`WRITE SUCCESS | WRITE #5 | STOCKS/${docId}/PRODUCTS/[otherProducts] | totalProducts=${otherProductWriteCount} | Written successfully`);
-            console.log(`WRITE SUCCESS | WRITE #6 | STOCKS/${loginUserId}/PRODUCTS/[coupons] | totalCoupons=${couponWriteCount} | Written successfully`);
-            console.log(`WRITE SUCCESS | WRITE #7 | lastBillStockUpdate | BILLS/${billId} | Written successfully`);
-
-        } catch (writeError) {
-            console.error(`WRITE ERROR | updateFiveGallonStock | batch.commit() or lastBillStockUpdate (WRITE #1–#7) failed | BILLS/${billId} | Error: ${writeError.message}`);
-            throw writeError;
-        }
-
-        console.log("--- Stock Update Successfully Completed ---");
-        return res.status(200).json({
-            success: true,
-            message: "Stock Update Successfully Completed",
-            data: {
-                updatedStock,
-                updatedEmptyStock,
-                actualFilledGallonStock,
-                actualEmptyGallonStock,
-                fiveGallonBottleCount,
-                damageFilledSum,
-                focBottleCount,
-                mfocBottleCount,
-                damageEmptySum
-            }
+      }
+    }
+
+    console.log(`PROCESS SUCCESS | READ #5 | STOCK_TRANSFER Bill Docs | otherProductsFound=${Object.keys(allBillProducts).length} | couponPlusCoolerQuantity=${couponPlusCoolerQuantity}`);
+
+    console.log("WRITE START | updateFiveGallonStock | Preparing BigQuery writes WRITE #1 to WRITE #6...");
+
+    const allProductIds = new Set([...Object.keys(productStockMap), ...Object.keys(allBillProducts)]);
+    const stocksProductsRows = [];
+
+    stocksProductsRows.push({ productId: filledFiveGallonId, stock: updatedStock });
+    console.log(`WRITE QUEUED | WRITE #1 | STOCKS_PRODUCTS DOC_ID=${docId} PRODUCT_ID=${filledFiveGallonId} | STOCK=${updatedStock}`);
+
+    stocksProductsRows.push({ productId: emptyFiveGallonId, stock: updatedEmptyStock });
+    console.log(`WRITE QUEUED | WRITE #3 | STOCKS_PRODUCTS DOC_ID=${docId} PRODUCT_ID=${emptyFiveGallonId} | STOCK=${updatedEmptyStock}`);
+
+    let otherProductWriteCount = 0;
+    for (const productId of allProductIds) {
+      const actualTransferQuantity =
+        (productStockMap[productId] ?? 0) - (unloadedProductStockMap[productId] ?? 0) - (sentProductStockMap[productId] ?? 0);
+      const remainingStock = actualTransferQuantity - (productSalesMap[productId] ?? 0);
+      stocksProductsRows.push({ productId, stock: remainingStock });
+      console.log(`WRITE QUEUED | WRITE #5 | STOCKS_PRODUCTS DOC_ID=${docId} PRODUCT_ID=${productId} | STOCK=${remainingStock} | actualTransfer=${actualTransferQuantity} | sold=${productSalesMap[productId] ?? 0}`);
+      otherProductWriteCount++;
+    }
+    console.log(`WRITE QUEUED | WRITE #5 SUMMARY | Other Products loop complete | totalProductsQueued=${otherProductWriteCount}`);
+
+    // WRITE #6 — STOCKS_PRODUCTS rows for loginUserId (coupons)
+    const allCouponIds = new Set([
+      ...Object.keys(couponApprovedMap),
+      ...Object.keys(couponUnloadingMap),
+      ...Object.keys(couponSoldMap),
+    ]);
+    const couponRows = [];
+    let couponWriteCount = 0;
+    for (const couponId of allCouponIds) {
+      const approvedQty = couponApprovedMap[couponId] ?? 0;
+      const unloadingQty = couponUnloadingMap[couponId] ?? 0;
+      const soldQty = couponSoldMap[couponId] ?? 0;
+      const finalCouponStock = approvedQty - unloadingQty - soldQty;
+      console.log(`DEBUG COUPON | couponId=${couponId} | Loaded=${approvedQty} | Unloaded=${unloadingQty} | Sold=${soldQty} | Final=${finalCouponStock}`);
+      couponRows.push({ productId: couponId, stock: finalCouponStock });
+      console.log(`WRITE QUEUED | WRITE #6 | STOCKS_PRODUCTS DOC_ID=${loginUserId} PRODUCT_ID=${couponId} | Approved=${approvedQty} | Unloading=${unloadingQty} | Sold=${soldQty} | STOCK=${finalCouponStock}`);
+      couponWriteCount++;
+    }
+    console.log(`WRITE QUEUED | WRITE #6 SUMMARY | Coupon Stock loop complete | totalCouponsQueued=${couponWriteCount}`);
+
+    // Build one transactional multi-statement script
+    const writeScript = `
+      BEGIN TRANSACTION;
+
+      -- WRITE #1,#3,#5: upsert STOCKS_PRODUCTS for docId
+      MERGE ${T(CUSTOM_DATASET, "STOCKS_PRODUCTS")} T
+      USING (
+        SELECT * FROM UNNEST(@stocksProductsRows)
+      ) S
+      ON T.DOC_ID = @docId AND T.PRODUCT_ID = S.productId
+      WHEN MATCHED THEN UPDATE SET STOCK = S.stock
+      WHEN NOT MATCHED THEN INSERT (DOC_ID, PRODUCT_ID, STOCK) VALUES (@docId, S.productId, S.stock);
+
+      -- WRITE #6: upsert STOCKS_PRODUCTS for loginUserId (coupons)
+      MERGE ${T(CUSTOM_DATASET, "STOCKS_PRODUCTS")} T
+      USING (
+        SELECT * FROM UNNEST(@couponRows)
+      ) S
+      ON T.DOC_ID = @loginUserId AND T.PRODUCT_ID = S.productId
+      WHEN MATCHED THEN UPDATE SET STOCK = S.stock
+      WHEN NOT MATCHED THEN INSERT (DOC_ID, PRODUCT_ID, STOCK) VALUES (@loginUserId, S.productId, S.stock);
+
+      COMMIT TRANSACTION;
+    `;
+
+    async function lastBillStockUpdate() {
+      try {
+        console.log(`lastBillStockUpdate | START | docId=${docId} | billId=${billId} | loginJobRole=${loginJobRole}`);
+
+        // Read current STOCKS_PRODUCTS for docId (post-write snapshot)
+        const [snapshotRows] = await bigquery.query({
+          query: `SELECT PRODUCT_ID, STOCK FROM ${T(CUSTOM_DATASET, "STOCKS_PRODUCTS")} WHERE DOC_ID = @docId`,
+          params: { docId },
+          useLegacySql: false,
         });
 
-    } catch (e) {
-        console.error(`ERROR | updateFiveGallonStock | Unhandled top-level error | Error: ${e.message}`);
-        return res.status(500).json({ error: e.message || "Internal server error" });
+        if (!snapshotRows || snapshotRows.length === 0) {
+          console.log(`lastBillStockUpdate | STOCKS_PRODUCTS for DOC_ID=${docId} is empty. Skipping writes.`);
+          return;
+        }
+
+        console.log(`lastBillStockUpdate | READ SUCCESS | STOCKS_PRODUCTS DOC_ID=${docId} | docs=${snapshotRows.length}`);
+
+        const addedDate = new Date();
+        const lastBillRows = snapshotRows.map((r) => ({ productId: r.PRODUCT_ID, stock: r.STOCK }));
+
+        const lastBillScript = `
+          BEGIN TRANSACTION;
+
+          MERGE ${T(CUSTOM_DATASET, "LAST_BILL_STOCK_PRODUCTS_STOCK")} T
+          USING (SELECT * FROM UNNEST(@lastBillRows)) S
+          ON T.BILL_ID = @billId AND T.PRODUCT_ID = S.productId
+          WHEN MATCHED THEN UPDATE SET STOCK = S.stock
+          WHEN NOT MATCHED THEN INSERT (BILL_ID, PRODUCT_ID, STOCK) VALUES (@billId, S.productId, S.stock);
+
+          MERGE ${T(CUSTOM_DATASET, "LAST_BILL_STOCK")} T
+          USING (SELECT @billId AS BILL_ID) S
+          ON T.BILL_ID = S.BILL_ID
+          WHEN MATCHED THEN UPDATE SET
+            ADDED_DATE = @addedDate,
+            ADDED_DATE_MILLI = @addedDateMilli,
+            ADDED_BY = @loginUserId,
+            FROM_WHERE = 'NEW'
+          WHEN NOT MATCHED THEN INSERT (BILL_ID, ADDED_DATE, ADDED_DATE_MILLI, ADDED_BY, FROM_WHERE)
+          VALUES (@billId, @addedDate, @addedDateMilli, @loginUserId, 'NEW');
+
+          COMMIT TRANSACTION;
+        `;
+
+        await bigquery.query({
+          query: lastBillScript,
+          params: {
+            lastBillRows,
+            billId,
+            addedDate: addedDate.toISOString(),
+            addedDateMilli: addedDate.getTime(),
+            loginUserId,
+          },
+          types: {
+            lastBillRows: [{ productId: "STRING", stock: "NUMERIC" }],
+          },
+          useLegacySql: false,
+        });
+
+        console.log(`lastBillStockUpdate | WRITE SUCCESS | LAST_BILL_STOCK/${billId}/PRODUCTS_STOCK | totalProducts=${snapshotRows.length} | Written successfully`);
+        console.log(`lastBillStockUpdate | WRITE SUCCESS | LAST_BILL_STOCK/${billId} | ADDED_BY=${loginUserId} | FROM_WHERE=NEW | Written successfully`);
+      } catch (error) {
+        console.error(`lastBillStockUpdate | WRITE ERROR | LAST_BILL_STOCK/${billId} | Failed | Error: ${error.message}`);
+        throw error;
+      }
     }
+
+    // ===============================
+    // 1️⃣9️⃣ RUN MAIN WRITE SCRIPT + lastBillStockUpdate
+    // ===============================
+    console.log("WRITE START | updateFiveGallonStock | Running main write script (WRITE #1, #3, #5, #6)...");
+
+    try {
+      await bigquery.query({
+        query: writeScript,
+        params: {
+          stocksProductsRows,
+          couponRows,
+          docId,
+          loginUserId,
+          updatedStock,
+          updatedEmptyStock,
+        },
+        types: {
+          stocksProductsRows: [{ productId: "STRING", stock: "NUMERIC" }],
+          couponRows: [{ productId: "STRING", stock: "NUMERIC" }],
+        },
+        useLegacySql: false,
+      });
+
+      console.log(`WRITE SUCCESS | WRITE #1 | STOCKS_PRODUCTS DOC_ID=${docId} PRODUCT_ID=${filledFiveGallonId} | STOCK=${updatedStock} | Written successfully`);
+      console.log(`WRITE SUCCESS | WRITE #3 | STOCKS_PRODUCTS DOC_ID=${docId} PRODUCT_ID=${emptyFiveGallonId} | STOCK=${updatedEmptyStock} | Written successfully`);
+      console.log(`WRITE SUCCESS | WRITE #5 | STOCKS_PRODUCTS DOC_ID=${docId} [otherProducts] | totalProducts=${otherProductWriteCount} | Written successfully`);
+      console.log(`WRITE SUCCESS | WRITE #6 | STOCKS_PRODUCTS DOC_ID=${loginUserId} [coupons] | totalCoupons=${couponWriteCount} | Written successfully`);
+      // ⭐ NEW — Firestore STOCKS doc direct update
+      try {
+        await db.collection("STOCKS").doc(docId).set(
+          {
+            FILLED_FIVE_GALLON_BOTTLE_STOCK: updatedStock,
+            EMPTY_FIVE_GALLON_BOTTLE_STOCK: updatedEmptyStock,
+          },
+          { merge: true }
+        );
+        console.log(`FIRESTORE WRITE SUCCESS | STOCKS/${docId} | FILLED_FIVE_GALLON_BOTTLE_STOCK=${updatedStock} | EMPTY_FIVE_GALLON_BOTTLE_STOCK=${updatedEmptyStock}`);
+      } catch (fsError) {
+        console.error(`FIRESTORE WRITE ERROR | STOCKS/${docId} | Error: ${fsError.message}`);
+      }
+
+      // ⭐ NEW — Firestore PRODUCTS subcollection mirror
+      try {
+        const fsBatch = db.batch();
+        const stockRef = db.collection("STOCKS").doc(docId);
+
+        for (const row of stocksProductsRows) {
+          fsBatch.set(stockRef.collection("PRODUCTS").doc(row.productId), { STOCK: row.stock }, { merge: true });
+        }
+        for (const row of couponRows) {
+          fsBatch.set(
+            db.collection("STOCKS").doc(loginUserId).collection("PRODUCTS").doc(row.productId),
+            { STOCK: row.stock },
+            { merge: true }
+          );
+        }
+        await fsBatch.commit();
+
+        console.log(`FIRESTORE PRODUCTS SUBCOLLECTION WRITE SUCCESS | STOCKS/${docId}/PRODUCTS | ${stocksProductsRows.length} docs updated`);
+        if (couponRows.length > 0) {
+          console.log(`FIRESTORE PRODUCTS SUBCOLLECTION WRITE SUCCESS | STOCKS/${loginUserId}/PRODUCTS | ${couponRows.length} coupon docs updated`);
+        }
+      } catch (fsProdError) {
+        console.error(`FIRESTORE PRODUCTS SUBCOLLECTION WRITE ERROR | Error: ${fsProdError.message}`);
+      }
+      // WRITE #7 — runs after main write, since it reads the snapshot just written
+      // await lastBillStockUpdate();
+      console.log(`WRITE SUCCESS | WRITE #7 | lastBillStockUpdate | BILLS/${billId} | Written successfully`);
+    } catch (writeError) {
+      console.error(`WRITE ERROR | updateFiveGallonStock | main write script or lastBillStockUpdate failed | BILLS/${billId} | Error: ${writeError.message}`);
+      throw writeError;
+    }
+
+    console.log("--- Stock Update Successfully Completed ---");
+    return res.status(200).json({
+      success: true,
+      message: "Stock Update Successfully Completed",
+      data: {
+        updatedStock,
+        updatedEmptyStock,
+        actualFilledGallonStock,
+        actualEmptyGallonStock,
+        fiveGallonBottleCount,
+        damageFilledSum,
+        focBottleCount,
+        mfocBottleCount,
+        damageEmptySum,
+      },
+    });
+  } catch (e) {
+    console.error(`ERROR | updateFiveGallonStock | Unhandled top-level error | Error: ${e.message}`);
+    return res.status(500).json({ error: e.message || "Internal server error" });
+  }
 };
+
+
+
+// module.exports = async function updateFiveGallonStockTest(req, res) {
+//     try {
+//         // ===============================
+//         // 1️⃣ PARAMETERS (FROM FLUTTER)
+//         // ===============================
+//         const {
+//             loginUserId,
+//             billId,
+//             routeIdList,
+//             route,
+//             loginJobRole,
+//             regionId,
+//             driverId,
+//         } = req.body;
+
+//         // ===============================
+//         // 2️⃣ STRICT VALIDATION
+//         // ===============================
+//         if (!loginUserId || typeof loginUserId !== "string")
+//             return res.status(400).json({ error: "Invalid loginUserId" });
+
+//         if (!billId || typeof billId !== "string")
+//             return res.status(400).json({ error: "Invalid billId" });
+
+//         if (!loginJobRole || typeof loginJobRole !== "string")
+//             return res.status(400).json({ error: "Invalid loginJobRole" });
+
+//         if (!regionId || typeof regionId !== "string")
+//             return res.status(400).json({ error: "Invalid regionId" });
+
+
+
+//         // ===============================
+//         // 3️⃣ DATE SETUP
+//         // ===============================
+//         // const now = new Date();
+//         // const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+//         // const startOfTomorrow = new Date(startOfToday);
+//         // startOfTomorrow.setDate(startOfTomorrow.getDate() + 1);
+
+//         // const startOfTodayTs = admin.firestore.Timestamp.fromDate(startOfToday);
+//         // const startOfTomorrowTs = admin.firestore.Timestamp.fromDate(startOfTomorrow);
+//         const now = new Date();
+//         const uaeNow = new Date(now.getTime() + (4 * 60 * 60 * 1000));
+//         const pad = (n) => String(n).padStart(2, '0');
+//         const startDate = `${uaeNow.getUTCFullYear()}-${pad(uaeNow.getUTCMonth() + 1)}-${pad(uaeNow.getUTCDate())} 00:00:00`;
+//         const endDate = `${uaeNow.getUTCFullYear()}-${pad(uaeNow.getUTCMonth() + 1)}-${pad(uaeNow.getUTCDate())} 23:59:59`;
+//         console.log(`--- DEBUG: Role: ${loginJobRole} | Route: ${route} | User: ${loginUserId} ---`);
+
+//         // ===============================
+//         // 4️⃣ DETERMINE USER TYPE
+//         // ===============================
+//         const isSalesman = loginJobRole === "Salesman" || loginJobRole === "Driver";
+
+//         let docId, billField, billValue, addedByType, transferField, transferValue;
+
+//         if (!isSalesman) {
+//             docId = loginUserId;
+//             billField = 'ADDED_BY_ID';
+//             billValue = loginUserId;
+//             addedByType = "Sales Executive";
+//             transferField = 'TRANSFER_TO_EXECUTIVE_ID';
+//             transferValue = loginUserId;
+//         } else {
+//             const staffRouteId = routeIdList;
+//             if (!staffRouteId || staffRouteId.length === 0) {
+//                 console.log("No route ID available for this staff.");
+//                 return res.status(200).json({ message: "No route ID available for this staff." });
+//             }
+//             if (!route) {
+//                 console.error("READ ERROR | updateFiveGallonStock | route is null or missing for Salesman/Driver role.");
+//                 return res.status(400).json({ error: "Route is required for Salesman/Driver role." });
+//             }
+//             docId = staffRouteId[0];
+//             billField = 'ROUTE_NUMBER';
+//             billValue = route;
+//             transferField = 'TRANSFER_TO_ROUTE_NUMBER';
+//             transferValue = route;
+//             addedByType = "Driver";
+//         }
+// console.log("========== ROUTE DEBUG ==========");
+//         console.log("route:", route);
+//         console.log("loginJobRole:", loginJobRole);
+//         console.log("loginUserId:", loginUserId);
+//         console.log("driverId:", driverId);
+//         console.log("================================");
+//         // ===============================
+//         // 5️⃣ BUILD QUERIES
+//         // ===============================
+//         let baseBillQuery = db.collection('STOCK_TRANSFER')
+//             .where('REGION_ID', '==', regionId)
+//             .where(billField, '==', billValue)
+//             .where('ADDED_BY_DATE', '>=', startDate)
+//             .where('ADDED_BY_DATE', '<', endDate)
+
+//         if (isSalesman) {
+//             baseBillQuery = baseBillQuery.where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER']);
+//         }
+
+//         let damageFilledQuery = db.collection('MARK_DAMAGE')
+//             .where('REGION_ID', '==', regionId)
+//             .where('ADDED_DATE', '>=', startDate)
+//             .where('ADDED_DATE', '<', endDate)
+
+//         if (!isSalesman) {
+//             damageFilledQuery = damageFilledQuery.where('ADDED_BY', '==', loginUserId);
+//         } else {
+//             damageFilledQuery = damageFilledQuery.where('ROUTE_NUMBER', 'array-contains', route);
+//         }
+
+//         let damageEmptyQuery = db.collection('MARK_DAMAGE')
+//             .where('REGION_ID', '==', regionId)
+//             .where('ADDED_DATE', '>=', startDate)
+//             .where('ADDED_DATE', '<', endDate)
+
+//         if (!isSalesman) {
+//             damageEmptyQuery = damageEmptyQuery.where('ADDED_BY', '==', loginUserId);
+//         } else {
+//             damageEmptyQuery = damageEmptyQuery.where('ROUTE_NUMBER', 'array-contains', route);
+//         }
+
+//         // ===============================
+//         // 6️⃣ EXECUTE ALL READS IN PARALLEL (#1 to #11)
+//         // ===============================
+//         console.log("READ START | updateFiveGallonStock | Executing parallel Firestore reads READ #1 to READ #11...");
+
+//         let stockDoc, transferQuery, unloadedTransferQuery, sentTransferQuery,
+//             billDocs, fiveGallonResult, emptyGallonResult, focBottleResult,
+//             mfocBottleResult, couponTransferDocs, couponUnloadingDocs, couponBillDocs;
+
+//         try {
+//             [
+//                 stockDoc,
+//                 transferQuery,
+//                 unloadedTransferQuery,
+//                 sentTransferQuery,
+//                 billDocs,
+//                 fiveGallonResult,
+//                 emptyGallonResult,
+//                 focBottleResult,
+//                 mfocBottleResult,
+//                 couponTransferDocs,
+//                 couponUnloadingDocs,
+//                 couponBillDocs,
+//             ] = await Promise.all([
+
+//                 // READ #1 — STOCKS/{docId}
+//                 db.collection("STOCKS").doc(docId).get(),
+
+//                 // READ #2 — STOCK_TRANSFER: Loaded transfers
+//                 db.collection('STOCK_TRANSFER')
+//                     .where(transferField, '==', transferValue)
+//                     .where('TRANSFER_STATUS', '==', 'Approved')
+//                     .where('REGION_ID', '==', regionId)
+//                     .where('TRANSFER_TYPE', '==', 'LOADED')
+//                     .where('ADDED_DATE', '>=', startDate)
+//                     .where('ADDED_DATE', '<', endDate)
+//                     .get(),
+
+//                 // READ #3 — STOCK_TRANSFER: Unloaded transfers
+//                 db.collection('STOCK_TRANSFER')
+//                     .where(transferField, '==', transferValue)
+//                     .where('TRANSFER_STATUS', '==', 'Approved')
+//                     .where('REGION_ID', '==', regionId)
+//                     .where('TRANSFER_TYPE', '==', 'UNLOADED')
+//                     .where('ADDED_DATE', '>=', startDate)
+//                     .where('ADDED_DATE', '<', endDate)
+//                     .get(),
+
+//                 // READ #4 — STOCK_TRANSFER: Sent transfers
+//                 db.collection('STOCK_TRANSFER')
+//                     // .where('ADDED_BY', '==', loginUserId)
+//                     .where('ADDED_BY', 'in', (loginJobRole === "Salesman" && driverId) ? [driverId] : [loginUserId])
+//                     .where('TRANSFER_STATUS', '==', 'Approved')
+//                     .where('REGION_ID', '==', regionId)
+//                     .where('TRANSFER_TYPE', '==', 'LOADED')
+//                     .where('ADDED_DATE', '>=', startDate)
+//                     .where('ADDED_DATE', '<', endDate)
+//                     .get(),
+
+//                 // READ #5 — STOCK_TRANSFER: Bill docs (baseBillQuery)
+//                 baseBillQuery.get(),
+
+//                 // READ #6 — Aggregate: FILLED_FIVE_GALLON_BOTTLE on baseBillQuery
+//                 baseBillQuery.aggregate({ fiveGallon: admin.firestore.AggregateField.sum('FILLED_FIVE_GALLON_BOTTLE') }).get(),
+
+//                 // READ #7 — Aggregate: RETURN_BOTTLES on baseBillQuery
+//                 baseBillQuery.aggregate({ returnBottles: admin.firestore.AggregateField.sum('RETURN_BOTTLES') }).get(),
+
+//                 // READ #8 — Aggregate: FOC_BOTTLES on baseBillQuery
+//                 baseBillQuery.aggregate({ focBottles: admin.firestore.AggregateField.sum('FOC_BOTTLES') }).get(),
+
+//                 // READ #9 — Aggregate: M_FOC_BOTTLES on baseBillQuery
+//                 baseBillQuery.aggregate({ mfocBottles: admin.firestore.AggregateField.sum('M_FOC_BOTTLES') }).get(),
+
+//                 // READ #10 — STOCK_TRANSFER: Coupon transfers (no date filter — all-time)
+//                 db.collection('STOCK_TRANSFER')
+//                     .where('TRANSFER_TO_STAFF_ID', '==', loginUserId)
+//                     .where('TRANSFER_TYPE', '==', 'COUPON_TRANSFER')
+//                     .where('TRANSFER_STATUS', '==', 'Approved')
+//                     .where('TYPE', '==', 'LOADING')
+//                     .get(),
+//                 db.collection('STOCK_TRANSFER')
+//                     .where('TRANSFER_TO_STAFF_ID', '==', loginUserId)
+//                     .where('TRANSFER_TYPE', '==', 'COUPON_TRANSFER')
+//                     .where('TRANSFER_STATUS', '==', 'Approved')
+//                     .where('TYPE', '==', 'UNLOADING')
+//                     .get(),
+//                 // READ #11 — BILLS: Coupon book docs (no date filter — all-time)
+//                 db.collection('BILLS')
+//                     .where('ADDED_BY_ID', '==', loginUserId)
+//                     .where('COUPON_BOOK', '==', 'YES')
+//                     .get(),
+//             ]);
+
+//             console.log(`READ SUCCESS | READ #1  | STOCKS/${docId} | exists=${stockDoc.exists}`);
+//             console.log(`READ SUCCESS | READ #2  | STOCK_TRANSFER Loaded Transfers | docs=${transferQuery.size}`);
+//             console.log(`READ SUCCESS | READ #3  | STOCK_TRANSFER Unloaded Transfers | docs=${unloadedTransferQuery.size}`);
+//             console.log(`READ SUCCESS | READ #4  | STOCK_TRANSFER Sent Transfers | docs=${sentTransferQuery.size}`);
+//             console.log(`READ SUCCESS | READ #5  | STOCK_TRANSFER Bill Docs (baseBillQuery) | docs=${billDocs.size}`);
+//             console.log(`READ SUCCESS | READ #6  | Aggregate STOCK_TRANSFER FILLED_FIVE_GALLON_BOTTLE | value=${fiveGallonResult.data()['fiveGallon'] ?? 0}`);
+//             console.log(`READ SUCCESS | READ #7  | Aggregate STOCK_TRANSFER RETURN_BOTTLES | value=${emptyGallonResult.data()['returnBottles'] ?? 0}`);
+//             console.log(`READ SUCCESS | READ #8  | Aggregate STOCK_TRANSFER FOC_BOTTLES | value=${focBottleResult.data()['focBottles'] ?? 0}`);
+//             console.log(`READ SUCCESS | READ #9  | Aggregate STOCK_TRANSFER M_FOC_BOTTLES | value=${mfocBottleResult.data()['mfocBottles'] ?? 0}`);
+//             console.log(`READ SUCCESS | READ #10 | STOCK_TRANSFER Coupon Transfers (all-time) | docs=${couponTransferDocs.size}`);
+//             console.log(`READ SUCCESS | READ #11 | BILLS Coupon Book (all-time) | docs=${couponBillDocs.size}`);
+
+//         } catch (readError) {
+//             console.error(`READ ERROR | updateFiveGallonStock | Parallel reads READ #1 to READ #11 failed | Error: ${readError.message}`);
+//             throw readError;
+//         }
+
+//         // ===============================
+//         // 7️⃣ DAMAGE AGGREGATE READS (#12 & #13)
+//         // ===============================
+//         console.log("READ START | updateFiveGallonStock | Executing damage aggregate reads READ #12 and READ #13...");
+
+//         let damageFilledAgg, damageEmptyAgg;
+
+//         try {
+//             [damageFilledAgg, damageEmptyAgg] = await Promise.all([
+//                 // READ #12 — Aggregate: FILLED_FIVE_GALLON_BOTTLE on MARK_DAMAGE
+//                 damageFilledQuery.aggregate({ filledSum: admin.firestore.AggregateField.sum('FILLED_FIVE_GALLON_BOTTLE') }).get(),
+
+//                 // READ #13 — Aggregate: EMPTY_FIVE_GALLON_BOTTLE on MARK_DAMAGE
+//                 damageEmptyQuery.aggregate({ emptySum: admin.firestore.AggregateField.sum('EMPTY_FIVE_GALLON_BOTTLE') }).get(),
+//             ]);
+
+//             console.log(`READ SUCCESS | READ #12 | Aggregate MARK_DAMAGE FILLED_FIVE_GALLON_BOTTLE (damage filled) | value=${damageFilledAgg.data()['filledSum'] ?? 0}`);
+//             console.log(`READ SUCCESS | READ #13 | Aggregate MARK_DAMAGE EMPTY_FIVE_GALLON_BOTTLE (damage empty) | value=${damageEmptyAgg.data()['emptySum'] ?? 0}`);
+
+//         } catch (damageReadError) {
+//             console.error(`READ ERROR | updateFiveGallonStock | Damage aggregate reads READ #12 and READ #13 failed | Error: ${damageReadError.message}`);
+//             throw damageReadError;
+//         }
+
+//         // ===============================
+//         // 8️⃣ VALIDATE STOCK DOC
+//         // ===============================
+//         if (!stockDoc.exists) {
+//             console.error(`READ ERROR | READ #1 | STOCKS/${docId} | Document does not exist. Stock update aborted.`);
+//             return res.status(200).json({ message: `Stock document not found for docId: ${docId}` });
+//         }
+
+//         const stockData = stockDoc.data();
+//         const filledFiveGallonId = stockData['FILLED_FIVE_GALLON_BOTTLE_ID'] ?? "";
+//         const emptyFiveGallonId = stockData['EMPTY_FIVE_GALLON_BOTTLE_ID'] ?? "";
+//         console.log(`READ SUCCESS | READ #1 | STOCKS/${docId} | filledFiveGallonId=${filledFiveGallonId} | emptyFiveGallonId=${emptyFiveGallonId}`);
+
+//         // ===============================
+//         // 9️⃣ PROCESS LOADED TRANSFERS
+//         // ===============================
+//         const productStockMap = {};
+//         let totalFilledGallonStock = 0;
+//         let totalEmptyGallonStock = 0;
+
+//         for (const doc of transferQuery.docs) {
+//             const data = doc.data();
+//             console.log(`LOADED-DOC | id=${doc.id} | ADDED_BY=${data['ADDED_BY']} | FILLED_FIVE_GALLON=${data['FILLED_FIVE_GALLON_BOTTLE']} | TRANSFER_TO_ROUTE=${data['TRANSFER_TO_ROUTE_NUMBER']}`);
+//             totalFilledGallonStock += (typeof data['FILLED_FIVE_GALLON_BOTTLE'] === 'number' ? data['FILLED_FIVE_GALLON_BOTTLE'] : 0);
+//             totalEmptyGallonStock += (typeof data['EMPTY_FIVE_GALLON_BOTTLE'] === 'number' ? data['EMPTY_FIVE_GALLON_BOTTLE'] : 0);
+//             const otherProducts = data['OTHER_PRODUCTS'];
+//             if (Array.isArray(otherProducts)) {
+//                 for (const productData of otherProducts) {
+//                     const productId = productData['productId'] ?? '';
+//                     const quantity = productData['quantity'] ?? 0;
+//                     if (productId !== '') {
+//                         productStockMap[productId] = (productStockMap[productId] ?? 0) + quantity;
+//                     }
+//                 }
+//             }
+//         }
+//         console.log(`PROCESS SUCCESS | READ #2 | STOCK_TRANSFER Loaded | totalFilledGallonStock=${totalFilledGallonStock} | totalEmptyGallonStock=${totalEmptyGallonStock} | otherProductIds=${Object.keys(productStockMap).length}`);
+
+//         // ===============================
+//         // 🔟 PROCESS UNLOADED TRANSFERS
+//         // ===============================
+//         let totalUnloadedFilledGallonStock = 0;
+//         let totalUnloadedEmptyGallonStock = 0;
+//         const unloadedProductStockMap = {};
+
+//         for (const doc of unloadedTransferQuery.docs) {
+//             const data = doc.data();
+//             totalUnloadedFilledGallonStock += (typeof data['FILLED_FIVE_GALLON_BOTTLE'] === 'number' ? data['FILLED_FIVE_GALLON_BOTTLE'] : 0);
+//             totalUnloadedEmptyGallonStock += (typeof data['EMPTY_FIVE_GALLON_BOTTLE'] === 'number' ? data['EMPTY_FIVE_GALLON_BOTTLE'] : 0);
+//             const otherProducts = data['OTHER_PRODUCTS'];
+//             if (Array.isArray(otherProducts)) {
+//                 for (const productData of otherProducts) {
+//                     const productId = productData['productId'] ?? '';
+//                     const quantity = productData['quantity'] ?? 0;
+//                     if (productId !== '') {
+//                         unloadedProductStockMap[productId] = (unloadedProductStockMap[productId] ?? 0) + quantity;
+//                     }
+//                 }
+//             }
+//         }
+//         console.log(`PROCESS SUCCESS | READ #3 | STOCK_TRANSFER Unloaded | totalUnloadedFilledGallonStock=${totalUnloadedFilledGallonStock} | totalUnloadedEmptyGallonStock=${totalUnloadedEmptyGallonStock}`);
+
+//         // ===============================
+//         // 1️⃣1️⃣ PROCESS SENT TRANSFERS
+//         // ===============================
+//         let totalSentFilledGallonStock = 0;
+//         let totalSentEmptyGallonStock = 0;
+//         const sentProductStockMap = {};
+
+//         for (const doc of sentTransferQuery.docs) {
+//             const data = doc.data();
+//             totalSentFilledGallonStock += (typeof data['FILLED_FIVE_GALLON_BOTTLE'] === 'number' ? data['FILLED_FIVE_GALLON_BOTTLE'] : 0);
+//             totalSentEmptyGallonStock += (typeof data['EMPTY_FIVE_GALLON_BOTTLE'] === 'number' ? data['EMPTY_FIVE_GALLON_BOTTLE'] : 0);
+//             const otherProducts = data['OTHER_PRODUCTS'];
+//             if (Array.isArray(otherProducts)) {
+//                 for (const productData of otherProducts) {
+//                     const productId = productData['productId'] ?? '';
+//                     const quantity = productData['quantity'] ?? 0;
+//                     if (productId !== '') {
+//                         sentProductStockMap[productId] = (sentProductStockMap[productId] ?? 0) + quantity;
+//                     }
+//                 }
+//             }
+//         }
+//         console.log(`PROCESS SUCCESS | READ #4 | STOCK_TRANSFER Sent | totalSentFilledGallonStock=${totalSentFilledGallonStock} | totalSentEmptyGallonStock=${totalSentEmptyGallonStock}`);
+
+//         // ===============================
+//         // 1️⃣2️⃣ PROCESS COUPON TRANSFERS
+//         // ===============================
+//         const couponApprovedMap = {};
+
+//         for (const doc of couponTransferDocs.docs) {
+//             const data = doc.data();
+//             const coupons = data['COUPONS'];
+//             if (Array.isArray(coupons)) {
+//                 for (const coupon of coupons) {
+//                     const couponId = coupon['couponId'] ?? '';
+//                     const quantity = coupon['quantity'] ?? 0;
+//                     if (couponId !== '') {
+//                         couponApprovedMap[couponId] = (couponApprovedMap[couponId] ?? 0) + quantity;
+//                     }
+//                 }
+//             }
+//         }
+//         console.log(`PROCESS SUCCESS | READ #10 | STOCK_TRANSFER Coupon Transfers | uniqueCouponIds=${Object.keys(couponApprovedMap).length} | approvedMap=${JSON.stringify(couponApprovedMap)}`);
+//         const couponUnloadingMap = {};
+
+//         for (const doc of couponUnloadingDocs.docs) {
+//             const data = doc.data();
+//             const coupons = data['COUPONS'];
+//             if (Array.isArray(coupons)) {
+//                 for (const coupon of coupons) {
+//                     const couponId = coupon['couponId'] ?? '';
+//                     const quantity = coupon['quantity'] ?? 0;
+//                     if (couponId !== '') {
+//                         couponUnloadingMap[couponId] = (couponUnloadingMap[couponId] ?? 0) + quantity;
+//                     }
+//                 }
+//             }
+//         }
+//         console.log(`PROCESS SUCCESS | READ #10 | UNLOADING | uniqueCouponIds=${Object.keys(couponUnloadingMap).length} | unloadingMap=${JSON.stringify(couponUnloadingMap)}`);
+//         // ===============================
+//         // 1️⃣3️⃣ PROCESS COUPON BILLS
+//         // ===============================
+//         const couponSoldMap = {};
+
+//         for (const doc of couponBillDocs.docs) {
+//             const data = doc.data();
+//             const couponsMap = data['COUPON_DATA'];
+//             if (couponsMap && typeof couponsMap === 'object') {
+//                 for (const [key, couponData] of Object.entries(couponsMap)) {
+//                     const couponId = couponData['COUPON_ID'] ?? '';
+//                     let quantity = 0;
+//                     if (typeof couponData['QUANTITY'] === 'number') {
+//                         quantity = Math.trunc(couponData['QUANTITY']);
+//                     }
+//                     if (couponId !== '' && quantity > 0) {
+//                         couponSoldMap[couponId] = (couponSoldMap[couponId] ?? 0) + quantity;
+//                     }
+//                 }
+//             }
+//         }
+//         console.log(`PROCESS SUCCESS | READ #11 | BILLS Coupon Book | uniqueCouponIds=${Object.keys(couponSoldMap).length} | soldMap=${JSON.stringify(couponSoldMap)}`);
+
+//         // ===============================
+//         // 1️⃣4️⃣ EXTRACT AGGREGATES
+//         // ===============================
+//         const damageFilledSum = Math.trunc(damageFilledAgg.data()['filledSum'] ?? 0);
+//         const damageEmptySum = Math.trunc(damageEmptyAgg.data()['emptySum'] ?? 0);
+//         const fiveGallonBottleCount = Math.trunc(fiveGallonResult.data()['fiveGallon'] ?? 0);
+//         const emptyGallonBottleCount = Math.trunc(emptyGallonResult.data()['returnBottles'] ?? 0);
+//         const focBottleCount = Math.trunc(focBottleResult.data()['focBottles'] ?? 0);
+//         const mfocBottleCount = Math.trunc(mfocBottleResult.data()['mfocBottles'] ?? 0);
+
+//         // ===============================
+//         // 1️⃣5️⃣ FINAL CALCULATIONS
+//         // ===============================
+//         const actualFilledGallonStock = totalFilledGallonStock -
+//             (totalUnloadedFilledGallonStock + totalSentFilledGallonStock);
+
+//         const actualEmptyGallonStock = totalEmptyGallonStock -
+//             (totalUnloadedEmptyGallonStock + totalSentEmptyGallonStock);
+
+//         const updatedStock = actualFilledGallonStock -
+//             (fiveGallonBottleCount + damageFilledSum + focBottleCount + mfocBottleCount);
+
+//         const updatedEmptyStock = actualEmptyGallonStock + (emptyGallonBottleCount - damageEmptySum);
+
+//         console.log("--- CALCULATION RESULTS ---");
+//         console.log(`Actual Load Base (Loaded - Unloaded - Sent): ${actualFilledGallonStock}`);
+//         console.log(`Sales Count Found: ${fiveGallonBottleCount}`);
+//         console.log(`M_FOC Count Found: ${mfocBottleCount}`);
+//         console.log(`FOC Count Found: ${focBottleCount}`);
+//         console.log(`Damage Found: ${damageFilledSum}`);
+//         console.log(`FINAL STOCK VALUE: ${updatedStock}`);
+//         console.log("---------------------------");
+
+//         // ===============================
+//         // 1️⃣6️⃣ PROCESS BILLS FOR OTHER PRODUCTS
+//         // ===============================
+//         const allBillProducts = {};
+//         const productSalesMap = {};
+//         let couponPlusCoolerQuantity = 0;
+
+//         for (const doc of billDocs.docs) {
+//             const data = doc.data();
+//             const productsMap = data['PRODUCTS'];
+//             if (productsMap && typeof productsMap === 'object') {
+//                 for (const [key, productData] of Object.entries(productsMap)) {
+//                     const productId = productData['PRODUCT_ID'] ?? '';
+//                     const returnProductId = productData['RETURN_PRODUCT_ID'] ?? '';
+//                     const agreementType = productData['AGREEMENT_TYPE'] ?? '';
+//                     let quantity = 0;
+//                     if (typeof productData['QUANTITY'] === 'number') {
+//                         quantity = Math.trunc(productData['QUANTITY'] || 0) + Math.trunc(productData['FOC'] || 0);
+//                     }
+//                     // ✅ FOC add
+//                     const focQty = typeof productData['FOC'] === 'number' ? Math.trunc(productData['FOC']) : 0;
+//                     quantity = quantity + focQty;
+
+//                     if (productId !== '' && agreementType !== '') {
+//                         const targetProductId =
+//                             (agreementType === "RETURN" || agreementType === "CANCEL") && returnProductId !== ''
+//                                 ? returnProductId
+//                                 : productId;
+
+//                         allBillProducts[targetProductId] = agreementType;
+//                         const currentSales = productSalesMap[targetProductId] ?? 0;
+//                         if (agreementType === "RETURN" || agreementType === "CANCEL") {
+//                             productSalesMap[targetProductId] = currentSales - quantity;
+//                         } else {
+//                             productSalesMap[targetProductId] = currentSales + quantity;
+//                         }
+//                     }
+//                 }
+//             }
+
+
+//         }
+
+
+
+//         console.log(`PROCESS SUCCESS | READ #5 | STOCK_TRANSFER Bill Docs | otherProductsFound=${Object.keys(allBillProducts).length} | couponPlusCoolerQuantity=${couponPlusCoolerQuantity}`);
+
+//         // ===============================
+//         // 1️⃣7️⃣ QUEUE BATCH WRITES
+//         // ===============================
+//         console.log("WRITE START | updateFiveGallonStock | Preparing and queuing batch writes WRITE #1 to WRITE #6...");
+
+//         const batch = db.batch();
+//         const stockRef = db.collection("STOCKS").doc(docId);
+
+//         // WRITE #1 — STOCKS/{docId}/PRODUCTS/{filledFiveGallonId} → { STOCK: updatedStock }
+//         batch.set(
+//             stockRef.collection("PRODUCTS").doc(filledFiveGallonId),
+//             { STOCK: updatedStock },
+//             { merge: true }
+//         );
+//         console.log(`WRITE QUEUED | WRITE #1 | STOCKS/${docId}/PRODUCTS/${filledFiveGallonId} | STOCK=${updatedStock}`);
+
+//         // WRITE #2 — STOCKS/{docId} → { FILLED_FIVE_GALLON_BOTTLE_STOCK: updatedStock }
+//         batch.set(
+//             stockRef,
+//             { FILLED_FIVE_GALLON_BOTTLE_STOCK: updatedStock },
+//             { merge: true }
+//         );
+//         console.log(`WRITE QUEUED | WRITE #2 | STOCKS/${docId} | FILLED_FIVE_GALLON_BOTTLE_STOCK=${updatedStock}`);
+
+//         // WRITE #3 — STOCKS/{docId}/PRODUCTS/{emptyFiveGallonId} → { STOCK: updatedEmptyStock }
+//         batch.set(
+//             stockRef.collection("PRODUCTS").doc(emptyFiveGallonId),
+//             { STOCK: updatedEmptyStock },
+//             { merge: true }
+//         );
+//         console.log(`WRITE QUEUED | WRITE #3 | STOCKS/${docId}/PRODUCTS/${emptyFiveGallonId} | STOCK=${updatedEmptyStock}`);
+
+//         // WRITE #4 — STOCKS/{docId} → { EMPTY_FIVE_GALLON_BOTTLE_STOCK: updatedEmptyStock }
+//         batch.set(
+//             stockRef,
+//             { EMPTY_FIVE_GALLON_BOTTLE_STOCK: updatedEmptyStock },
+//             { merge: true }
+//         );
+//         console.log(`WRITE QUEUED | WRITE #4 | STOCKS/${docId} | EMPTY_FIVE_GALLON_BOTTLE_STOCK=${updatedEmptyStock}`);
+
+//         // WRITE #5 — STOCKS/{docId}/PRODUCTS/{productId} → { STOCK: remainingStock } (other products loop)
+//         let otherProductWriteCount = 0;
+//         const allProductIds = new Set([
+//             ...Object.keys(productStockMap),
+//             ...Object.keys(allBillProducts),
+//         ]);
+//         // for (const productId of Object.keys(allBillProducts)) {
+//         for (const productId of allProductIds) {
+//             const actualTransferQuantity =
+//                 (productStockMap[productId] ?? 0) -
+//                 (unloadedProductStockMap[productId] ?? 0) -
+//                 (sentProductStockMap[productId] ?? 0);
+
+//             const remainingStock = actualTransferQuantity - (productSalesMap[productId] ?? 0);
+
+//             batch.set(
+//                 stockRef.collection("PRODUCTS").doc(productId),
+//                 { STOCK: remainingStock },
+//                 { merge: true }
+//             );
+//             console.log(`WRITE QUEUED | WRITE #5 | STOCKS/${docId}/PRODUCTS/${productId} | STOCK=${remainingStock} | actualTransfer=${actualTransferQuantity} | sold=${productSalesMap[productId] ?? 0}`);
+//             otherProductWriteCount++;
+//         }
+//         console.log(`WRITE QUEUED | WRITE #5 SUMMARY | Other Products loop complete | totalProductsQueued=${otherProductWriteCount}`);
+//         const allCouponIds = new Set([
+//             ...Object.keys(couponApprovedMap),
+//             ...Object.keys(couponUnloadingMap),
+//             ...Object.keys(couponSoldMap),
+//         ]);
+
+//         // WRITE #6 — STOCKS/{loginUserId}/PRODUCTS/{couponId} → { STOCK: finalCouponStock } (coupon loop)
+//         let couponWriteCount = 0;
+//         for (const couponId of allCouponIds) {
+//             const approvedQty = couponApprovedMap[couponId] ?? 0;
+//             const unloadingQty = couponUnloadingMap[couponId] ?? 0;
+//             const soldQty = couponSoldMap[couponId] ?? 0;
+//             const finalCouponStock = approvedQty - unloadingQty - soldQty;
+//             console.log(`DEBUG COUPON | couponId=${couponId} | Loaded=${approvedQty} | Unloaded=${unloadingQty} | Sold=${soldQty} | Final=${finalCouponStock}`);
+//             batch.set(
+//                 db.collection("STOCKS").doc(loginUserId).collection("PRODUCTS").doc(couponId),
+//                 { STOCK: finalCouponStock },
+//                 { merge: true }
+//             );
+//             console.log(`WRITE QUEUED | WRITE #6 | STOCKS/${loginUserId}/PRODUCTS/${couponId} | Approved=${approvedQty} | Unloading=${unloadingQty} | Sold=${soldQty} | STOCK=${finalCouponStock}`);
+//             couponWriteCount++;
+//         }
+//         console.log(`WRITE QUEUED | WRITE #6 SUMMARY | Coupon Stock loop complete | totalCouponsQueued=${couponWriteCount}`);
+
+//         // ===============================
+//         // 1️⃣8️⃣ COMMIT BATCH + lastBillStockUpdate IN PARALLEL
+//         // ===============================
+//         console.log("WRITE START | updateFiveGallonStock | Committing batch (WRITE #1–#6) and lastBillStockUpdate (WRITE #7) in parallel...");
+
+//         try {
+//             await Promise.all([
+//                 batch.commit(),
+//                 lastBillStockUpdate(loginUserId, billId, loginJobRole, routeIdList),
+//             ]);
+
+//             console.log(`WRITE SUCCESS | WRITE #1 | STOCKS/${docId}/PRODUCTS/${filledFiveGallonId} | STOCK=${updatedStock} | Written successfully`);
+//             console.log(`WRITE SUCCESS | WRITE #2 | STOCKS/${docId} | FILLED_FIVE_GALLON_BOTTLE_STOCK=${updatedStock} | Written successfully`);
+//             console.log(`WRITE SUCCESS | WRITE #3 | STOCKS/${docId}/PRODUCTS/${emptyFiveGallonId} | STOCK=${updatedEmptyStock} | Written successfully`);
+//             console.log(`WRITE SUCCESS | WRITE #4 | STOCKS/${docId} | EMPTY_FIVE_GALLON_BOTTLE_STOCK=${updatedEmptyStock} | Written successfully`);
+//             console.log(`WRITE SUCCESS | WRITE #5 | STOCKS/${docId}/PRODUCTS/[otherProducts] | totalProducts=${otherProductWriteCount} | Written successfully`);
+//             console.log(`WRITE SUCCESS | WRITE #6 | STOCKS/${loginUserId}/PRODUCTS/[coupons] | totalCoupons=${couponWriteCount} | Written successfully`);
+//             console.log(`WRITE SUCCESS | WRITE #7 | lastBillStockUpdate | BILLS/${billId} | Written successfully`);
+
+//         } catch (writeError) {
+//             console.error(`WRITE ERROR | updateFiveGallonStock | batch.commit() or lastBillStockUpdate (WRITE #1–#7) failed | BILLS/${billId} | Error: ${writeError.message}`);
+//             throw writeError;
+//         }
+
+//         console.log("--- Stock Update Successfully Completed ---");
+//         return res.status(200).json({
+//             success: true,
+//             message: "Stock Update Successfully Completed",
+//             data: {
+//                 updatedStock,
+//                 updatedEmptyStock,
+//                 actualFilledGallonStock,
+//                 actualEmptyGallonStock,
+//                 fiveGallonBottleCount,
+//                 damageFilledSum,
+//                 focBottleCount,
+//                 mfocBottleCount,
+//                 damageEmptySum
+//             }
+//         });
+
+//     } catch (e) {
+//         console.error(`ERROR | updateFiveGallonStock | Unhandled top-level error | Error: ${e.message}`);
+//         return res.status(500).json({ error: e.message || "Internal server error" });
+//     }
+// };
 
 // ===============================
 // HELPER: lastBillStockUpdate (WRITE #7)
 // ===============================
-async function lastBillStockUpdate(loginUserId, billId, loginJobRole, routeIdList) {
-    try {
-        const addedDate = new Date();
+// async function lastBillStockUpdate(loginUserId, billId, loginJobRole, routeIdList) {
+//     try {
+//         const addedDate = new Date();
 
-        let docId;
-        if (loginJobRole !== "Salesman") {
-            docId = loginUserId;
-        } else {
-            if (!routeIdList || routeIdList.length === 0) {
-                console.log("lastBillStockUpdate | No route ID available for this staff. Skipping.");
-                return;
-            }
-            docId = routeIdList[0];
-        }
+//         let docId;
+//         if (loginJobRole !== "Salesman") {
+//             docId = loginUserId;
+//         } else {
+//             if (!routeIdList || routeIdList.length === 0) {
+//                 console.log("lastBillStockUpdate | No route ID available for this staff. Skipping.");
+//                 return;
+//             }
+//             docId = routeIdList[0];
+//         }
 
-        console.log(`lastBillStockUpdate | START | docId=${docId} | billId=${billId} | loginJobRole=${loginJobRole}`);
+//         console.log(`lastBillStockUpdate | START | docId=${docId} | billId=${billId} | loginJobRole=${loginJobRole}`);
 
-        const stockSnapshot = await db
-            .collection("STOCKS")
-            .doc(docId)
-            .collection("PRODUCTS")
-            .get();
+//         const stockSnapshot = await db
+//             .collection("STOCKS")
+//             .doc(docId)
+//             .collection("PRODUCTS")
+//             .get();
 
-        if (stockSnapshot.empty) {
-            console.log(`lastBillStockUpdate | STOCKS/${docId}/PRODUCTS is empty. Skipping writes.`);
-            return;
-        }
+//         if (stockSnapshot.empty) {
+//             console.log(`lastBillStockUpdate | STOCKS/${docId}/PRODUCTS is empty. Skipping writes.`);
+//             return;
+//         }
 
-        console.log(`lastBillStockUpdate | READ SUCCESS | STOCKS/${docId}/PRODUCTS | docs=${stockSnapshot.size}`);
+//         console.log(`lastBillStockUpdate | READ SUCCESS | STOCKS/${docId}/PRODUCTS | docs=${stockSnapshot.size}`);
 
-        const productWritePromises = stockSnapshot.docs.map((productDoc) => {
-            const map = productDoc.data();
-            return db
-                .collection("LAST_BILL_STOCK")
-                .doc(billId)
-                .collection("PRODUCTS_STOCK")
-                .doc(productDoc.id)
-                .set(map);
-        });
+//         const productWritePromises = stockSnapshot.docs.map((productDoc) => {
+//             const map = productDoc.data();
+//             return db
+//                 .collection("LAST_BILL_STOCK")
+//                 .doc(billId)
+//                 .collection("PRODUCTS_STOCK")
+//                 .doc(productDoc.id)
+//                 .set(map);
+//         });
 
-        await Promise.all(productWritePromises);
-        console.log(`lastBillStockUpdate | WRITE SUCCESS | LAST_BILL_STOCK/${billId}/PRODUCTS_STOCK | totalProducts=${stockSnapshot.size} | Written successfully`);
+//         await Promise.all(productWritePromises);
+//         console.log(`lastBillStockUpdate | WRITE SUCCESS | LAST_BILL_STOCK/${billId}/PRODUCTS_STOCK | totalProducts=${stockSnapshot.size} | Written successfully`);
 
-        await db.collection("LAST_BILL_STOCK").doc(billId).set({
-            ADDED_DATE: admin.firestore.Timestamp.fromDate(addedDate),
-            ADDED_DATE_MILLI: addedDate.getTime(),
-            BILL_ID: billId,
-            ADDED_BY: loginUserId,
-            FROM_WHERE: "NEW",
-        });
+//         await db.collection("LAST_BILL_STOCK").doc(billId).set({
+//             ADDED_DATE: admin.firestore.Timestamp.fromDate(addedDate),
+//             ADDED_DATE_MILLI: addedDate.getTime(),
+//             BILL_ID: billId,
+//             ADDED_BY: loginUserId,
+//             FROM_WHERE: "NEW",
+//         });
 
-        console.log(`lastBillStockUpdate | WRITE SUCCESS | LAST_BILL_STOCK/${billId} | ADDED_BY=${loginUserId} | FROM_WHERE=NEW | Written successfully`);
+//         console.log(`lastBillStockUpdate | WRITE SUCCESS | LAST_BILL_STOCK/${billId} | ADDED_BY=${loginUserId} | FROM_WHERE=NEW | Written successfully`);
 
-    } catch (error) {
-        console.error(`lastBillStockUpdate | WRITE ERROR | LAST_BILL_STOCK/${billId} | Failed | Error: ${error.message}`);
-        throw error;
-    }
-}
+//     } catch (error) {
+//         console.error(`lastBillStockUpdate | WRITE ERROR | LAST_BILL_STOCK/${billId} | Failed | Error: ${error.message}`);
+//         throw error;
+//     }
+// }

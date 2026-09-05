@@ -199,14 +199,29 @@ router.get('/shifted-customer-report/excel-direct', async (req, res) => {
     sheet.getCell('B2').value = `Date Range: ${dateRange}`;
     sheet.getCell('B2').font = { bold: true };
 
+    const borderStyle = {
+      top: { style: 'thin', color: { argb: 'FFD3D3D3' } },
+      left: { style: 'thin', color: { argb: 'FFD3D3D3' } },
+      bottom: { style: 'thin', color: { argb: 'FFD3D3D3' } },
+      right: { style: 'thin', color: { argb: 'FFD3D3D3' } },
+    };
+
+    const headerBorderStyle = {
+      top: { style: 'thin', color: { argb: 'FF999999' } },
+      left: { style: 'thin', color: { argb: 'FF999999' } },
+      bottom: { style: 'thin', color: { argb: 'FF999999' } },
+      right: { style: 'thin', color: { argb: 'FF999999' } },
+    };
+
     // ---- Header row (row 4) ----
     const headerRow = sheet.getRow(4);
     headers.forEach((h, i) => {
       const cell = headerRow.getCell(i + 1);
       cell.value = h;
       cell.font = { bold: true };
-      cell.alignment = { horizontal: 'center' };
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9D9D9' } };
+      cell.border = headerBorderStyle;
     });
 
     // ---- Data rows ----
@@ -239,17 +254,19 @@ router.get('/shifted-customer-report/excel-direct', async (req, res) => {
       ];
     });
 
-    sheet.addRows(rows, 'i');
+    sheet.addRows(rows);
 
-    // ---- Force all data rows to white background ----
     const dataStartRow = 5;
     const dataEndRow = dataStartRow + rows.length - 1;
     for (let r = dataStartRow; r <= dataEndRow; r++) {
       const row = sheet.getRow(r);
       for (let c = 1; c <= headers.length; c++) {
-        row.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
+        const cell = row.getCell(c);
+        cell.border = borderStyle;
       }
     }
+
+    sheet.views = [{ showGridLines: true }];
 
     // ---- Auto fit-ish column widths ----
     sheet.columns.forEach((col) => {

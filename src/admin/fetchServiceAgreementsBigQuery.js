@@ -50,6 +50,7 @@ async function fetchServiceAgreementsBigQuery({
     searchText,
     page = 0,
     pageSize = 100,
+    isExport = false,
 }) {
     console.log("========== fetchServiceAgreementsBigQuery (Full-Text Search & Pagination) ==========");
 
@@ -61,8 +62,8 @@ async function fetchServiceAgreementsBigQuery({
     }
 
     const currentPage = Math.max(0, toInt(page, 0));
-    const limit = Math.max(1, toInt(pageSize, 100));
-    const offset = currentPage * limit;
+    const limit = isExport ? 1000000 : Math.max(1, toInt(pageSize, 100));
+    const offset = isExport ? 0 : currentPage * limit;
 
     const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())} 00:00:00`;
     const endOfDay = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())} 23:59:59`;
@@ -153,7 +154,7 @@ async function fetchServiceAgreementsBigQuery({
             LOWER(COALESCE(JSON_VALUE(data, '$.ADDED_BY_NAME'), JSON_VALUE(data, '$.addedByName'), '')) LIKE @searchPattern OR
             LOWER(COALESCE(JSON_VALUE(data, '$.ROUTE_NUMBER'), JSON_VALUE(data, '$.route'), '')) LIKE @searchPattern OR
             LOWER(COALESCE(JSON_VALUE(data, '$.REGION'), JSON_VALUE(data, '$.region'), '')) LIKE @searchPattern OR
-            LOWER(COALESCE(JSON_VALUE(data, '$.REMARKS'), JSON_VALUE(data, '$.remark'), JSON_VALUE(data, '$.NOTES'), '')) LIKE @searchPattern OR
+            LOWER(COALESCE(JSON_VALUE(data, '$.REMARKS'), JSON_VALUE(data, '$.remark'), JSON_VALUE(data, '$.REMARK'), JSON_VALUE(data, '$.CANCELLED_REMARKS'), JSON_VALUE(data, '$.CANCELLED_REASON'), JSON_VALUE(data, '$.REASON'), JSON_VALUE(data, '$.NOTES'), '')) LIKE @searchPattern OR
             EXISTS(
                 SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.SEARCHABLE_FIELD')) AS sf
                 WHERE LOWER(JSON_VALUE(sf)) LIKE @searchPattern
