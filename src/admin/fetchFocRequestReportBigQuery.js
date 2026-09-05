@@ -260,8 +260,7 @@ async function fetchFocRequestReportBigQuery(params = {}) {
         }
     }
 
-    // 6. Staff Type Filter (ASSIGNED_TO, etc.) - Commented out
-    
+    // 6. Staff Type Filter (checks STAFF_TYPE, or if STAFF_TYPE is null in DB but staff name is ok)
     const targetStaffType = staffType || staffTypeQuery;
     if (targetStaffType && String(targetStaffType).trim().length > 0) {
         const cleanStaffType = String(targetStaffType).trim();
@@ -272,29 +271,25 @@ async function fetchFocRequestReportBigQuery(params = {}) {
             cleanStaffType.toLowerCase() !== "undefined"
         ) {
             const upperType = cleanStaffType.toUpperCase();
+            let typeCondition = "";
             if (upperType === "SALES MAN" || upperType === "SALESMAN") {
-                dynamicFilters += ` AND (
-                    UPPER(TRIM(JSON_VALUE(data, '$.ASSIGNED_TO'))) IN ('SALES MAN', 'SALESMAN') OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE'))) IN ('SALES MAN', 'SALESMAN') OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) IN ('SALES MAN', 'SALESMAN') OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_BY_TYPE'))) IN ('SALES MAN', 'SALESMAN')
-                )`;
+                typeCondition = `UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) IN ('SALES MAN', 'SALESMAN')`;
             } else if (upperType === "CUSTOMER CARE") {
-                dynamicFilters += ` AND (
-                    UPPER(TRIM(JSON_VALUE(data, '$.ASSIGNED_TO'))) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER') OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE'))) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER') OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER') OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_BY_TYPE'))) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER')
-                )`;
+                typeCondition = `UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER')`;
             } else {
-                dynamicFilters += ` AND (
-                    UPPER(TRIM(JSON_VALUE(data, '$.ASSIGNED_TO'))) = UPPER(TRIM(@staffTypeParam)) OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE'))) = UPPER(TRIM(@staffTypeParam)) OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) = UPPER(TRIM(@staffTypeParam)) OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_BY_TYPE'))) = UPPER(TRIM(@staffTypeParam))
-                )`;
+                typeCondition = `UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) = UPPER(TRIM(@staffTypeParam))`;
                 queryParams.staffTypeParam = cleanStaffType;
             }
+
+            // If STAFF_TYPE in DB is null/empty, but staff name is ok (ADDED_BY_NAME is present), take that doc
+            dynamicFilters += ` AND (
+                ${typeCondition} OR 
+                (
+                    (JSON_VALUE(data, '$.STAFF_TYPE') IS NULL OR TRIM(JSON_VALUE(data, '$.STAFF_TYPE')) = '') AND
+                    JSON_VALUE(data, '$.ADDED_BY_NAME') IS NOT NULL AND 
+                    TRIM(JSON_VALUE(data, '$.ADDED_BY_NAME')) != ''
+                )
+            )`;
         }
     }
     
@@ -309,7 +304,11 @@ async function fetchFocRequestReportBigQuery(params = {}) {
             cleanStaffName.toLowerCase() !== "null" &&
             cleanStaffName.toLowerCase() !== "undefined"
         ) {
-            dynamicFilters += " AND LOWER(TRIM(JSON_VALUE(data, '$.ADDED_BY_NAME'))) = LOWER(TRIM(@staffNameParam))";
+            dynamicFilters += ` AND (
+                LOWER(TRIM(JSON_VALUE(data, '$.ADDED_BY_NAME'))) = LOWER(TRIM(@staffNameParam)) OR
+                LOWER(TRIM(JSON_VALUE(data, '$.STAFF_NAME'))) = LOWER(TRIM(@staffNameParam)) OR
+                LOWER(TRIM(JSON_VALUE(data, '$.STAFF'))) = LOWER(TRIM(@staffNameParam))
+            )`;
             queryParams.staffNameParam = cleanStaffName;
         }
     }
