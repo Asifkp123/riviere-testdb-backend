@@ -261,7 +261,7 @@ async function fetchFocRequestReportBigQuery(params = {}) {
     }
 
     // 6. Staff Type Filter (ASSIGNED_TO, etc.) - Commented out
-    /*
+    
     const targetStaffType = staffType || staffTypeQuery;
     if (targetStaffType && String(targetStaffType).trim().length > 0) {
         const cleanStaffType = String(targetStaffType).trim();
@@ -297,7 +297,7 @@ async function fetchFocRequestReportBigQuery(params = {}) {
             }
         }
     }
-    */
+    
 
     // 7. Staff Name Filter (Filters strictly based on table's "Added By" column: ADDED_BY_NAME)
     const targetStaff = staffName || staff || staffQuery;
