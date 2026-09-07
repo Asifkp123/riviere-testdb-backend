@@ -51,7 +51,7 @@ function buildEnquiryBaseQuery({
   if (fromDate && toDate) {
     ref = ref
       .where('ENQUIRY_DATE', '>=', admin.firestore.Timestamp.fromDate(fromDate))
-            .where('ENQUIRY_DATE', '<=', admin.firestore.Timestamp.fromDate(toDate));
+      .where('ENQUIRY_DATE', '<=', admin.firestore.Timestamp.fromDate(toDate));
   }
 
   return ref.orderBy('ENQUIRY_DATE', 'desc');

@@ -72,6 +72,7 @@ const fetchRegionSalesCashSheetSummaryData = require("./cashier_region_report_ex
 const fetchRegionSalesReportData = require("./cashier_region_report_excel_pdf/downloadRegionSalesReportExcel");
 const companyAdjustmentExcelReport = require("./company-adjustment-report-excel");
 const enquiryReportExcel = require("./new-enquiry-excel");
+const enquiryReportExcelBQ = require("./new-enquiry-excel-bq");
 const phoneOrderReportExcel = require("./phone-order-report-excel-bq");
 const sameCustomerReportExcel = require("./same-customer-report-excel");
 const fetchDeliveryOrderReport = require("./store_manager/fetchDeliveryOrderReport");
@@ -288,6 +289,7 @@ app.use("/api/lost-adjustment/report", lostAdjustmentReportExcel);
 app.use("/api/company-adjustment/report", companyAdjustmentExcelReport);
 app.use("/api/customer-complaints/report", customerComplaintsExcel);
 app.use("/api/enquiries/report", enquiryReportExcel);
+app.use("/api/enquiries-bq/report", enquiryReportExcelBQ);
 app.use("/api/phone-orders/report", phoneOrderReportExcel);
 app.use("/api/same-customers/report", sameCustomerReportExcel);
 app.use("/api/update-agreement/report", updateAgreementReportExcel);
