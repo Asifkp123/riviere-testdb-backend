@@ -7,6 +7,7 @@ const fetchCustomerConsumptionBigQuery = require('./admin/fetchCustomerConsumpti
 const fetchShiftedCustomersBigQuery = require('./admin/fetchShiftedCustomersBigQuery');
 const fetchNewEnquiriesBigQuery = require('./admin/fetchNewEnquiriesBigQuery');
 const fetchAllCustomersBigQuery = require('./admin/fetchAllCustomersBigQuery');
+const { searchCustomersBigQuery } = require('./admin/adminCustomerController');
 const express = require("express");
 const path = require("path");
 require('dotenv').config({ path: path.join(__dirname, '.env') });
@@ -3793,6 +3794,9 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
   }
 });
 
+
+// ==================== SEARCH CUSTOMERS (BIGQUERY VIEW) ====================
+app.post("/api/admin/search-customers-bigquery", (req, res) => searchCustomersBigQuery(req, res));
 
 // ==================== ALL CUSTOMERS REPORT (BIGQUERY) ====================
 app.get("/api/admin/all-customers-report-bigquery", async (req, res) => {
