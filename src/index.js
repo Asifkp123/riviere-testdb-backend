@@ -7,6 +7,7 @@ const fetchCustomerConsumptionBigQuery = require('./admin/fetchCustomerConsumpti
 const fetchShiftedCustomersBigQuery = require('./admin/fetchShiftedCustomersBigQuery');
 const fetchNewEnquiriesBigQuery = require('./admin/fetchNewEnquiriesBigQuery');
 const fetchAllCustomersBigQuery = require('./admin/fetchAllCustomersBigQuery');
+const { searchCustomersBigQuery } = require('./admin/adminCustomerController');
 const express = require("express");
 const path = require("path");
 require('dotenv').config({ path: path.join(__dirname, '.env') });
@@ -71,6 +72,7 @@ const fetchRegionSalesCashSheetSummaryData = require("./cashier_region_report_ex
 const fetchRegionSalesReportData = require("./cashier_region_report_excel_pdf/downloadRegionSalesReportExcel");
 const companyAdjustmentExcelReport = require("./company-adjustment-report-excel");
 const enquiryReportExcel = require("./new-enquiry-excel");
+const enquiryReportExcelBQ = require("./new-enquiry-excel-bq");
 const phoneOrderReportExcel = require("./phone-order-report-excel-bq");
 const sameCustomerReportExcel = require("./same-customer-report-excel");
 const fetchDeliveryOrderReport = require("./store_manager/fetchDeliveryOrderReport");
@@ -287,6 +289,7 @@ app.use("/api/lost-adjustment/report", lostAdjustmentReportExcel);
 app.use("/api/company-adjustment/report", companyAdjustmentExcelReport);
 app.use("/api/customer-complaints/report", customerComplaintsExcel);
 app.use("/api/enquiries/report", enquiryReportExcel);
+app.use("/api/enquiries-bq/report", enquiryReportExcelBQ);
 app.use("/api/phone-orders/report", phoneOrderReportExcel);
 app.use("/api/same-customers/report", sameCustomerReportExcel);
 app.use("/api/update-agreement/report", updateAgreementReportExcel);
@@ -3793,6 +3796,9 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
   }
 });
 
+
+// ==================== SEARCH CUSTOMERS (BIGQUERY VIEW) ====================
+app.post("/api/admin/search-customers-bigquery", (req, res) => searchCustomersBigQuery(req, res));
 
 // ==================== ALL CUSTOMERS REPORT (BIGQUERY) ====================
 app.get("/api/admin/all-customers-report-bigquery", async (req, res) => {

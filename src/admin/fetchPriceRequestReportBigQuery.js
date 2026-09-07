@@ -232,26 +232,11 @@ async function fetchPriceRequestReportBigQuery(params = {}) {
             const upperType = cleanStaffType.toUpperCase();
             let typeCondition = "";
             if (upperType === "SALES MAN" || upperType === "SALESMAN") {
-                typeCondition = `(
-                    UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) IN ('SALES MAN', 'SALESMAN') OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.DED_ADMIN_TYPE'))) IN ('SALES MAN', 'SALESMAN') OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE'))) IN ('SALES MAN', 'SALESMAN') OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_BY_JOBROLE'))) IN ('SALES MAN', 'SALESMAN')
-                )`;
+                typeCondition = `UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) IN ('SALES MAN', 'SALESMAN')`;
             } else if (upperType === "CUSTOMER CARE") {
-                typeCondition = `(
-                    UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER') OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.DED_ADMIN_TYPE'))) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER') OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE'))) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER') OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_BY_JOBROLE'))) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER')
-                )`;
+                typeCondition = `UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER')`;
             } else {
-                typeCondition = `(
-                    UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) = UPPER(TRIM(@staffTypeParam)) OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.DED_ADMIN_TYPE'))) = UPPER(TRIM(@staffTypeParam)) OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE'))) = UPPER(TRIM(@staffTypeParam)) OR
-                    UPPER(TRIM(JSON_VALUE(data, '$.ADDED_BY_JOBROLE'))) = UPPER(TRIM(@staffTypeParam))
-                )`;
+                typeCondition = `UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) = UPPER(TRIM(@staffTypeParam))`;
                 queryParams.staffTypeParam = cleanStaffType;
             }
 

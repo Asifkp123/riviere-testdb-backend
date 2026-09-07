@@ -45,13 +45,17 @@ async function fetchNewEnquiriesBigQuery(arg1, arg2) {
     oneTimeCustomer,
     enquiryStatus,
     status,
+    statusQuery,
     customerName,
     customerNameQuery,
     buildingName,
+    buildingNameQuery,
     buildingNumber,
+    buildingNumberQuery,
     locationQuery,
     location,
     queryText,
+    addedByType,
     isExport = false,
   } = filters;
 
@@ -63,9 +67,12 @@ async function fetchNewEnquiriesBigQuery(arg1, arg2) {
   const effectiveStaffName = sName || staffName || salesExecutiveQuery;
   const effectiveLocation = locationQuery || location;
   const effectiveCustomerName = customerName || customerNameQuery;
-  const effectiveStatus = enquiryStatus || status;
+  const effectiveStatus = enquiryStatus || status || statusQuery;
   const effectivePetBottle = fromPetBottle || isPetBottleCustomer;
   const effectivePetBottleFoc = fromPetBottleFoc || isPetBottleFoc;
+  const effectiveBuildingName = buildingName || buildingNameQuery;
+  const effectiveBuildingNumber = buildingNumber || buildingNumberQuery;
+  const effectiveStaffType = staffType || addedByType;
 
   console.log("========== fetchNewEnquiriesBigQuery ==========");
   console.log("Filters received:", JSON.stringify(filters));
@@ -139,7 +146,7 @@ async function fetchNewEnquiriesBigQuery(arg1, arg2) {
   }
 
   // 5. STAFF TYPE
-  if (staffType && staffType !== "Staff Type" && staffType !== "All" && staffType.trim().length > 0) {
+  if (effectiveStaffType && effectiveStaffType !== "Staff Type" && effectiveStaffType !== "All" && effectiveStaffType.trim().length > 0) {
     dynamicFilters += ` AND (
       LOWER(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE')) = LOWER(@staffType) OR
       LOWER(JSON_VALUE(data, '$.staff')) = LOWER(@staffType) OR
@@ -148,7 +155,7 @@ async function fetchNewEnquiriesBigQuery(arg1, arg2) {
         WHERE LOWER(TRIM(CAST(st AS STRING), '"')) = LOWER(@staffType)
       )
     )`;
-    queryParams.staffType = staffType.trim();
+    queryParams.staffType = effectiveStaffType.trim();
   }
 
   // 6. STAFF NAME / SALES EXECUTIVE
@@ -178,15 +185,15 @@ async function fetchNewEnquiriesBigQuery(arg1, arg2) {
   }
 
   // 9. BUILDING NAME
-  if (buildingName && buildingName !== "All" && buildingName.trim().length > 0) {
+  if (effectiveBuildingName && effectiveBuildingName !== "All" && effectiveBuildingName.trim().length > 0) {
     dynamicFilters += ` AND LOWER(JSON_VALUE(data, '$.BUILDING_NAME')) = LOWER(@buildingName)`;
-    queryParams.buildingName = buildingName.trim();
+    queryParams.buildingName = effectiveBuildingName.trim();
   }
 
   // 10. BUILDING NUMBER
-  if (buildingNumber && buildingNumber !== "All" && buildingNumber.trim().length > 0) {
+  if (effectiveBuildingNumber && effectiveBuildingNumber !== "All" && effectiveBuildingNumber.trim().length > 0) {
     dynamicFilters += ` AND LOWER(JSON_VALUE(data, '$.BUILDING_NUMBER')) = LOWER(@buildingNumber)`;
-    queryParams.buildingNumber = buildingNumber.trim();
+    queryParams.buildingNumber = effectiveBuildingNumber.trim();
   }
 
   // 11. ENQUIRY STATUS
@@ -317,32 +324,34 @@ async function fetchNewEnquiriesBigQuery(arg1, arg2) {
     ),
     Base AS (
       SELECT
-        document_name,
         document_id,
         latest.data as data,
         latest.operation as operation
-      FROM LatestEnquiries
+      FROM LatestEnquiries    
     ),
     Filtered AS (
       SELECT
         document_id,
-        data,
-        COUNT(1) OVER() as total_count
+        data
       FROM Base
       WHERE operation != 'DELETE'
         ${dynamicFilters}
+    ),
+    TotalCount AS (
+      SELECT COUNT(1) AS total_count FROM Filtered
     )
     SELECT
-      document_id,
-      data,
-      total_count
-    FROM Filtered
+      F.document_id,
+      F.data,
+      T.total_count
+    FROM Filtered F
+    CROSS JOIN TotalCount T
     ORDER BY COALESCE(
-      SAFE_CAST(JSON_VALUE(data, '$.ENQUIRY_DATE_MILLIS') AS INT64),
-      SAFE_CAST(JSON_VALUE(data, '$.ENQUIRY_DATE._seconds') AS INT64) * 1000,
-      SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64),
-      SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT_MILLIS') AS INT64),
-      SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT._seconds') AS INT64) * 1000,
+      SAFE_CAST(JSON_VALUE(F.data, '$.ENQUIRY_DATE_MILLIS') AS INT64),
+      SAFE_CAST(JSON_VALUE(F.data, '$.ENQUIRY_DATE._seconds') AS INT64) * 1000,
+      SAFE_CAST(JSON_VALUE(F.data, '$.ADDED_BY_DATE_MILLIS') AS INT64),
+      SAFE_CAST(JSON_VALUE(F.data, '$.CREATED_AT_MILLIS') AS INT64),
+      SAFE_CAST(JSON_VALUE(F.data, '$.CREATED_AT._seconds') AS INT64) * 1000,
       0
     ) DESC
     ${paginationClause}
