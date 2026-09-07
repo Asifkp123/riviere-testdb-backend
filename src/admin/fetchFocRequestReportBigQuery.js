@@ -260,7 +260,7 @@ async function fetchFocRequestReportBigQuery(params = {}) {
         }
     }
 
-    // 6. Staff Type Filter (checks STAFF_TYPE, or if STAFF_TYPE is null in DB but staff name is ok)
+    // 6. Staff Type Filter
     const targetStaffType = staffType || staffTypeQuery;
     if (targetStaffType && String(targetStaffType).trim().length > 0) {
         const cleanStaffType = String(targetStaffType).trim();
@@ -281,15 +281,7 @@ async function fetchFocRequestReportBigQuery(params = {}) {
                 queryParams.staffTypeParam = cleanStaffType;
             }
 
-            // If STAFF_TYPE in DB is null/empty, but staff name is ok (ADDED_BY_NAME is present), take that doc
-            dynamicFilters += ` AND (
-                ${typeCondition} OR 
-                (
-                    (JSON_VALUE(data, '$.STAFF_TYPE') IS NULL OR TRIM(JSON_VALUE(data, '$.STAFF_TYPE')) = '') AND
-                    JSON_VALUE(data, '$.ADDED_BY_NAME') IS NOT NULL AND 
-                    TRIM(JSON_VALUE(data, '$.ADDED_BY_NAME')) != ''
-                )
-            )`;
+            dynamicFilters += ` AND (${typeCondition})`;
         }
     }
     
