@@ -27,7 +27,7 @@ const CONFIG = {
   DRY_RUN: false,
 
   // Path to the Excel file
-  EXCEL_PATH: path.join(__dirname, "../updated.xlsx"),
+  EXCEL_PATH: path.join(__dirname, "../220.xlsx"),
 
   // Limit rows to process (0 = process all rows in Excel)
   LIMIT: 0,

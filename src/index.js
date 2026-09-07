@@ -7,6 +7,7 @@ const fetchCustomerConsumptionBigQuery = require('./admin/fetchCustomerConsumpti
 const fetchShiftedCustomersBigQuery = require('./admin/fetchShiftedCustomersBigQuery');
 const fetchNewEnquiriesBigQuery = require('./admin/fetchNewEnquiriesBigQuery');
 const fetchAllCustomersBigQuery = require('./admin/fetchAllCustomersBigQuery');
+const { searchCustomersBigQuery } = require('./admin/adminCustomerController');
 const express = require("express");
 const path = require("path");
 require('dotenv').config({ path: path.join(__dirname, '.env') });
@@ -71,6 +72,7 @@ const fetchRegionSalesCashSheetSummaryData = require("./cashier_region_report_ex
 const fetchRegionSalesReportData = require("./cashier_region_report_excel_pdf/downloadRegionSalesReportExcel");
 const companyAdjustmentExcelReport = require("./company-adjustment-report-excel");
 const enquiryReportExcel = require("./new-enquiry-excel");
+const enquiryReportExcelBQ = require("./new-enquiry-excel-bq");
 const phoneOrderReportExcel = require("./phone-order-report-excel-bq");
 const sameCustomerReportExcel = require("./same-customer-report-excel");
 const fetchDeliveryOrderReport = require("./store_manager/fetchDeliveryOrderReport");
@@ -131,6 +133,7 @@ const { fetchPendingTasksBigQuery } = require("./admin/fetchPendingTasksBigQuery
 const { fetchTicketCountsBigQuery } = require("./admin/fetchTicketCountsBigQuery");
 const fetchServiceAgreementsBigQuery = require("./admin/fetchServiceAgreementsBigQuery");
 const fetchServiceReportBigQuery = require("./admin/fetchServiceReportBigQuery");
+const fetchComplaintReportBigQuery = require("./admin/fetchComplaintReportBigQuery");
 
 const fetchCompanyAdjustmentReportBigQuery = require("./admin/fetchCompanyAdjustmentReportBigQuery");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
@@ -286,6 +289,7 @@ app.use("/api/lost-adjustment/report", lostAdjustmentReportExcel);
 app.use("/api/company-adjustment/report", companyAdjustmentExcelReport);
 app.use("/api/customer-complaints/report", customerComplaintsExcel);
 app.use("/api/enquiries/report", enquiryReportExcel);
+app.use("/api/enquiries-bq/report", enquiryReportExcelBQ);
 app.use("/api/phone-orders/report", phoneOrderReportExcel);
 app.use("/api/same-customers/report", sameCustomerReportExcel);
 app.use("/api/update-agreement/report", updateAgreementReportExcel);
@@ -3793,6 +3797,9 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
 });
 
 
+// ==================== SEARCH CUSTOMERS (BIGQUERY VIEW) ====================
+app.post("/api/admin/search-customers-bigquery", (req, res) => searchCustomersBigQuery(req, res));
+
 // ==================== ALL CUSTOMERS REPORT (BIGQUERY) ====================
 app.get("/api/admin/all-customers-report-bigquery", async (req, res) => {
   try {
@@ -5384,3 +5391,236 @@ app.listen(PORT, "0.0.0.0", () => {
   console.log(`Server running on port ${PORT}`);
 });
 // restart trigger 1788516253512
+
+// ==================== COMPLAINTS REPORT (BIGQUERY) ====================
+app.get("/api/admin/complaint-report-bigquery", async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      complaintType,
+      staffType,
+      staffName,
+      status,
+      serviceStatus,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      page,
+      pageSize,
+      isExport,
+      isIndividual,
+      exactMatch,
+    } = req.query;
+
+    const result = await fetchComplaintReportBigQuery({
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      complaintType,
+      staffType,
+      staffName,
+      status,
+      serviceStatus,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      page,
+      pageSize,
+      isExport: isExport === "true" || isExport === true,
+      isIndividual: isIndividual === "true" || isIndividual === true,
+      exactMatch: exactMatch === "true" || exactMatch === true,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: result.data,
+      totalCount: result.totalCount,
+      totalPages: result.totalPages,
+      currentPage: result.currentPage,
+      pageSize: result.pageSize,
+    });
+  } catch (error) {
+    console.error("Error in complaints report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/admin/complaint-report-bigquery/excel", async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      complaintType,
+      staffType,
+      staffName,
+      status,
+      serviceStatus,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      isIndividual,
+      exactMatch,
+    } = req.query;
+
+    const result = await fetchComplaintReportBigQuery({
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      complaintType,
+      staffType,
+      staffName,
+      status,
+      serviceStatus,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      isExport: true,
+      isIndividual: isIndividual === "true" || isIndividual === true,
+      exactMatch: exactMatch === "true" || exactMatch === true,
+    });
+
+    const exportData = result.data || [];
+
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Complaints Report");
+
+    const fmtDate = (dLike) => {
+      if (!dLike) return "-";
+      if (typeof dLike === "object" && dLike._seconds !== undefined) {
+        const d = new Date(dLike._seconds * 1000);
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const yyyy = d.getFullYear();
+        let hh = d.getHours();
+        const min = String(d.getMinutes()).padStart(2, "0");
+        const ampm = hh >= 12 ? "PM" : "AM";
+        hh = hh % 12 || 12;
+        return `${dd}/${mm}/${yyyy} ${String(hh).padStart(2, "0")}:${min} ${ampm}`;
+      }
+      if (typeof dLike === "number") {
+        const d = new Date(dLike > 1e11 ? dLike : dLike * 1000);
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const yyyy = d.getFullYear();
+        let hh = d.getHours();
+        const min = String(d.getMinutes()).padStart(2, "0");
+        const ampm = hh >= 12 ? "PM" : "AM";
+        hh = hh % 12 || 12;
+        return `${dd}/${mm}/${yyyy} ${String(hh).padStart(2, "0")}:${min} ${ampm}`;
+      }
+      const d = dLike && typeof dLike.toDate === "function" ? dLike.toDate() : new Date(dLike);
+      if (isNaN(d.getTime())) return String(dLike || "-");
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const yyyy = d.getFullYear();
+      let hh = d.getHours();
+      const min = String(d.getMinutes()).padStart(2, "0");
+      const ampm = hh >= 12 ? "PM" : "AM";
+      hh = hh % 12 || 12;
+      return `${dd}/${mm}/${yyyy} ${String(hh).padStart(2, "0")}:${min} ${ampm}`;
+    };
+
+    // ---- Title row ----
+    sheet.getCell("A1").value = "Complaints Report";
+    sheet.getCell("A1").font = { bold: true, size: 14 };
+
+    if (startDate && endDate) {
+      sheet.getCell("A2").value = `Date Range: ${startDate} - ${endDate}`;
+    }
+
+    const headers = [
+      "SL",
+      "Region",
+      "Route",
+      "Customer Type",
+      "Customer Name",
+      "Customer ID",
+      "Mobile Number",
+      "Ticket Raised Date",
+      "Complaint Category",
+      "Assigned Staff",
+      "Staff Name",
+      "Complaint Brief",
+      "Status",
+    ];
+
+    const headerRow = sheet.getRow(4);
+    headers.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true };
+      cell.alignment = { horizontal: "center" };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9D9D9" } };
+    });
+
+    const rows = exportData.map((c, idx) => {
+      const assignedToStaffName = Array.isArray(c.ASSIGNED_STAFF_NAME)
+        ? c.ASSIGNED_STAFF_NAME.join(", ")
+        : Array.isArray(c.assignedToStaffName)
+        ? c.assignedToStaffName.join(", ")
+        : (c.STAFF_NAME || c.ADDED_ADMIN_NAME || c.ADDED_BY_NAME || "-");
+
+      return [
+        idx + 1,
+        c.REGION || c.CUSTOMER_REGION || c.region || "-",
+        c.ROUTE_NUMBER || c.ROUTE || c.route || "-",
+        c.CUSTOMER_CATEGORY || c.CUSTOMER_TYPE || c.customerType || "-",
+        c.CUSTOMER_NAME || c.customerName || "-",
+        c.CUSTOMER_ID || c.customerId || "-",
+        c.CUSTOMER_PHONE || c.PHONE_NUMBER || c.customerPhone || "-",
+        fmtDate(c.CREATED_AT || c.CREATED_AT_MILLIS || c.TIME_MILLIS),
+        c.MAIN_ISSUE || c.COMPLAINT_TITLE || c.COMPLAINT_CATEGORY || c.CALL_TYPE || "-",
+        c.ADDED_ADMIN_TYPE || c.ASSIGNED_TO || c.ROLE || "-",
+        assignedToStaffName,
+        c.COMPLAINT_BRIEF || c.REMARK || c.complaintBrief || "-",
+        c.STATUS || c.CALL_TYPE_STATUS || c.CALLED_STATUS || "-",
+      ];
+    });
+
+    sheet.addRows(rows);
+
+    const colWidths = headers.map((label, colIdx) => {
+      let maxLen = String(label || "").length;
+      for (const row of rows) {
+        const val = row[colIdx];
+        const len = val ? String(val).length : 0;
+        if (len > maxLen) maxLen = len;
+      }
+      return Math.max(maxLen + 3, 12);
+    });
+
+    headers.forEach((_, i) => {
+      sheet.getColumn(i + 1).width = colWidths[i];
+    });
+
+    const fileName = `complaint_report_${new Date().toISOString().slice(0, 10)}.xlsx`;
+
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in complaints report BigQuery Excel export:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
