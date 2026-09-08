@@ -2436,184 +2436,184 @@ app.post("/api/admin/price-request-report-bigquery", async (req, res) => {
 });
 
 app.get("/api/admin/price-request-report-bigquery/excel", async (req, res) => {
-    try {
-        const {
-            type = "WATER_PRICE",
-            status = "ALL",
-            region,
-            route,
-            staffType,
-            staffName,
-            startDate,
-            endDate,
-            fromDate,
-            toDate,
-            searchText,
-            queryText,
-        } = req.query;
+  try {
+    const {
+      type = "WATER_PRICE",
+      status = "ALL",
+      region,
+      route,
+      staffType,
+      staffName,
+      startDate,
+      endDate,
+      fromDate,
+      toDate,
+      searchText,
+      queryText,
+    } = req.query;
 
-        const result = await fetchPriceRequestReportBigQuery({
-            type,
-            status,
-            region,
-            route,
-            staffType,
-            staffName,
-            startDate: startDate || fromDate,
-            endDate: endDate || toDate,
-            searchText: searchText || queryText,
-            isExport: true,
-        });
+    const result = await fetchPriceRequestReportBigQuery({
+      type,
+      status,
+      region,
+      route,
+      staffType,
+      staffName,
+      startDate: startDate || fromDate,
+      endDate: endDate || toDate,
+      searchText: searchText || queryText,
+      isExport: true,
+    });
 
-        const exportList = result.data || [];
-        const isApproved = status.toUpperCase() === 'APPROVED';
-        const isRejected = status.toUpperCase() === 'REJECTED';
-        const isPending = status.toUpperCase() === 'PENDING';
-        const isWater = type === 'WATER_PRICE' || type === 'WATER';
+    const exportList = result.data || [];
+    const isApproved = status.toUpperCase() === 'APPROVED';
+    const isRejected = status.toUpperCase() === 'REJECTED';
+    const isPending = status.toUpperCase() === 'PENDING';
+    const isWater = type === 'WATER_PRICE' || type === 'WATER';
 
-        const staffHeaderName = isRejected
-            ? 'Rejected Staff Name'
-            : isApproved
-            ? 'Approved Staff Name'
-            : 'Staff Name';
+    const staffHeaderName = isRejected
+      ? 'Rejected Staff Name'
+      : isApproved
+        ? 'Approved Staff Name'
+        : 'Staff Name';
 
-        const staffDateTimeHeaderName = isRejected
-            ? 'Rejected Date & Time'
-            : isApproved
-            ? 'Approved Date & Time'
-            : 'Date & Time';
+    const staffDateTimeHeaderName = isRejected
+      ? 'Rejected Date & Time'
+      : isApproved
+        ? 'Approved Date & Time'
+        : 'Date & Time';
 
-        const workbook = new ExcelJS.Workbook();
-        const sheet = workbook.addWorksheet(isWater ? 'Water Price Requests' : 'Pet Bottle Price Requests');
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet(isWater ? 'Water Price Requests' : 'Pet Bottle Price Requests');
 
-        let columns = [
-            { header: 'SL', key: 'sl', width: 8 },
-            { header: 'Date & Time', key: 'dateTime', width: 22 },
-            { header: 'Region', key: 'region', width: 18 },
-            { header: 'Route', key: 'route', width: 15 },
-            { header: 'Staff Name', key: 'addedByName', width: 22 },
-            { header: 'Customer ID', key: 'customerCode', width: 18 },
-            { header: 'Customer Name', key: 'customerName', width: 25 },
-            { header: 'Phone', key: 'phone', width: 18 },
-        ];
+    let columns = [
+      { header: 'SL', key: 'sl', width: 8 },
+      { header: 'Date & Time', key: 'dateTime', width: 22 },
+      { header: 'Region', key: 'region', width: 18 },
+      { header: 'Route', key: 'route', width: 15 },
+      { header: 'Staff Name', key: 'addedByName', width: 22 },
+      { header: 'Customer ID', key: 'customerCode', width: 18 },
+      { header: 'Customer Name', key: 'customerName', width: 25 },
+      { header: 'Phone', key: 'phone', width: 18 },
+    ];
 
-        if (!isWater) {
-            columns.push({ header: 'Product', key: 'productName', width: 22 });
-        }
-
-        columns.push({ header: 'Requested Price', key: 'requestedPrice', width: 16 });
-
-        if (isApproved) {
-            columns.push({ header: 'Approved Price', key: 'approvedPrice', width: 16 });
-        }
-
-        if (!isPending) {
-            columns.push({ header: staffHeaderName, key: 'approvedByName', width: 22 });
-            columns.push({ header: staffDateTimeHeaderName, key: 'approvedDate', width: 22 });
-        }
-
-        columns.push({ header: 'Status', key: 'status', width: 14 });
-
-        sheet.columns = columns;
-
-        exportList.forEach((item, index) => {
-            const itemStatus = (item.APPROVAL_STATUS || item.approvalStatus || "PENDING").toString().toUpperCase();
-            const customerCode = item.CUSTOMER_CODE || item.CUSTOMER_ID || item.id || "";
-            const customerName = item.CUSTOMER_NAME || item.customerName || "";
-            const phone = item.CUSTOMER_PHONE || item.WHATSAPP_NUMBER || item.PHONE_NUMBER || "";
-            const regionName = item.REGION || item.REGION_NAME || item.region || "";
-            const routeNo = item.ROUTE_NUMBER || item.ROUTE || item.route || "";
-            const addedByName = item.ADDED_BY_NAME || item.addedByName || "";
-            
-            let dtStr = item.ADDED_BY_DATE || item.addedByDate || "";
-            if (dtStr && typeof dtStr === 'string' && dtStr.includes('T')) {
-                try {
-                    const d = new Date(dtStr);
-                    dtStr = d.toLocaleString();
-                } catch (_) {}
-            }
-
-            let reqPrice = 0.0;
-            if (item.REJECTED_CUSTOMER_PRICE && Number(item.REJECTED_CUSTOMER_PRICE) > 0) {
-                reqPrice = Number(item.REJECTED_CUSTOMER_PRICE);
-            } else if (item.DISCOUNT_PRICE && Number(item.DISCOUNT_PRICE) > 0) {
-                reqPrice = Number(item.DISCOUNT_PRICE);
-            } else if (item.REQUESTED_PRICE && Number(item.REQUESTED_PRICE) > 0) {
-                reqPrice = Number(item.REQUESTED_PRICE);
-            } else if (item.requestedPrice && Number(item.requestedPrice) > 0) {
-                reqPrice = Number(item.requestedPrice);
-            } else if (item.NEW_PRICE && Number(item.NEW_PRICE) > 0) {
-                reqPrice = Number(item.NEW_PRICE);
-            } else {
-                reqPrice = Number(item.CUSTOMER_PRICE || item.currentPrice || 0.0);
-            }
-
-            let appPrice = 0.0;
-            if (item.APPROVED_PRICE && Number(item.APPROVED_PRICE) > 0) {
-                appPrice = Number(item.APPROVED_PRICE);
-            } else if (item.approvedPrice && Number(item.approvedPrice) > 0) {
-                appPrice = Number(item.approvedPrice);
-            } else if (item.APPROVED_AMOUNT && Number(item.APPROVED_AMOUNT) > 0) {
-                appPrice = Number(item.APPROVED_AMOUNT);
-            } else if (itemStatus === 'APPROVED') {
-                appPrice = reqPrice;
-            }
-
-            const appByName = item.APPROVED_BY_NAME || item.approvedByName || item.REJECTED_BY_NAME || item.rejectedByName || "—";
-            let appDateStr = item.APPROVED_DATE || item.approvedDate || item.REJECTED_DATE || item.rejectedDate || "—";
-            if (appDateStr && typeof appDateStr === 'string' && appDateStr.includes('T')) {
-                try {
-                    const d = new Date(appDateStr);
-                    appDateStr = d.toLocaleString();
-                } catch (_) {}
-            }
-
-            const rowData = {
-                sl: index + 1,
-                dateTime: dtStr,
-                region: regionName,
-                route: routeNo,
-                addedByName: addedByName,
-                customerCode: customerCode,
-                customerName: customerName,
-                phone: phone,
-                requestedPrice: reqPrice.toFixed(2),
-                status: itemStatus,
-            };
-
-            if (!isWater) {
-                rowData.productName = item.productName || item.PRODUCT_NAME || "—";
-            }
-
-            if (isApproved) {
-                rowData.approvedPrice = appPrice.toFixed(2);
-            }
-
-            if (!isPending) {
-                rowData.approvedByName = appByName;
-                rowData.approvedDate = appDateStr;
-            }
-
-            sheet.addRow(rowData);
-        });
-
-        res.setHeader(
-            "Content-Type",
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        );
-        res.setHeader(
-            "Content-Disposition",
-            `attachment; filename=price_request_report_${type.toLowerCase()}_${status.toLowerCase()}.xlsx`
-        );
-
-        await workbook.xlsx.write(res);
-        res.end();
-    } catch (error) {
-        console.error("Error in Price request report BigQuery excel:", error);
-        if (!res.headersSent) {
-            res.status(500).json({ success: false, message: error.message });
-        }
+    if (!isWater) {
+      columns.push({ header: 'Product', key: 'productName', width: 22 });
     }
+
+    columns.push({ header: 'Requested Price', key: 'requestedPrice', width: 16 });
+
+    if (isApproved) {
+      columns.push({ header: 'Approved Price', key: 'approvedPrice', width: 16 });
+    }
+
+    if (!isPending) {
+      columns.push({ header: staffHeaderName, key: 'approvedByName', width: 22 });
+      columns.push({ header: staffDateTimeHeaderName, key: 'approvedDate', width: 22 });
+    }
+
+    columns.push({ header: 'Status', key: 'status', width: 14 });
+
+    sheet.columns = columns;
+
+    exportList.forEach((item, index) => {
+      const itemStatus = (item.APPROVAL_STATUS || item.approvalStatus || "PENDING").toString().toUpperCase();
+      const customerCode = item.CUSTOMER_CODE || item.CUSTOMER_ID || item.id || "";
+      const customerName = item.CUSTOMER_NAME || item.customerName || "";
+      const phone = item.CUSTOMER_PHONE || item.WHATSAPP_NUMBER || item.PHONE_NUMBER || "";
+      const regionName = item.REGION || item.REGION_NAME || item.region || "";
+      const routeNo = item.ROUTE_NUMBER || item.ROUTE || item.route || "";
+      const addedByName = item.ADDED_BY_NAME || item.addedByName || "";
+
+      let dtStr = item.ADDED_BY_DATE || item.addedByDate || "";
+      if (dtStr && typeof dtStr === 'string' && dtStr.includes('T')) {
+        try {
+          const d = new Date(dtStr);
+          dtStr = d.toLocaleString();
+        } catch (_) { }
+      }
+
+      let reqPrice = 0.0;
+      if (item.REJECTED_CUSTOMER_PRICE && Number(item.REJECTED_CUSTOMER_PRICE) > 0) {
+        reqPrice = Number(item.REJECTED_CUSTOMER_PRICE);
+      } else if (item.DISCOUNT_PRICE && Number(item.DISCOUNT_PRICE) > 0) {
+        reqPrice = Number(item.DISCOUNT_PRICE);
+      } else if (item.REQUESTED_PRICE && Number(item.REQUESTED_PRICE) > 0) {
+        reqPrice = Number(item.REQUESTED_PRICE);
+      } else if (item.requestedPrice && Number(item.requestedPrice) > 0) {
+        reqPrice = Number(item.requestedPrice);
+      } else if (item.NEW_PRICE && Number(item.NEW_PRICE) > 0) {
+        reqPrice = Number(item.NEW_PRICE);
+      } else {
+        reqPrice = Number(item.CUSTOMER_PRICE || item.currentPrice || 0.0);
+      }
+
+      let appPrice = 0.0;
+      if (item.APPROVED_PRICE && Number(item.APPROVED_PRICE) > 0) {
+        appPrice = Number(item.APPROVED_PRICE);
+      } else if (item.approvedPrice && Number(item.approvedPrice) > 0) {
+        appPrice = Number(item.approvedPrice);
+      } else if (item.APPROVED_AMOUNT && Number(item.APPROVED_AMOUNT) > 0) {
+        appPrice = Number(item.APPROVED_AMOUNT);
+      } else if (itemStatus === 'APPROVED') {
+        appPrice = reqPrice;
+      }
+
+      const appByName = item.APPROVED_BY_NAME || item.approvedByName || item.REJECTED_BY_NAME || item.rejectedByName || "—";
+      let appDateStr = item.APPROVED_DATE || item.approvedDate || item.REJECTED_DATE || item.rejectedDate || "—";
+      if (appDateStr && typeof appDateStr === 'string' && appDateStr.includes('T')) {
+        try {
+          const d = new Date(appDateStr);
+          appDateStr = d.toLocaleString();
+        } catch (_) { }
+      }
+
+      const rowData = {
+        sl: index + 1,
+        dateTime: dtStr,
+        region: regionName,
+        route: routeNo,
+        addedByName: addedByName,
+        customerCode: customerCode,
+        customerName: customerName,
+        phone: phone,
+        requestedPrice: reqPrice.toFixed(2),
+        status: itemStatus,
+      };
+
+      if (!isWater) {
+        rowData.productName = item.productName || item.PRODUCT_NAME || "—";
+      }
+
+      if (isApproved) {
+        rowData.approvedPrice = appPrice.toFixed(2);
+      }
+
+      if (!isPending) {
+        rowData.approvedByName = appByName;
+        rowData.approvedDate = appDateStr;
+      }
+
+      sheet.addRow(rowData);
+    });
+
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename=price_request_report_${type.toLowerCase()}_${status.toLowerCase()}.xlsx`
+    );
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in Price request report BigQuery excel:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
 });
 
 app.get("/api/admin/service-agreements-report-bigquery", async (req, res) => {
@@ -5211,7 +5211,7 @@ app.all("/api/admin/dsr-clearance-report-bigquery/excel", async (req, res) => {
       { header: "Phone Number", key: "phone", width: 18 },
       { header: "Service Day", key: "serviceDay", width: 18 },
       { header: "DSR Bottles", key: "dsrBottles", width: 14 },
-      { header: "Address", key: "address", width: 26 },
+      { header: "Location", key: "location", width: 26 },
       { header: "Building Name", key: "buildingName", width: 22 },
       { header: "Building Number", key: "buildingNumber", width: 18 },
       { header: "Floor", key: "floor", width: 12 },
@@ -5226,14 +5226,29 @@ app.all("/api/admin/dsr-clearance-report-bigquery/excel", async (req, res) => {
     });
 
     const fmtDate = (dVal) => {
-      if (!dVal) return "-";
+      if (!dVal && dVal !== 0) return "-";
       let dt = null;
-      if (typeof dVal === "object" && dVal._seconds) {
-        dt = new Date(dVal._seconds * 1000);
+      if (typeof dVal === "object" && dVal !== null) {
+        if (dVal._seconds !== undefined && dVal._seconds !== null) {
+          dt = new Date(dVal._seconds * 1000);
+        } else if (dVal.seconds !== undefined && dVal.seconds !== null) {
+          dt = new Date(dVal.seconds * 1000);
+        } else if (dVal._milliseconds !== undefined && dVal._milliseconds !== null) {
+          dt = new Date(dVal._milliseconds);
+        } else if (dVal.milliseconds !== undefined && dVal.milliseconds !== null) {
+          dt = new Date(dVal.milliseconds);
+        } else if (typeof dVal.toDate === "function") {
+          dt = dVal.toDate();
+        }
       } else if (typeof dVal === "number") {
-        dt = new Date(dVal);
+        dt = dVal > 10000000000 ? new Date(dVal) : new Date(dVal * 1000);
       } else if (typeof dVal === "string") {
-        dt = new Date(dVal);
+        const num = Number(dVal);
+        if (!isNaN(num) && dVal.trim().length >= 10 && !dVal.includes("-") && !dVal.includes("/")) {
+          dt = num > 10000000000 ? new Date(num) : new Date(num * 1000);
+        } else {
+          dt = new Date(dVal);
+        }
       }
       if (dt && !isNaN(dt.getTime())) {
         const dd = String(dt.getDate()).padStart(2, "0");
@@ -5289,8 +5304,21 @@ app.all("/api/admin/dsr-clearance-report-bigquery/excel", async (req, res) => {
 
       const serviceDayRaw = report.DELIVERY_DAY || report.SERVICE_DAY || report.serviceDay;
       const serviceDay = Array.isArray(serviceDayRaw) ? serviceDayRaw.join(", ") : String(serviceDayRaw || "-");
-      const address = [report.LOCATION, report.STREET_NAME, report.MAIN_ROAD].filter(Boolean).join(", ") || report.LOCATION || "-";
-      const dateTimeStr = fmtDate(report.DSR_CLEAREDDATE);
+      const location = [report.LOCATION, report.STREET_NAME, report.MAIN_ROAD].filter(Boolean).join(", ") || report.LOCATION || "-";
+      const rawDate =
+        report.DSR_CLEAREDDATE ??
+        report.DSR_CLEAREDDATE_MILLIS ??
+        report.DSR_CLEARED_DATE ??
+        report.dsrClearedDate ??
+        report.REQUEST_ADDED_DATE ??
+        report.REQUEST_ADDED_DATE_MILLIS ??
+        report.requestAddedDate ??
+        report.ADDED_DATE ??
+        report.ADDED_DATE_MILLIS ??
+        report.addedDate ??
+        report.CREATED_AT ??
+        report.CREATED_AT_MILLIS;
+      const dateTimeStr = fmtDate(rawDate);
 
       for (let i = 0; i < productRows.length; i++) {
         if (i === 0) {
@@ -5309,7 +5337,7 @@ app.all("/api/admin/dsr-clearance-report-bigquery/excel", async (req, res) => {
             phone: String(report.CUSTOMER_PHONE || report.PHONE_NUMBER || report.customerPhone || "-"),
             serviceDay: serviceDay,
             dsrBottles: Number(report.DSR_BOTTLES || report.dsrBottle || 0),
-            address: address,
+            location: location,
             buildingName: String(report.BUILDING_NAME || report.buildingName || "-"),
             buildingNumber: String(report.BUILDING_NUMBER || report.buildingNumber || "-"),
             floor: String(report.FLOOR || report.floor || "-"),
@@ -5333,7 +5361,7 @@ app.all("/api/admin/dsr-clearance-report-bigquery/excel", async (req, res) => {
             phone: "",
             serviceDay: "",
             dsrBottles: "",
-            address: "",
+            location: "",
             buildingName: "",
             buildingNumber: "",
             floor: "",
