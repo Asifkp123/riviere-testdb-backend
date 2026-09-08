@@ -1,4 +1,4 @@
-const fetchDsrClearanceReportBigQuery = require('./admin/fetchDsrClearanceReportBigQuery');
+﻿const fetchDsrClearanceReportBigQuery = require('./admin/fetchDsrClearanceReportBigQuery');
 const { fetchExistingCustomersBigQuery } = require("./admin/fetchExistingCustomersBigQuery");
 const { fetchFocRequestReportBigQuery } = require("./admin/fetchFocRequestReportBigQuery");
 const { fetchPriceRequestReportBigQuery } = require("./admin/fetchPriceRequestReportBigQuery");
@@ -136,6 +136,7 @@ const fetchServiceReportBigQuery = require("./admin/fetchServiceReportBigQuery")
 const fetchComplaintReportBigQuery = require("./admin/fetchComplaintReportBigQuery");
 
 const fetchCompanyAdjustmentReportBigQuery = require("./admin/fetchCompanyAdjustmentReportBigQuery");
+const fetchLostAdjustmentReportBigQuery = require("./admin/fetchLostAdjustmentReportBigQuery");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
 const incrementReceiverStockDriverTest = require("./Driver-StockUpdating-Testing/incrementReceiverStockDriver-Test");
@@ -2208,6 +2209,208 @@ app.post("/api/admin/company-adjustment-report-bigquery", async (req, res) => {
     res.status(200).json(result);
   } catch (error) {
     console.error("Error in company adjustment report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/admin/lost-adjustment-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchLostAdjustmentReportBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in lost adjustment report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/admin/lost-adjustment-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchLostAdjustmentReportBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in lost adjustment report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.all("/api/admin/lost-adjustment-report-bigquery/excel", async (req, res) => {
+  try {
+    const params = { ...(req.query || {}), ...(req.body || {}) };
+    const result = await fetchLostAdjustmentReportBigQuery({
+      ...params,
+      isExport: true,
+    });
+
+    const excelDataList = result.data || [];
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Lost Adjustment Report");
+
+    const pick = (obj, keys) => {
+      for (const k of keys) {
+        if (obj && obj[k] !== undefined && obj[k] !== null && obj[k] !== "") {
+          return obj[k];
+        }
+      }
+      return undefined;
+    };
+
+    const pickStr = (obj, keys) => {
+      const v = pick(obj, keys);
+      return v === undefined ? "-" : String(v).trim();
+    };
+
+    const fmtDate = (dLike) => {
+      if (!dLike) return "-";
+      let d;
+      if (typeof dLike === "object") {
+        if (typeof dLike.toDate === "function") {
+          d = dLike.toDate();
+        } else if (dLike._seconds !== undefined) {
+          d = new Date(Number(dLike._seconds) * 1000);
+        } else if (dLike.seconds !== undefined) {
+          d = new Date(Number(dLike.seconds) * 1000);
+        } else if (dLike._nanoseconds !== undefined && dLike._seconds === undefined) {
+          d = new Date(Math.floor(Number(dLike._nanoseconds) / 1000000));
+        }
+      }
+      if (!d) {
+        if (typeof dLike === "number" || (typeof dLike === "string" && /^\d+$/.test(dLike))) {
+          const num = Number(dLike);
+          d = new Date(num < 10000000000 ? num * 1000 : num);
+        } else {
+          d = new Date(dLike);
+        }
+      }
+      if (!d || isNaN(d.getTime())) return "-";
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const yyyy = d.getFullYear();
+      let hours = d.getHours();
+      const minutes = String(d.getMinutes()).padStart(2, "0");
+      const ampm = hours >= 12 ? "PM" : "AM";
+      hours = hours % 12;
+      if (hours === 0) hours = 12;
+      return `${dd}-${mm}-${yyyy} ${String(hours).padStart(2, "0")}:${minutes} ${ampm}`;
+    };
+
+    sheet.columns = [
+      { header: "SL", key: "sl", width: 8 },
+      { header: "Date & Time", key: "dateTime", width: 22 },
+      { header: "Region", key: "region", width: 18 },
+      { header: "Route", key: "route", width: 14 },
+      { header: "Staff Type", key: "staffType", width: 18 },
+      { header: "Staff Name", key: "staffName", width: 22 },
+      { header: "Customer Type", key: "customerType", width: 20 },
+      { header: "Customer Name", key: "customerName", width: 24 },
+      { header: "Customer ID", key: "customerId", width: 18 },
+      { header: "Phone Number", key: "phone", width: 18 },
+      { header: "Service Day", key: "serviceDay", width: 18 },
+      { header: "Product", key: "product", width: 24 },
+      { header: "Quantity", key: "quantity", width: 14 },
+    ];
+
+    sheet.getRow(1).eachCell((cell) => {
+      cell.font = { bold: true };
+      cell.alignment = { vertical: "middle", horizontal: "center" };
+    });
+
+    let slCount = 1;
+    excelDataList.forEach((doc) => {
+      const serviceDayRaw = pick(doc, ["DELIVERY_DAY", "DELIVERY_DAYS", "SERVICE_DAY", "SERVICE_DAYS", "serviceDay"]);
+      let serviceDayStr = "-";
+      if (Array.isArray(serviceDayRaw)) {
+        serviceDayStr = serviceDayRaw.filter(Boolean).join(", ");
+      } else if (serviceDayRaw) {
+        if (typeof serviceDayRaw === "string" && serviceDayRaw.startsWith("[")) {
+          try {
+            const parsed = JSON.parse(serviceDayRaw);
+            if (Array.isArray(parsed)) serviceDayStr = parsed.join(", ");
+            else serviceDayStr = String(serviceDayRaw);
+          } catch (e) {
+            serviceDayStr = String(serviceDayRaw);
+          }
+        } else {
+          serviceDayStr = String(serviceDayRaw);
+        }
+      }
+
+      const dateTimeStr = fmtDate(pick(doc, ["CREATED_AT", "CREATED_AT_MILLIS", "TIME_MILLIS", "ADDED_DATE", "ADDED_DATE_MILLIS", "DATE"]));
+
+      const rawProducts = doc.LOST_PRODUCTS_NOT_GIVEN || doc.LOST_PRODUCTS || doc.PRODUCTS;
+      let productList = [];
+      if (rawProducts && typeof rawProducts === "object") {
+        if (Array.isArray(rawProducts)) {
+          productList = rawProducts;
+        } else {
+          productList = Object.entries(rawProducts).map(([key, val]) => ({
+            PRODUCT_ID: key,
+            ...(typeof val === "object" ? val : { PRODUCT_NAME: key, QUANTITY: val }),
+          }));
+        }
+      }
+
+      if (productList.length === 0) {
+        sheet.addRow({
+          sl: slCount++,
+          dateTime: dateTimeStr,
+          region: pickStr(doc, ["REGION", "region"]),
+          route: pickStr(doc, ["ROUTE_NUMBER", "ROUTE", "route"]),
+          staffType: pickStr(doc, ["ADDED_ADMIN_TYPE", "STAFF_TYPE", "staffType", "staff"]),
+          staffName: pickStr(doc, ["ADDED_BY_NAME", "SALES_EXECUTIVE", "STAFF_NAME", "staffName"]),
+          customerType: pickStr(doc, ["CUSTOMER_CATEGORY", "CUSTOMER_TYPE", "customerType"]),
+          customerName: pickStr(doc, ["CUSTOMER_NAME", "customerName"]),
+          customerId: pickStr(doc, ["CUSTOMER_ID", "customerId"]),
+          phone: pickStr(doc, ["CUSTOMER_PHONE", "PHONE_NUMBER", "phoneNumber"]),
+          serviceDay: serviceDayStr,
+          product: "-",
+          quantity: "-",
+        });
+      } else {
+        productList.forEach((prod, pIdx) => {
+          sheet.addRow({
+            sl: pIdx === 0 ? slCount++ : "",
+            dateTime: pIdx === 0 ? dateTimeStr : "",
+            region: pIdx === 0 ? pickStr(doc, ["REGION", "region"]) : "",
+            route: pIdx === 0 ? pickStr(doc, ["ROUTE_NUMBER", "ROUTE", "route"]) : "",
+            staffType: pIdx === 0 ? pickStr(doc, ["ADDED_ADMIN_TYPE", "STAFF_TYPE", "staffType", "staff"]) : "",
+            staffName: pIdx === 0 ? pickStr(doc, ["ADDED_BY_NAME", "SALES_EXECUTIVE", "STAFF_NAME", "staffName"]) : "",
+            customerType: pIdx === 0 ? pickStr(doc, ["CUSTOMER_CATEGORY", "CUSTOMER_TYPE", "customerType"]) : "",
+            customerName: pIdx === 0 ? pickStr(doc, ["CUSTOMER_NAME", "customerName"]) : "",
+            customerId: pIdx === 0 ? pickStr(doc, ["CUSTOMER_ID", "customerId"]) : "",
+            phone: pIdx === 0 ? pickStr(doc, ["CUSTOMER_PHONE", "PHONE_NUMBER", "phoneNumber"]) : "",
+            serviceDay: pIdx === 0 ? serviceDayStr : "",
+            product: pickStr(prod, ["PRODUCT_NAME", "productName", "PRODUCT_ID", "name"]),
+            quantity: Number(pick(prod, ["QUANTITY", "quantity", "NOT_GIVEN_QUANTITY"])) || 0,
+          });
+        });
+      }
+    });
+
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      "attachment; filename=" + "Lost_Adjustment_Report.xlsx"
+    );
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in lost adjustment report BigQuery Excel export:", error);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message });
     }
@@ -5574,8 +5777,8 @@ app.get("/api/admin/complaint-report-bigquery/excel", async (req, res) => {
       const assignedToStaffName = Array.isArray(c.ASSIGNED_STAFF_NAME)
         ? c.ASSIGNED_STAFF_NAME.join(", ")
         : Array.isArray(c.assignedToStaffName)
-        ? c.assignedToStaffName.join(", ")
-        : (c.STAFF_NAME || c.ADDED_ADMIN_NAME || c.ADDED_BY_NAME || "-");
+          ? c.assignedToStaffName.join(", ")
+          : (c.STAFF_NAME || c.ADDED_ADMIN_NAME || c.ADDED_BY_NAME || "-");
 
       return [
         idx + 1,
