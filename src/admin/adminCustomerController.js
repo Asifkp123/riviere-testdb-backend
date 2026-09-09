@@ -155,6 +155,7 @@ async function searchCustomersBigQuery(req, res) {
     const dataSql = `
       SELECT 
         CUSTOMER_ID,
+         CUSTOMER_CODE,   
         CUSTOMER_CODE,
         CUSTOMER_NAME,
         CUSTOMER_PHONE,
