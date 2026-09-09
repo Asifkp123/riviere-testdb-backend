@@ -8,8 +8,8 @@ import uuid
 import json
 
 
-cred = credentials.Certificate(r"C:\Users\hp\Downloads\riviere-a1ff4-firebase-adminsdk-yv9hk-6ac52971b8.json")
-# cred = credentials.Certificate("/Users/mac/Downloads/rahmaniyalatest-firebase-adminsdk-ntwrl-92f47f156c.json")
+# cred = credentials.Certificate(r"C:\Users\hp\Downloads\riviere-a1ff4-firebase-adminsdk-yv9hk-6ac52971b8.json")
+cred = credentials.Certificate("/Users/mac/Downloads/riviere-a1ff4-firebase-adminsdk-yv9hk-6ac52971b8.json")
 # cred = credentials.Certificate("/Users/mac/Downloads/knmapp-dbf25-firebase-adminsdk-fbsvc-21d41c8dbd.json")
 firebase_admin.initialize_app(cred)
 
