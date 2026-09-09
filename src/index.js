@@ -1,4 +1,4 @@
-const fetchDsrClearanceReportBigQuery = require('./admin/fetchDsrClearanceReportBigQuery');
+﻿const fetchDsrClearanceReportBigQuery = require('./admin/fetchDsrClearanceReportBigQuery');
 const { fetchExistingCustomersBigQuery } = require("./admin/fetchExistingCustomersBigQuery");
 const { fetchFocRequestReportBigQuery } = require("./admin/fetchFocRequestReportBigQuery");
 const { fetchPriceRequestReportBigQuery } = require("./admin/fetchPriceRequestReportBigQuery");
@@ -71,6 +71,8 @@ const customerComplaintsExcel = require("./customer-complaints-report-excel");
 const fetchRegionSalesCashSheetSummaryData = require("./cashier_region_report_excel_pdf/downloadRegionSalesReportCashSheetExcel");
 const fetchRegionSalesReportData = require("./cashier_region_report_excel_pdf/downloadRegionSalesReportExcel");
 const companyAdjustmentExcelReport = require("./company-adjustment-report-excel");
+const adminPriceRequestReportExcel = require("./admin/adminPriceRequestReportExcel");
+const adminFocRequestReportExcel = require("./admin/adminFocRequestReportExcel");
 const enquiryReportExcel = require("./new-enquiry-excel");
 const enquiryReportExcelBQ = require("./new-enquiry-excel-bq");
 const phoneOrderReportExcel = require("./phone-order-report-excel-bq");
@@ -136,6 +138,7 @@ const fetchServiceReportBigQuery = require("./admin/fetchServiceReportBigQuery")
 const fetchComplaintReportBigQuery = require("./admin/fetchComplaintReportBigQuery");
 
 const fetchCompanyAdjustmentReportBigQuery = require("./admin/fetchCompanyAdjustmentReportBigQuery");
+const fetchLostAdjustmentReportBigQuery = require("./admin/fetchLostAdjustmentReportBigQuery");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
 const incrementReceiverStockDriverTest = require("./Driver-StockUpdating-Testing/incrementReceiverStockDriver-Test");
@@ -300,6 +303,8 @@ app.use("/api/activities/report", customerCareActivitiesReportExcel);
 app.use("/api/price-foc", priceFocExcel);
 app.use("/api/price-foc-gm", priceFocExcelGM);//sreerag
 app.use("/api/price-foc-admin", priceFocExcelAdmin);
+app.use("/api/admin/price-request-report", adminPriceRequestReportExcel);
+app.use("/api/admin/foc-request-report", adminFocRequestReportExcel);
 
 app.use("/api/settlement-report", settlementReportExcelGM);
 app.use("/api/general-manager/settlement-report", settlementReportExcelGM);
@@ -2214,6 +2219,208 @@ app.post("/api/admin/company-adjustment-report-bigquery", async (req, res) => {
   }
 });
 
+app.get("/api/admin/lost-adjustment-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchLostAdjustmentReportBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in lost adjustment report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/admin/lost-adjustment-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchLostAdjustmentReportBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in lost adjustment report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.all("/api/admin/lost-adjustment-report-bigquery/excel", async (req, res) => {
+  try {
+    const params = { ...(req.query || {}), ...(req.body || {}) };
+    const result = await fetchLostAdjustmentReportBigQuery({
+      ...params,
+      isExport: true,
+    });
+
+    const excelDataList = result.data || [];
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Lost Adjustment Report");
+
+    const pick = (obj, keys) => {
+      for (const k of keys) {
+        if (obj && obj[k] !== undefined && obj[k] !== null && obj[k] !== "") {
+          return obj[k];
+        }
+      }
+      return undefined;
+    };
+
+    const pickStr = (obj, keys) => {
+      const v = pick(obj, keys);
+      return v === undefined ? "-" : String(v).trim();
+    };
+
+    const fmtDate = (dLike) => {
+      if (!dLike) return "-";
+      let d;
+      if (typeof dLike === "object") {
+        if (typeof dLike.toDate === "function") {
+          d = dLike.toDate();
+        } else if (dLike._seconds !== undefined) {
+          d = new Date(Number(dLike._seconds) * 1000);
+        } else if (dLike.seconds !== undefined) {
+          d = new Date(Number(dLike.seconds) * 1000);
+        } else if (dLike._nanoseconds !== undefined && dLike._seconds === undefined) {
+          d = new Date(Math.floor(Number(dLike._nanoseconds) / 1000000));
+        }
+      }
+      if (!d) {
+        if (typeof dLike === "number" || (typeof dLike === "string" && /^\d+$/.test(dLike))) {
+          const num = Number(dLike);
+          d = new Date(num < 10000000000 ? num * 1000 : num);
+        } else {
+          d = new Date(dLike);
+        }
+      }
+      if (!d || isNaN(d.getTime())) return "-";
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const yyyy = d.getFullYear();
+      let hours = d.getHours();
+      const minutes = String(d.getMinutes()).padStart(2, "0");
+      const ampm = hours >= 12 ? "PM" : "AM";
+      hours = hours % 12;
+      if (hours === 0) hours = 12;
+      return `${dd}-${mm}-${yyyy} ${String(hours).padStart(2, "0")}:${minutes} ${ampm}`;
+    };
+
+    sheet.columns = [
+      { header: "SL", key: "sl", width: 8 },
+      { header: "Date & Time", key: "dateTime", width: 22 },
+      { header: "Region", key: "region", width: 18 },
+      { header: "Route", key: "route", width: 14 },
+      { header: "Staff Type", key: "staffType", width: 18 },
+      { header: "Staff Name", key: "staffName", width: 22 },
+      { header: "Customer Type", key: "customerType", width: 20 },
+      { header: "Customer Name", key: "customerName", width: 24 },
+      { header: "Customer ID", key: "customerId", width: 18 },
+      { header: "Phone Number", key: "phone", width: 18 },
+      { header: "Service Day", key: "serviceDay", width: 18 },
+      { header: "Product", key: "product", width: 24 },
+      { header: "Quantity", key: "quantity", width: 14 },
+    ];
+
+    sheet.getRow(1).eachCell((cell) => {
+      cell.font = { bold: true };
+      cell.alignment = { vertical: "middle", horizontal: "center" };
+    });
+
+    let slCount = 1;
+    excelDataList.forEach((doc) => {
+      const serviceDayRaw = pick(doc, ["DELIVERY_DAY", "DELIVERY_DAYS", "SERVICE_DAY", "SERVICE_DAYS", "serviceDay"]);
+      let serviceDayStr = "-";
+      if (Array.isArray(serviceDayRaw)) {
+        serviceDayStr = serviceDayRaw.filter(Boolean).join(", ");
+      } else if (serviceDayRaw) {
+        if (typeof serviceDayRaw === "string" && serviceDayRaw.startsWith("[")) {
+          try {
+            const parsed = JSON.parse(serviceDayRaw);
+            if (Array.isArray(parsed)) serviceDayStr = parsed.join(", ");
+            else serviceDayStr = String(serviceDayRaw);
+          } catch (e) {
+            serviceDayStr = String(serviceDayRaw);
+          }
+        } else {
+          serviceDayStr = String(serviceDayRaw);
+        }
+      }
+
+      const dateTimeStr = fmtDate(pick(doc, ["CREATED_AT", "CREATED_AT_MILLIS", "TIME_MILLIS", "ADDED_DATE", "ADDED_DATE_MILLIS", "DATE"]));
+
+      const rawProducts = doc.LOST_PRODUCTS_NOT_GIVEN || doc.LOST_PRODUCTS || doc.PRODUCTS;
+      let productList = [];
+      if (rawProducts && typeof rawProducts === "object") {
+        if (Array.isArray(rawProducts)) {
+          productList = rawProducts;
+        } else {
+          productList = Object.entries(rawProducts).map(([key, val]) => ({
+            PRODUCT_ID: key,
+            ...(typeof val === "object" ? val : { PRODUCT_NAME: key, QUANTITY: val }),
+          }));
+        }
+      }
+
+      if (productList.length === 0) {
+        sheet.addRow({
+          sl: slCount++,
+          dateTime: dateTimeStr,
+          region: pickStr(doc, ["REGION", "region"]),
+          route: pickStr(doc, ["ROUTE_NUMBER", "ROUTE", "route"]),
+          staffType: pickStr(doc, ["ADDED_ADMIN_TYPE", "STAFF_TYPE", "staffType", "staff"]),
+          staffName: pickStr(doc, ["ADDED_BY_NAME", "SALES_EXECUTIVE", "STAFF_NAME", "staffName"]),
+          customerType: pickStr(doc, ["CUSTOMER_CATEGORY", "CUSTOMER_TYPE", "customerType"]),
+          customerName: pickStr(doc, ["CUSTOMER_NAME", "customerName"]),
+          customerId: pickStr(doc, ["CUSTOMER_ID", "customerId"]),
+          phone: pickStr(doc, ["CUSTOMER_PHONE", "PHONE_NUMBER", "phoneNumber"]),
+          serviceDay: serviceDayStr,
+          product: "-",
+          quantity: "-",
+        });
+      } else {
+        productList.forEach((prod, pIdx) => {
+          sheet.addRow({
+            sl: pIdx === 0 ? slCount++ : "",
+            dateTime: pIdx === 0 ? dateTimeStr : "",
+            region: pIdx === 0 ? pickStr(doc, ["REGION", "region"]) : "",
+            route: pIdx === 0 ? pickStr(doc, ["ROUTE_NUMBER", "ROUTE", "route"]) : "",
+            staffType: pIdx === 0 ? pickStr(doc, ["ADDED_ADMIN_TYPE", "STAFF_TYPE", "staffType", "staff"]) : "",
+            staffName: pIdx === 0 ? pickStr(doc, ["ADDED_BY_NAME", "SALES_EXECUTIVE", "STAFF_NAME", "staffName"]) : "",
+            customerType: pIdx === 0 ? pickStr(doc, ["CUSTOMER_CATEGORY", "CUSTOMER_TYPE", "customerType"]) : "",
+            customerName: pIdx === 0 ? pickStr(doc, ["CUSTOMER_NAME", "customerName"]) : "",
+            customerId: pIdx === 0 ? pickStr(doc, ["CUSTOMER_ID", "customerId"]) : "",
+            phone: pIdx === 0 ? pickStr(doc, ["CUSTOMER_PHONE", "PHONE_NUMBER", "phoneNumber"]) : "",
+            serviceDay: pIdx === 0 ? serviceDayStr : "",
+            product: pickStr(prod, ["PRODUCT_NAME", "productName", "PRODUCT_ID", "name"]),
+            quantity: Number(pick(prod, ["QUANTITY", "quantity", "NOT_GIVEN_QUANTITY"])) || 0,
+          });
+        });
+      }
+    });
+
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      "attachment; filename=" + "Lost_Adjustment_Report.xlsx"
+    );
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in lost adjustment report BigQuery Excel export:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
 app.get("/api/admin/foc-request-report-bigquery", async (req, res) => {
   try {
     const result = await fetchFocRequestReportBigQuery({
@@ -2244,166 +2451,8 @@ app.post("/api/admin/foc-request-report-bigquery", async (req, res) => {
   }
 });
 
-app.get("/api/admin/foc-request-report-bigquery/excel", async (req, res) => {
-  try {
-    const {
-      type = "FOC",
-      status = "ALL",
-      region,
-      route,
-      staffType,
-      staffName,
-      startDate,
-      endDate,
-      fromDate,
-      toDate,
-      searchText,
-      queryText,
-    } = req.query;
-
-    const result = await fetchFocRequestReportBigQuery({
-      type,
-      status,
-      region,
-      route,
-      staffType,
-      staffName,
-      startDate: startDate || fromDate,
-      endDate: endDate || toDate,
-      searchText: searchText || queryText,
-      isExport: true,
-    });
-
-    const exportList = result.data || [];
-    const isApproved = status.toUpperCase() === 'APPROVED';
-    const isRejected = status.toUpperCase() === 'REJECTED';
-    const isPending = status.toUpperCase() === 'PENDING';
-
-    const staffDateHeaderName = isRejected
-      ? 'Rejected Staff Name'
-      : isApproved
-        ? 'Approved Staff Name'
-        : 'Staff Name';
-
-    const staffDateTimeHeaderName = isRejected
-      ? 'Rejected Date & Time'
-      : isApproved
-        ? 'Approved Date & Time'
-        : 'Date & Time';
-
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet(`${type} Report`);
-
-    let columns = [];
-    if (type === 'PET_BOTTLE_FOC') {
-      columns = [
-        { header: 'SL', key: 'sl', width: 8 },
-        { header: 'Customer Code', key: 'customerCode', width: 18 },
-        { header: 'Customer', key: 'customerName', width: 25 },
-        { header: 'Phone', key: 'phone', width: 18 },
-        { header: 'Region', key: 'region', width: 18 },
-        { header: 'Route', key: 'route', width: 15 },
-        { header: 'Product', key: 'product', width: 25 },
-        { header: 'FOC Qty', key: 'focQty', width: 12 },
-        { header: 'Added By', key: 'addedBy', width: 22 },
-        { header: 'Date', key: 'date', width: 18 },
-      ];
-    } else {
-      columns = [
-        { header: 'SL', key: 'sl', width: 8 },
-        { header: 'Customer Code', key: 'customerCode', width: 18 },
-        { header: 'Customer', key: 'customerName', width: 25 },
-        { header: 'Phone', key: 'phone', width: 18 },
-        { header: 'Region', key: 'region', width: 18 },
-        { header: 'Route', key: 'route', width: 15 },
-        { header: 'Bottles', key: 'bottles', width: 12 },
-        { header: 'Added By', key: 'addedBy', width: 22 },
-        { header: 'Date', key: 'date', width: 18 },
-      ];
-    }
-
-    if (isApproved) {
-      columns.push({ header: 'Approved Price', key: 'approvedPrice', width: 16 });
-    }
-    if (!isPending) {
-      columns.push({ header: staffDateHeaderName, key: 'staffName', width: 22 });
-      columns.push({ header: staffDateTimeHeaderName, key: 'staffDateTime', width: 22 });
-    }
-    columns.push({ header: 'Status', key: 'status', width: 14 });
-
-    sheet.columns = columns;
-
-    sheet.getRow(1).eachCell((cell) => {
-      cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
-      cell.fill = {
-        type: "pattern",
-        pattern: "solid",
-        fgColor: { argb: "FF304BA5" },
-      };
-      cell.alignment = { horizontal: "center", vertical: "middle" };
-    });
-
-    exportList.forEach((item, index) => {
-      const itemStatus = (item.STATUS || item.status || "PENDING").toString().toUpperCase();
-      const customerCode = item.CUSTOMER_CODE || item.CUSTOMER_ID || item.id || "";
-      const customerName = item.CUSTOMER_NAME || item.customerName || "";
-      const phone = item.CUSTOMER_PHONE || item.WHATSAPP_NUMBER || item.PHONE_NUMBER || "";
-      const region = item.REGION || item.region || "";
-      const route = item.ROUTE_NUMBER || item.ROUTE || "";
-      const addedBy = item.ADDED_BY_NAME || item.addedByName || "";
-      const date = item.ADDED_DATE || item.addedDate || "";
-
-      const rowData = {
-        sl: index + 1,
-        customerCode,
-        customerName,
-        phone,
-        region,
-        route,
-        addedBy,
-        date,
-        status: itemStatus,
-      };
-
-      if (type === 'PET_BOTTLE_FOC') {
-        const products = item.PET_BOTTLE_PRODUCTS || item.petBottleProducts || {};
-        const pNames = Object.values(products).map(p => p.NAME || "").filter(Boolean).join(", ");
-        const totalQty = Object.values(products).reduce((sum, p) => sum + (Number(p.FOC_QUANTITY) || 0), 0);
-        rowData.product = pNames;
-        rowData.focQty = totalQty;
-      } else {
-        rowData.bottles = Number(item.NUMBER_OF_BOTTLES) || 0;
-      }
-
-      if (isApproved) {
-        rowData.approvedPrice = item.APPROVED_PRICE || item.approvedPrice || "0.00";
-      }
-      if (!isPending) {
-        rowData.staffName = item.APPROVED_BY_NAME || item.approvedByName || item.REJECTED_BY_NAME || "";
-        rowData.staffDateTime = item.APPROVED_DATE || item.approvedDate || item.REJECTED_DATE || "";
-      }
-
-      sheet.addRow(rowData);
-    });
-
-    res.setHeader(
-      "Content-Type",
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    );
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename=foc_request_report_${type.toLowerCase()}_${status.toLowerCase()}.xlsx`
-    );
-
-    await workbook.xlsx.write(res);
-    res.end();
-  } catch (error) {
-    console.error("Error in FOC request report BigQuery excel:", error);
-    if (!res.headersSent) {
-      res.status(500).json({ success: false, message: error.message });
-    }
-  }
-});
+app.get("/api/admin/foc-request-report-bigquery/excel", (req, res) => adminFocRequestReportExcel.generateFocRequestReportExcel(req, res));
+app.get("/api/admin/foc-request-report/excel", (req, res) => adminFocRequestReportExcel.generateFocRequestReportExcel(req, res));
 
 app.get("/api/admin/price-request-report-bigquery", async (req, res) => {
   try {
@@ -2435,186 +2484,8 @@ app.post("/api/admin/price-request-report-bigquery", async (req, res) => {
   }
 });
 
-app.get("/api/admin/price-request-report-bigquery/excel", async (req, res) => {
-  try {
-    const {
-      type = "WATER_PRICE",
-      status = "ALL",
-      region,
-      route,
-      staffType,
-      staffName,
-      startDate,
-      endDate,
-      fromDate,
-      toDate,
-      searchText,
-      queryText,
-    } = req.query;
-
-    const result = await fetchPriceRequestReportBigQuery({
-      type,
-      status,
-      region,
-      route,
-      staffType,
-      staffName,
-      startDate: startDate || fromDate,
-      endDate: endDate || toDate,
-      searchText: searchText || queryText,
-      isExport: true,
-    });
-
-    const exportList = result.data || [];
-    const isApproved = status.toUpperCase() === 'APPROVED';
-    const isRejected = status.toUpperCase() === 'REJECTED';
-    const isPending = status.toUpperCase() === 'PENDING';
-    const isWater = type === 'WATER_PRICE' || type === 'WATER';
-
-    const staffHeaderName = isRejected
-      ? 'Rejected Staff Name'
-      : isApproved
-        ? 'Approved Staff Name'
-        : 'Staff Name';
-
-    const staffDateTimeHeaderName = isRejected
-      ? 'Rejected Date & Time'
-      : isApproved
-        ? 'Approved Date & Time'
-        : 'Date & Time';
-
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet(isWater ? 'Water Price Requests' : 'Pet Bottle Price Requests');
-
-    let columns = [
-      { header: 'SL', key: 'sl', width: 8 },
-      { header: 'Date & Time', key: 'dateTime', width: 22 },
-      { header: 'Region', key: 'region', width: 18 },
-      { header: 'Route', key: 'route', width: 15 },
-      { header: 'Staff Name', key: 'addedByName', width: 22 },
-      { header: 'Customer ID', key: 'customerCode', width: 18 },
-      { header: 'Customer Name', key: 'customerName', width: 25 },
-      { header: 'Phone', key: 'phone', width: 18 },
-    ];
-
-    if (!isWater) {
-      columns.push({ header: 'Product', key: 'productName', width: 22 });
-    }
-
-    columns.push({ header: 'Requested Price', key: 'requestedPrice', width: 16 });
-
-    if (isApproved) {
-      columns.push({ header: 'Approved Price', key: 'approvedPrice', width: 16 });
-    }
-
-    if (!isPending) {
-      columns.push({ header: staffHeaderName, key: 'approvedByName', width: 22 });
-      columns.push({ header: staffDateTimeHeaderName, key: 'approvedDate', width: 22 });
-    }
-
-    columns.push({ header: 'Status', key: 'status', width: 14 });
-
-    sheet.columns = columns;
-
-    exportList.forEach((item, index) => {
-      const itemStatus = (item.APPROVAL_STATUS || item.approvalStatus || "PENDING").toString().toUpperCase();
-      const customerCode = item.CUSTOMER_CODE || item.CUSTOMER_ID || item.id || "";
-      const customerName = item.CUSTOMER_NAME || item.customerName || "";
-      const phone = item.CUSTOMER_PHONE || item.WHATSAPP_NUMBER || item.PHONE_NUMBER || "";
-      const regionName = item.REGION || item.REGION_NAME || item.region || "";
-      const routeNo = item.ROUTE_NUMBER || item.ROUTE || item.route || "";
-      const addedByName = item.ADDED_BY_NAME || item.addedByName || "";
-
-      let dtStr = item.ADDED_BY_DATE || item.addedByDate || "";
-      if (dtStr && typeof dtStr === 'string' && dtStr.includes('T')) {
-        try {
-          const d = new Date(dtStr);
-          dtStr = d.toLocaleString();
-        } catch (_) { }
-      }
-
-      let reqPrice = 0.0;
-      if (item.REJECTED_CUSTOMER_PRICE && Number(item.REJECTED_CUSTOMER_PRICE) > 0) {
-        reqPrice = Number(item.REJECTED_CUSTOMER_PRICE);
-      } else if (item.DISCOUNT_PRICE && Number(item.DISCOUNT_PRICE) > 0) {
-        reqPrice = Number(item.DISCOUNT_PRICE);
-      } else if (item.REQUESTED_PRICE && Number(item.REQUESTED_PRICE) > 0) {
-        reqPrice = Number(item.REQUESTED_PRICE);
-      } else if (item.requestedPrice && Number(item.requestedPrice) > 0) {
-        reqPrice = Number(item.requestedPrice);
-      } else if (item.NEW_PRICE && Number(item.NEW_PRICE) > 0) {
-        reqPrice = Number(item.NEW_PRICE);
-      } else {
-        reqPrice = Number(item.CUSTOMER_PRICE || item.currentPrice || 0.0);
-      }
-
-      let appPrice = 0.0;
-      if (item.APPROVED_PRICE && Number(item.APPROVED_PRICE) > 0) {
-        appPrice = Number(item.APPROVED_PRICE);
-      } else if (item.approvedPrice && Number(item.approvedPrice) > 0) {
-        appPrice = Number(item.approvedPrice);
-      } else if (item.APPROVED_AMOUNT && Number(item.APPROVED_AMOUNT) > 0) {
-        appPrice = Number(item.APPROVED_AMOUNT);
-      } else if (itemStatus === 'APPROVED') {
-        appPrice = reqPrice;
-      }
-
-      const appByName = item.APPROVED_BY_NAME || item.approvedByName || item.REJECTED_BY_NAME || item.rejectedByName || "—";
-      let appDateStr = item.APPROVED_DATE || item.approvedDate || item.REJECTED_DATE || item.rejectedDate || "—";
-      if (appDateStr && typeof appDateStr === 'string' && appDateStr.includes('T')) {
-        try {
-          const d = new Date(appDateStr);
-          appDateStr = d.toLocaleString();
-        } catch (_) { }
-      }
-
-      const rowData = {
-        sl: index + 1,
-        dateTime: dtStr,
-        region: regionName,
-        route: routeNo,
-        addedByName: addedByName,
-        customerCode: customerCode,
-        customerName: customerName,
-        phone: phone,
-        requestedPrice: reqPrice.toFixed(2),
-        status: itemStatus,
-      };
-
-      if (!isWater) {
-        rowData.productName = item.productName || item.PRODUCT_NAME || "—";
-      }
-
-      if (isApproved) {
-        rowData.approvedPrice = appPrice.toFixed(2);
-      }
-
-      if (!isPending) {
-        rowData.approvedByName = appByName;
-        rowData.approvedDate = appDateStr;
-      }
-
-      sheet.addRow(rowData);
-    });
-
-    res.setHeader(
-      "Content-Type",
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    );
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename=price_request_report_${type.toLowerCase()}_${status.toLowerCase()}.xlsx`
-    );
-
-    await workbook.xlsx.write(res);
-    res.end();
-  } catch (error) {
-    console.error("Error in Price request report BigQuery excel:", error);
-    if (!res.headersSent) {
-      res.status(500).json({ success: false, message: error.message });
-    }
-  }
-});
+app.get("/api/admin/price-request-report-bigquery/excel", (req, res) => adminPriceRequestReportExcel.generatePriceRequestReportExcel(req, res));
+app.get("/api/admin/price-request-report/excel", (req, res) => adminPriceRequestReportExcel.generatePriceRequestReportExcel(req, res));
 
 app.get("/api/admin/service-agreements-report-bigquery", async (req, res) => {
   try {
@@ -5574,8 +5445,8 @@ app.get("/api/admin/complaint-report-bigquery/excel", async (req, res) => {
       const assignedToStaffName = Array.isArray(c.ASSIGNED_STAFF_NAME)
         ? c.ASSIGNED_STAFF_NAME.join(", ")
         : Array.isArray(c.assignedToStaffName)
-        ? c.assignedToStaffName.join(", ")
-        : (c.STAFF_NAME || c.ADDED_ADMIN_NAME || c.ADDED_BY_NAME || "-");
+          ? c.assignedToStaffName.join(", ")
+          : (c.STAFF_NAME || c.ADDED_ADMIN_NAME || c.ADDED_BY_NAME || "-");
 
       return [
         idx + 1,
