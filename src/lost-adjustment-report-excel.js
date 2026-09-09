@@ -1,22 +1,23 @@
-const express = require('express');
-const admin = require('firebase-admin');
+﻿const express = require('express');
+const fetchLostAdjustmentReportBigQuery = require('./admin/fetchLostAdjustmentReportBigQuery');
 
 const router = express.Router();
-
-// ---------------- FIREBASE ADMIN INIT ----------------
-// Assumes admin.initializeApp() was already called in your main server file.
-// If not, initialize here with your service account credentials:
-// admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
-
-const db = admin.firestore();
-const COLLECTION_NAME = 'CUSTOMER_CARE_LOGS';
-
 
 function fmtDateTime(value) {
   if (!value) return '';
 
-  // Firestore Timestamp object → convert to JS Date first
-  const d = value?.toDate ? value.toDate() : new Date(value);
+  let d;
+  if (typeof value === 'object') {
+    if (value._seconds !== undefined) d = new Date(value._seconds * 1000);
+    else if (value.seconds !== undefined) d = new Date(value.seconds * 1000);
+    else if (typeof value.toDate === 'function') d = value.toDate();
+    else d = new Date(value);
+  } else if (typeof value === 'number') {
+    d = new Date(value < 10000000000 ? value * 1000 : value);
+  } else {
+    d = new Date(value);
+  }
+
   if (Number.isNaN(d.getTime())) return '';
 
   const dd = String(d.getDate()).padStart(2, '0');
@@ -29,6 +30,7 @@ function fmtDateTime(value) {
   hh = hh === 0 ? 12 : hh;
   return `${dd}-${mm}-${yyyy} ${String(hh).padStart(2, '0')}:${min} ${ampm}`;
 }
+
 // ---------------- DEFENSIVE FIELD PICKER ----------------
 function pick(obj, keys) {
   for (const k of keys) {
@@ -42,86 +44,6 @@ function pick(obj, keys) {
 function pickStr(obj, keys) {
   const v = pick(obj, keys);
   return v === undefined ? '' : String(v);
-}
-
-// ---------------- BUILD FIRESTORE QUERY (EQUIVALENT OF buildFilters) ----------------
-function buildFirestoreQuery(params) {
-  const {
-    regionQuery,
-    customerTypeQuery,
-    routeNumber,
-    deliveryDay,
-    staff,
-    staffType,
-    fromDate,
-    toDate,
-  } = params;
-
-  let ref = db.collection(COLLECTION_NAME);
-
-  // Fixed filters (always applied, same as original)
-  ref = ref.where('FROM', '==', 'LOST_ADJUSTMENT');
-  ref = ref.where('CALLED_STATUS', '==', 'Completed');
-  ref = ref.where('CALL_TYPE', '==', 'LostAdjustment');
-
-  if (regionQuery && regionQuery !== 'Region') {
-    ref = ref.where('REGION', '==', regionQuery);
-  }
-  if (customerTypeQuery && customerTypeQuery !== 'Customer Type') {
-    ref = ref.where('CUSTOMER_CATEGORY', '==', customerTypeQuery);
-  }
-  if (routeNumber && routeNumber.trim() && routeNumber !== 'Route') {
-    ref = ref.where('ROUTE', '==', routeNumber);
-  }
-  if (deliveryDay && deliveryDay !== 'Service Day') {
-    ref = ref.where('DELIVERY_DAY', '==', deliveryDay);
-  }
-  if (staff && staff !== 'customer name' && staff.trim()) {
-    ref = ref.where('CUSTOMER_NAME', '==', staff);
-  }
-  if (staffType && staffType !== 'Staff Type' && staffType.trim()) {
-    ref = ref.where('ADDED_ADMIN_TYPE', '==', staffType);
-  }
-
-  
-    if (fromDate && toDate) {
-    const fromTimestamp = admin.firestore.Timestamp.fromDate(new Date(fromDate));
-    const toTimestamp = admin.firestore.Timestamp.fromDate(new Date(toDate));
-    ref = ref
-      .where('CREATED_AT', '>=', fromTimestamp)
-      .where('CREATED_AT', '<=', toTimestamp);
-  }
-
-  return ref;
-}
-
-// ---------------- FETCH ALL LOST ADJUSTMENT RECORDS (SINGLE FIRESTORE GET, NO LOOP) ----------------
-async function fetchAllLostAdjustments(params) {
-  const query = buildFirestoreQuery(params);
-  const snapshot = await query.get();
-
-  const hits = [];
-  snapshot.forEach((doc) => {
-    hits.push({ objectID: doc.PRODUCT_ID, ...doc.data() });
-  });
-
-  // Optional client-side text search, since Firestore has no native full-text
-  // search like Algolia's `query`. Matches queryText against customer name.
-  const queryText = (params.queryText || '').trim().toLowerCase();
-  const textFiltered = queryText
-    ? hits.filter((hit) => {
-        const name = pickStr(hit, ['CUSTOMER_NAME', 'customerName']).toLowerCase();
-        return name.includes(queryText);
-      })
-    : hits;
-
-  // Keep only records that actually have LOST_PRODUCTS_NOT_GIVEN populated
-  return textFiltered.filter((hit) => {
-    const lostMap = hit.LOST_PRODUCTS_NOT_GIVEN;
-    if (!lostMap) return false;
-    if (typeof lostMap === 'object' && Object.keys(lostMap).length === 0) return false;
-    return true;
-  });
 }
 
 // ---------------- PARSE LOST_PRODUCTS_NOT_GIVEN MAP INTO A LIST ----------------
@@ -163,7 +85,12 @@ router.get('/lost-adjustment-report-csv-direct', async (req, res) => {
   try {
     const params = req.query;
 
-    const allHits = await fetchAllLostAdjustments(params);
+    const bqResult = await fetchLostAdjustmentReportBigQuery({
+      ...params,
+      isExport: true,
+    });
+
+    const allHits = bqResult.data || [];
     assignLostSerialNumbers(allHits, 1);
 
     const headers = [
@@ -189,11 +116,11 @@ router.get('/lost-adjustment-report-csv-direct', async (req, res) => {
       const serial = item.serialNo;
       const dateTimeStr = fmtDateTime(pick(item, ['CREATED_AT', 'createdAt']));
       const region = pickStr(item, ['REGION', 'region']);
-      const route = pickStr(item, ['ROUTE_NUMBER', 'route']);
-      const staffType = pickStr(item, ['ADDED_ADMIN_TYPE', 'addedByType']);
-      const staffName = pickStr(item, ['ADDED_BY_NAME', 'SALES_EXECUTIVE', 'salesExecutive']);
+      const route = pickStr(item, ['ROUTE_NUMBER', 'route', 'ROUTE']);
+      const staffType = pickStr(item, ['ADDED_ADMIN_TYPE', 'addedByType', 'STAFF_TYPE']);
+      const staffName = pickStr(item, ['ADDED_BY_NAME', 'SALES_EXECUTIVE', 'salesExecutive', 'STAFF_NAME']);
       const customerName = pickStr(item, ['CUSTOMER_NAME', 'customerName']);
-      const customerId = pickStr(item, ['CUSTOMER_ID', 'objectID']);
+      const customerId = pickStr(item, ['CUSTOMER_ID', 'objectID', 'id']);
       const phoneNumber = pickStr(item, ['CUSTOMER_PHONE', 'phoneNumber']);
 
       const lostProducts = getLostProducts(item);
@@ -232,7 +159,7 @@ router.get('/lost-adjustment-report-csv-direct', async (req, res) => {
     });
 
     const csvBody = lines.join('\n');
-    const bom = '\uFEFF'; // UTF-8 BOM so Excel reads it correctly
+    const bom = '\uFEFF';
     const csvContent = bom + csvBody;
 
     const fileName = `Lost_Adjustment_Report_${Date.now()}.csv`;

@@ -3,7 +3,7 @@ const XLSX = require('xlsx');
 const path = require('path');
 
 // Initialize Firebase Admin SDK
-// const serviceAccount = require('../serviceAccountKey.json');
+const serviceAccount = require('../serviceAccountKey.json');
 admin.initializeApp({
   credential: admin.credential.cert(serviceAccount),
   databaseURL: 'https://riviere-a1ff4-default-rtdb.firebaseio.com' // Realtime Database URL
@@ -2908,7 +2908,7 @@ async function importCustomerData(regionId, regionName, routeNumber, routeId, se
   // const excelFilePath = path.resolve("C:/Users/asifm/Downloads/CUSTOMER DATA 616.xlsx");
   // const excelFilePath = path.resolve("/Users/asifkp/Downloads/RIVIERA DATA SHEET( ROUTE 101) AUH-1 new fri latest.xlsx");
   // const excelFilePath = path.resolve("C:/Users/asifm/Downloads/Route 426 CUSTOMER (DXB).xlsx");
-  const excelFilePath = path.resolve("C:/Users/Lenovo/Downloads/ROUTE 432 CUSTOMER DATA.xlsx");
+  const excelFilePath = path.resolve("C:/Users/sreer/Downloads/ROUTE 413 CUSTOMER DATA.xlsx");
   try {
     const workbook = XLSX.readFile(excelFilePath);
     const sheetName = workbook.SheetNames[0];
@@ -4487,7 +4487,7 @@ function generateTrigrams(name, phone, buildingName, mainRoad, whatsappNumber, s
 /////////////////////////////////////////////////////////////////////
 // 
 // importCustomerData('1739871714485000', 'Dubai', '427', 'Route1775822981694', 'Section A', 'Main Street');
-importCustomerData('1739871714485000', 'Dubai', '432', 'Route1775450652934', 'Section A', 'Main Street');
+importCustomerData('1739871714485000', 'Dubai', '413', 'Route1781172534781', 'Section A', 'Main Street');
 // importCustomerData('1739871714485000', 'Dubai', '411', 'Route1778482003945', 'Section A', 'Main Street');
 // 
 

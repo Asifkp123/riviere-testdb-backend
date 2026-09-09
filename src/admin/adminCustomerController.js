@@ -7,25 +7,56 @@ const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.CUSTOMERS_FLAT_VIEW`";
  * Route: POST /api/admin/search-customers-bigquery
  */
 async function searchCustomersBigQuery(req, res) {
+  const startTime = Date.now();
+  console.log("\n=======================================================");
+  console.log("🔍 [searchCustomersBigQuery] INCOMING REQUEST");
+  console.log("📥 Payload (req.body):", JSON.stringify(req.body, null, 2));
+  console.log("=======================================================");
+
   try {
     const {
       queryText = "",
+      searchTerm,
+      query,
       region,
+      regionQuery,
       routeNumber,
+      route,
+      routeQuery,
       customerCategory,
+      customerType,
+      customerTypeQuery,
       serviceDay,
+      serviceDayQuery,
       customerStatus,
+      status,
+      statusQuery,
       buildingName,
       buildingNumber,
       customerLocation,
+      location,
       staffType,
+      staffTypeQuery,
       salesMan,
       salesExecutive,
       startDate,
+      fromDate,
       endDate,
+      toDate,
       page = 0,
       pageSize = 20,
     } = req.body;
+
+    const rawQueryText = queryText || searchTerm || query || "";
+    const rawRegion = region || regionQuery || "";
+    const rawRoute = routeNumber || route || routeQuery || "";
+    const rawCategory = customerCategory || customerType || customerTypeQuery || "";
+    const rawStatus = customerStatus || status || statusQuery || "";
+    const rawServiceDay = serviceDay || serviceDayQuery || "";
+    const rawLocation = customerLocation || location || "";
+    const rawStaffType = staffType || staffTypeQuery || "";
+    const rawStart = startDate || fromDate;
+    const rawEnd = endDate || toDate;
 
     const pageInt = Math.max(0, parseInt(page, 10) || 0);
     const limitInt = Math.max(1, parseInt(pageSize, 10) || 20);
@@ -35,8 +66,8 @@ async function searchCustomersBigQuery(req, res) {
     const params = {};
 
     // ================= 1. MULTI-MODE SEARCH =================
-    if (queryText && queryText.trim().length > 0) {
-      const rawQuery = queryText.trim();
+    if (rawQueryText && String(rawQueryText).trim().length > 0) {
+      const rawQuery = String(rawQueryText).trim();
       const clean = rawQuery.toLowerCase();
       const words = clean.split(/\s+/).filter((w) => w.length > 0);
 
@@ -87,29 +118,29 @@ async function searchCustomersBigQuery(req, res) {
     }
 
     // ================= 2. FILTERS =================
-    if (region && region !== "All" && region !== "Region" && region.trim() !== "") {
+    if (rawRegion && rawRegion !== "All" && rawRegion !== "Region" && String(rawRegion).trim() !== "") {
       conditions.push(`(REGION = @region OR REGION_LOWERCASE = LOWER(@region))`);
-      params.region = region.trim();
+      params.region = String(rawRegion).trim();
     }
 
-    if (routeNumber && routeNumber !== "All" && routeNumber !== "Route" && String(routeNumber).trim() !== "") {
+    if (rawRoute && rawRoute !== "All" && rawRoute !== "Route" && String(rawRoute).trim() !== "") {
       conditions.push(`ROUTE_NUMBER = @routeNumber`);
-      params.routeNumber = String(routeNumber).trim();
+      params.routeNumber = String(rawRoute).trim();
     }
 
-    if (customerCategory && customerCategory !== "All" && customerCategory !== "Customer Type" && customerCategory.trim() !== "") {
+    if (rawCategory && rawCategory !== "All" && rawCategory !== "Customer Type" && String(rawCategory).trim() !== "") {
       conditions.push(`LOWER(CUSTOMER_CATEGORY) = LOWER(@customerCategory)`);
-      params.customerCategory = customerCategory.trim();
+      params.customerCategory = String(rawCategory).trim();
     }
 
-    if (customerStatus && customerStatus !== "All" && customerStatus !== "Status" && customerStatus.trim() !== "") {
+    if (rawStatus && rawStatus !== "All" && rawStatus !== "Status" && String(rawStatus).trim() !== "") {
       conditions.push(`CUSTOMER_STATUS = @customerStatus`);
-      params.customerStatus = customerStatus.trim();
+      params.customerStatus = String(rawStatus).trim();
     }
 
-    if (buildingName && buildingName !== "All" && buildingName !== "Building Name" && buildingName.trim() !== "") {
+    if (buildingName && buildingName !== "All" && buildingName !== "Building Name" && String(buildingName).trim() !== "") {
       conditions.push(`BUILDING_NAME_LOWERCASE = LOWER(@buildingName)`);
-      params.buildingName = buildingName.trim();
+      params.buildingName = String(buildingName).trim();
     }
 
     if (buildingNumber && buildingNumber !== "All" && buildingNumber !== "Building Number" && String(buildingNumber).trim() !== "") {
@@ -117,35 +148,35 @@ async function searchCustomersBigQuery(req, res) {
       params.buildingNumber = String(buildingNumber).trim();
     }
 
-    if (customerLocation && customerLocation !== "All" && customerLocation !== "Location" && customerLocation.trim() !== "") {
+    if (rawLocation && rawLocation !== "All" && rawLocation !== "Location" && String(rawLocation).trim() !== "") {
       conditions.push(`LOCATION_LOWERCASE = LOWER(@customerLocation)`);
-      params.customerLocation = customerLocation.trim();
+      params.customerLocation = String(rawLocation).trim();
     }
 
-    if (staffType && staffType !== "All" && staffType !== "Staff Type" && staffType.trim() !== "") {
+    if (rawStaffType && rawStaffType !== "All" && rawStaffType !== "Staff Type" && String(rawStaffType).trim() !== "") {
       conditions.push(`LOWER(ADDED_ADMIN_TYPE) = LOWER(@staffType)`);
-      params.staffType = staffType.trim();
+      params.staffType = String(rawStaffType).trim();
     }
 
-    if (salesMan && salesMan !== "All" && salesMan !== "Sales Man" && salesMan.trim() !== "") {
+    if (salesMan && salesMan !== "All" && salesMan !== "Sales Man" && String(salesMan).trim() !== "") {
       conditions.push(`LOWER(SALES_MAN) = LOWER(@salesMan)`);
-      params.salesMan = salesMan.trim();
+      params.salesMan = String(salesMan).trim();
     }
 
-    if (salesExecutive && salesExecutive !== "All" && salesExecutive !== "Sales Executive" && salesExecutive.trim() !== "") {
+    if (salesExecutive && salesExecutive !== "All" && salesExecutive !== "Sales Executive" && String(salesExecutive).trim() !== "") {
       conditions.push(`LOWER(SALES_EXECUTIVE) = LOWER(@salesExecutive)`);
-      params.salesExecutive = salesExecutive.trim();
+      params.salesExecutive = String(salesExecutive).trim();
     }
 
-    if (serviceDay && serviceDay !== "All" && serviceDay !== "Service Day" && serviceDay.trim() !== "") {
+    if (rawServiceDay && rawServiceDay !== "All" && rawServiceDay !== "Service Day" && String(rawServiceDay).trim() !== "") {
       conditions.push(`EXISTS (SELECT 1 FROM UNNEST(DELIVERY_DAY) AS d WHERE LOWER(d) = LOWER(@serviceDay))`);
-      params.serviceDay = serviceDay.trim();
+      params.serviceDay = String(rawServiceDay).trim();
     }
 
-    if (startDate && endDate) {
+    if (rawStart && rawEnd) {
       conditions.push(`ADDED_DATE_MILLIS >= @startMillis AND ADDED_DATE_MILLIS <= @endMillis`);
-      params.startMillis = new Date(startDate).getTime();
-      params.endMillis = new Date(endDate).getTime();
+      params.startMillis = new Date(rawStart).getTime();
+      params.endMillis = new Date(rawEnd).getTime();
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -155,29 +186,60 @@ async function searchCustomersBigQuery(req, res) {
     const dataSql = `
       SELECT 
         CUSTOMER_ID,
+        CUSTOMER_ID AS id,
+        CUSTOMER_ID AS customerId,
         CUSTOMER_CODE,
+        CUSTOMER_CODE AS customerCode,
         CUSTOMER_NAME,
+        CUSTOMER_NAME AS customerName,
         CUSTOMER_PHONE,
+        CUSTOMER_PHONE AS customerPhone,
+        CUSTOMER_PHONE AS phone,
         WHATSAPP_NUMBER,
+        WHATSAPP_NUMBER AS whatsappNumber,
         BUILDING_NAME,
+        BUILDING_NAME AS buildingName,
         BUILDING_NUMBER,
+        BUILDING_NUMBER AS buildingNumber,
         LOCATION,
+        LOCATION AS location,
         ROOM_NUMBER,
+        ROOM_NUMBER AS roomNumber,
         FLOOR,
+        FLOOR AS floor,
         REGION,
+        REGION AS region,
         ROUTE_NUMBER,
+        ROUTE_NUMBER AS routeNumber,
         CUSTOMER_CATEGORY,
+        CUSTOMER_CATEGORY AS customerCategory,
         CUSTOMER_STATUS,
+        CUSTOMER_STATUS AS customerStatus,
         DELIVERY_DAY,
-        ADDED_DATE_MILLIS AS ADDED_DATE
+        DELIVERY_DAY AS deliveryDay,
+         CUSTOMER_PRICE,
+        ADDED_DATE_MILLIS AS ADDED_DATE,
+        ADDED_DATE_MILLIS AS addedDate
       FROM ${VIEW_REF}
       ${whereClause}
-      ORDER BY ADDED_DATE_MILLIS DESC
+      ${rawQueryText && String(rawQueryText).trim().length > 0 ? `
+        ORDER BY 
+          CASE 
+            WHEN CUSTOMER_NAME_LOWERCASE = @cleanQuery THEN 1
+            WHEN CUSTOMER_NAME_LOWERCASE LIKE @searchPattern THEN 2
+            WHEN CUSTOMER_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%') THEN 3
+            ELSE 4 
+          END ASC,
+          ADDED_DATE_MILLIS DESC
+      ` : 'ORDER BY ADDED_DATE_MILLIS DESC'}
       LIMIT @limitInt OFFSET @offsetInt
     `;
 
     params.limitInt = limitInt;
     params.offsetInt = offsetInt;
+
+    console.log("🛠️ [searchCustomersBigQuery] Generated WHERE clause:", whereClause || "(No conditions)");
+    console.log("🛠️ [searchCustomersBigQuery] Query parameters:", JSON.stringify(params, null, 2));
 
     const [countResult, dataResult] = await Promise.all([
       bigquery.query({ query: countSql, params }),
@@ -187,6 +249,16 @@ async function searchCustomersBigQuery(req, res) {
     const totalCount = parseInt(countResult[0][0]?.total || 0, 10);
     const rows = dataResult[0] || [];
     const totalPages = Math.ceil(totalCount / limitInt) || 1;
+    const duration = Date.now() - startTime;
+
+    console.log(`✅ [searchCustomersBigQuery] Execution completed in ${duration}ms`);
+    console.log(`📊 [searchCustomersBigQuery] Result: totalCount = ${totalCount}, rowsReturned = ${rows.length}, totalPages = ${totalPages}`);
+    if (rows.length > 0) {
+      console.log("📄 [searchCustomersBigQuery] First row preview:", JSON.stringify(rows[0], null, 2));
+    } else {
+      console.log("⚠️ [searchCustomersBigQuery] 0 rows matched the query and filters.");
+    }
+    console.log("=======================================================\n");
 
     return res.status(200).json({
       success: true,
@@ -194,9 +266,11 @@ async function searchCustomersBigQuery(req, res) {
       totalPages,
       currentPage: pageInt,
       data: rows,
+      customersList: rows,
+      results: rows,
     });
   } catch (error) {
-    console.error("❌ BigQuery Customer Search Error:", error);
+    console.error("❌ [searchCustomersBigQuery] BigQuery Customer Search Error:", error);
     if (!res.headersSent) {
       return res.status(500).json({
         success: false,
