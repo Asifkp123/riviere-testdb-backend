@@ -169,6 +169,7 @@ async function searchCustomersBigQuery(req, res) {
         CUSTOMER_CATEGORY,
         CUSTOMER_STATUS,
         DELIVERY_DAY,
+         CUSTOMER_PRICE,
         ADDED_DATE_MILLIS AS ADDED_DATE
       FROM ${VIEW_REF}
       ${whereClause}
