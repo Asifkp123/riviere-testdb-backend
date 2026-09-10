@@ -1,4 +1,5 @@
 const fetchDsrClearanceReportBigQuery = require('./admin/fetchDsrClearanceReportBigQuery');
+const fetchCancelledDsrReportBigQuery = require('./admin/fetchCancelledDsrReportBigQuery');
 const { fetchExistingCustomersBigQuery } = require("./admin/fetchExistingCustomersBigQuery");
 const { fetchFocRequestReportBigQuery } = require("./admin/fetchFocRequestReportBigQuery");
 const { fetchPriceRequestReportBigQuery } = require("./admin/fetchPriceRequestReportBigQuery");
@@ -5006,7 +5007,196 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
   }
 });
 
+// CANCELLED DSR REPORT BIGQUERY
 
+app.all("/api/admin/cancelled-dsr-report-bigquery", async (req, res) => {
+  try {
+    const params = { ...(req.query || {}), ...(req.body || {}) };
+    const {
+      startDate,
+      endDate,
+      fromDate,
+      toDate,
+      regionQuery,
+      region,
+      routeQuery,
+      route,
+      customerTypeQuery,
+      customerType,
+      customerCategory,
+      serviceDayQuery,
+      serviceDay,
+      staffType,
+      staffTypeQuery,
+      staff,
+      staffName,
+      queryText,
+      page,
+      currentPage,
+      limit,
+      pageSize,
+      isExport,
+    } = params;
+
+    const result = await fetchCancelledDsrReportBigQuery({
+      fromDate: fromDate || startDate,
+      toDate: toDate || endDate,
+      regionQuery: regionQuery || region,
+      routeQuery: routeQuery || route,
+      customerTypeQuery: customerTypeQuery || customerType || customerCategory,
+      serviceDayQuery: serviceDayQuery || serviceDay,
+      staffType: staffType || staffTypeQuery,
+      staff: staff || staffName,
+      queryText,
+      page: page !== undefined ? page : (currentPage ? Number(currentPage) - 1 : 0),
+      pageSize: Number(pageSize || limit) || 50,
+      isExport: isExport === "true" || isExport === true,
+    });
+
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in Cancelled DSR report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.all("/api/admin/cancelled-dsr-report-bigquery/excel", async (req, res) => {
+  try {
+    const params = { ...(req.query || {}), ...(req.body || {}) };
+    const {
+      startDate,
+      endDate,
+      fromDate,
+      toDate,
+      regionQuery,
+      region,
+      routeQuery,
+      route,
+      customerTypeQuery,
+      customerType,
+      customerCategory,
+      serviceDayQuery,
+      serviceDay,
+      staffType,
+      staffTypeQuery,
+      staff,
+      staffName,
+      queryText,
+    } = params;
+
+    const result = await fetchCancelledDsrReportBigQuery({
+      fromDate: fromDate || startDate,
+      toDate: toDate || endDate,
+      regionQuery: regionQuery || region,
+      routeQuery: routeQuery || route,
+      customerTypeQuery: customerTypeQuery || customerType || customerCategory,
+      serviceDayQuery: serviceDayQuery || serviceDay,
+      staffType: staffType || staffTypeQuery,
+      staff: staff || staffName,
+      queryText,
+      isExport: true,
+    });
+
+    const excelDataList = result.data || [];
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Cancelled DSR Report");
+
+    sheet.columns = [
+      { header: "SL", key: "sl", width: 8 },
+      { header: "Cancelled Date", key: "cancelledDate", width: 22 },
+      { header: "Region", key: "region", width: 18 },
+      { header: "Route", key: "route", width: 14 },
+      { header: "Customer Code", key: "customerCode", width: 18 },
+      { header: "Customer ID", key: "customerId", width: 18 },
+      { header: "Customer Name", key: "customerName", width: 24 },
+      { header: "Customer Phone", key: "customerPhone", width: 18 },
+      { header: "Location", key: "location", width: 22 },
+      { header: "Building Name", key: "buildingName", width: 22 },
+      { header: "Building Number", key: "buildingNumber", width: 18 },
+      { header: "Room", key: "room", width: 12 },
+      { header: "Service Day", key: "serviceDay", width: 20 },
+      { header: "Cancelled Reason", key: "cancelledReason", width: 26 },
+      { header: "Cancelled Staff", key: "cancelledStaff", width: 22 },
+      { header: "Follow Up Staff", key: "followUpStaff", width: 22 },
+      { header: "Follow Up Remark", key: "followUpRemark", width: 26 },
+    ];
+
+    sheet.getRow(1).font = { bold: true };
+    sheet.getRow(1).fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FFD9D9D9" },
+    };
+    sheet.getRow(1).alignment = { horizontal: "center", vertical: "middle" };
+
+    function formatDate(raw) {
+      if (!raw) return "-";
+      const d = new Date(raw);
+      if (isNaN(d.getTime())) return String(raw);
+      const day = String(d.getDate()).padStart(2, "0");
+      const month = String(d.getMonth() + 1).padStart(2, "0");
+      const year = d.getFullYear();
+      let hours = d.getHours();
+      const minutes = String(d.getMinutes()).padStart(2, "0");
+      const ampm = hours >= 12 ? "PM" : "AM";
+      hours = hours % 12;
+      hours = hours ? hours : 12;
+      const strHours = String(hours).padStart(2, "0");
+      return `${day}/${month}/${year} ${strHours}:${minutes} ${ampm}`;
+    }
+
+    excelDataList.forEach((item, index) => {
+      const serviceDays = Array.isArray(item.SERVICE_DAY)
+        ? item.SERVICE_DAY.join(", ")
+        : (item.SERVICE_DAY || "-");
+
+      const custId = item.CUSTOMER_ID || "-";
+      const custCode = (item.CUSTOMER_CODE && String(item.CUSTOMER_CODE).trim() !== "" && item.CUSTOMER_CODE !== "-")
+        ? item.CUSTOMER_CODE
+        : custId;
+
+      const row = sheet.addRow({
+        sl: index + 1,
+        cancelledDate: formatDate(item.CANCELLED_DATE),
+        region: item.REGION || "-",
+        route: item.ROUTE || "-",
+        customerCode: custCode,
+        customerId: custId,
+        customerName: item.CUSTOMER_NAME || "-",
+        customerPhone: item.CUSTOMER_PHONE || "-",
+        location: item.LOCATION || "-",
+        buildingName: item.BUILDING_NAME || "-",
+        buildingNumber: item.BUILDING_NUMBER || "-",
+        room: item.ROOM || "-",
+        serviceDay: serviceDays,
+        cancelledReason: item.CANCELLED_REASON || "-",
+        cancelledStaff: item.CANCELLED_STAFF || "-",
+        followUpStaff: item.FOLLOWUP_STAFF || "-",
+        followUpRemark: item.FOLLOWUP_REMARK || "-",
+      });
+      row.alignment = { vertical: "middle" };
+    });
+
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename=cancelled_dsr_report_${Date.now()}.xlsx`
+    );
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error generating Cancelled DSR Excel BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
 
 // ==================================================================
 // DSR CLEARANCE REPORT BIGQUERY
