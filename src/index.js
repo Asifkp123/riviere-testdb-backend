@@ -1,4 +1,4 @@
-﻿const fetchDsrClearanceReportBigQuery = require('./admin/fetchDsrClearanceReportBigQuery');
+const fetchDsrClearanceReportBigQuery = require('./admin/fetchDsrClearanceReportBigQuery');
 const { fetchExistingCustomersBigQuery } = require("./admin/fetchExistingCustomersBigQuery");
 const { fetchFocRequestReportBigQuery } = require("./admin/fetchFocRequestReportBigQuery");
 const { fetchPriceRequestReportBigQuery } = require("./admin/fetchPriceRequestReportBigQuery");
@@ -80,6 +80,7 @@ const phoneOrderReportExcel = require("./phone-order-report-excel-bq");
 const sameCustomerReportExcel = require("./same-customer-report-excel");
 const fetchDeliveryOrderReport = require("./store_manager/fetchDeliveryOrderReport");
 const downloadDeliveryOrderReportExcel = require("./store_manager/downloadDeliveryOrderReportExcel");
+const downloadTransferReportExcel = require("./store_manager/downloadTransferReportExcel");
 const updateAgreementReportExcel = require("./update-agreement-report-excel");
 const dsrClearanceExcelAdmin = require("./dsr-clearance-excel");
 const customerCareActivitiesReportExcel = require("./customer-care-activities-report-excel");
@@ -138,6 +139,7 @@ const fetchServiceAgreementsBigQuery = require("./admin/fetchServiceAgreementsBi
 const fetchServiceReportBigQuery = require("./admin/fetchServiceReportBigQuery");
 const fetchComplaintReportBigQuery = require("./admin/fetchComplaintReportBigQuery");
 
+const fetchAllStaffBigQuery = require("./admin/fetchStaffReportFromBigQuery");
 const fetchCompanyAdjustmentReportBigQuery = require("./admin/fetchCompanyAdjustmentReportBigQuery");
 const fetchLostAdjustmentReportBigQuery = require("./admin/fetchLostAdjustmentReportBigQuery");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
@@ -363,6 +365,8 @@ app.get("/api/delivery-order-report/data", async (req, res) => {
   }
 });
 app.get("/api/delivery-order-report/excel-direct", downloadDeliveryOrderReportExcel);
+app.get("/api/store-manager/transfer-report/excel-direct", downloadTransferReportExcel);
+app.get("/api/transfer-report/excel-direct", downloadTransferReportExcel);
 
 
 
@@ -2190,6 +2194,32 @@ app.post("/api/admin/fetch-pending-tasks-bigquery", fetchPendingTasksBigQuery);
 
 app.get("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
 app.post("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
+
+app.get("/api/admin/staff-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchAllStaffBigQuery(req.query);
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in staff report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+app.post("/api/admin/staff-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchAllStaffBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in staff report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
 
 app.get("/api/admin/company-adjustment-report-bigquery", async (req, res) => {
   try {
