@@ -1,4 +1,4 @@
-﻿const fetchDsrClearanceReportBigQuery = require('./admin/fetchDsrClearanceReportBigQuery');
+const fetchDsrClearanceReportBigQuery = require('./admin/fetchDsrClearanceReportBigQuery');
 const { fetchExistingCustomersBigQuery } = require("./admin/fetchExistingCustomersBigQuery");
 const { fetchFocRequestReportBigQuery } = require("./admin/fetchFocRequestReportBigQuery");
 const { fetchPriceRequestReportBigQuery } = require("./admin/fetchPriceRequestReportBigQuery");
@@ -136,6 +136,7 @@ const { fetchPendingTasksBigQuery } = require("./admin/fetchPendingTasksBigQuery
 const { fetchTicketCountsBigQuery } = require("./admin/fetchTicketCountsBigQuery");
 const fetchServiceAgreementsBigQuery = require("./admin/fetchServiceAgreementsBigQuery");
 const fetchServiceReportBigQuery = require("./admin/fetchServiceReportBigQuery");
+const fetchAdminRoutesBigQuery = require("./admin/fetchAdminRoutesBigQuery");
 const fetchComplaintReportBigQuery = require("./admin/fetchComplaintReportBigQuery");
 
 const fetchAllStaffBigQuery = require("./admin/fetchStaffReportFromBigQuery");
@@ -5288,6 +5289,30 @@ app.all("/api/admin/dsr-clearance-report-bigquery/excel", async (req, res) => {
     }
   }
 });
+
+
+// ==================== ROUTES REPORT (BIGQUERY) ====================
+app.get("/api/admin/routes-report-bigquery", async (req, res) => {
+  try {
+    const { regionQuery, routeQuery, searchQuery, page, limit } = req.query;
+
+    const result = await fetchAdminRoutesBigQuery({
+      regionQuery,
+      routeQuery,
+      searchQuery,
+      page,
+      limit
+    });
+
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in routes report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Server running on port ${PORT}`);
