@@ -5030,6 +5030,9 @@ app.all("/api/admin/cancelled-dsr-report-bigquery", async (req, res) => {
       staffTypeQuery,
       staff,
       staffName,
+      cancelType,
+      cancelReason,
+      cancelledReason,
       queryText,
       page,
       currentPage,
@@ -5047,6 +5050,7 @@ app.all("/api/admin/cancelled-dsr-report-bigquery", async (req, res) => {
       serviceDayQuery: serviceDayQuery || serviceDay,
       staffType: staffType || staffTypeQuery,
       staff: staff || staffName,
+      cancelType: cancelType || cancelReason || cancelledReason || params.CANCELLED_REASON || params.cancelled_reason,
       queryText,
       page: page !== undefined ? page : (currentPage ? Number(currentPage) - 1 : 0),
       pageSize: Number(pageSize || limit) || 50,
@@ -5083,6 +5087,9 @@ app.all("/api/admin/cancelled-dsr-report-bigquery/excel", async (req, res) => {
       staffTypeQuery,
       staff,
       staffName,
+      cancelType,
+      cancelReason,
+      cancelledReason,
       queryText,
     } = params;
 
@@ -5095,6 +5102,7 @@ app.all("/api/admin/cancelled-dsr-report-bigquery/excel", async (req, res) => {
       serviceDayQuery: serviceDayQuery || serviceDay,
       staffType: staffType || staffTypeQuery,
       staff: staff || staffName,
+      cancelType: cancelType || cancelReason || cancelledReason,
       queryText,
       isExport: true,
     });

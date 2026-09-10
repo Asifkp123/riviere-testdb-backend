@@ -81,15 +81,27 @@ function fmt(dateLike) {
 
 function fmtDateTime(d) {
   if (!d) return '';
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const yyyy = d.getFullYear();
-  let hours = d.getHours();
-  const minutes = String(d.getMinutes()).padStart(2, '0');
-  const ampm = hours >= 12 ? 'PM' : 'AM';
-  hours = hours % 12;
-  hours = hours === 0 ? 12 : hours;
-  return `${dd}/${mm}/${yyyy} ${String(hours).padStart(2, '0')}:${minutes} ${ampm}`;
+  const dateObj = d instanceof Date ? d : new Date(d);
+  if (Number.isNaN(dateObj.getTime())) return '';
+  const options = {
+    timeZone: 'Asia/Dubai',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  };
+  const formatter = new Intl.DateTimeFormat('en-GB', options);
+  const parts = formatter.formatToParts(dateObj);
+  const getPart = (type) => (parts.find((p) => p.type === type) || {}).value || '';
+  const day = getPart('day');
+  const month = getPart('month');
+  const year = getPart('year');
+  const hour = getPart('hour');
+  const minute = getPart('minute');
+  const dayPeriod = (getPart('dayPeriod') || '').toUpperCase();
+  return `${day}/${month}/${year} ${hour}:${minute} ${dayPeriod}`;
 }
 
 // ---------------- MAIN ENDPOINT ----------------
@@ -108,7 +120,6 @@ router.get('/cancelled-dsr/excel-direct', async (req, res) => {
       'Cancelled Date',
       'Region',
       'Route',
-      'Customer Code',
       'Customer ID',
       'Customer Name',
       'Customer Phone',
@@ -140,7 +151,6 @@ router.get('/cancelled-dsr/excel-direct', async (req, res) => {
       item.region,
       item.route,
       item.customerCode,
-      item.customerId,
       item.customerName,
       item.customerPhone,
       item.location,

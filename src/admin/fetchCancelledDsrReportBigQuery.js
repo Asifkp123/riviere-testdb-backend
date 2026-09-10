@@ -68,6 +68,9 @@ async function fetchCancelledDsrReportBigQuery(params = {}) {
     staffTypeQuery,
     staff,
     staffName,
+    cancelType,
+    cancelReason,
+    cancelledReason,
     queryText,
     page = 0,
     pageSize = 50,
@@ -85,6 +88,19 @@ async function fetchCancelledDsrReportBigQuery(params = {}) {
     offset,
   };
 
+function extractDateStr(input) {
+  if (!input) return null;
+  if (typeof input === "string") {
+    const m = input.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  }
+  const d = toDateObj(input);
+  if (d) {
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+  return null;
+}
+
   let timestampLimit = "2020-01-01 00:00:00 UTC";
   let timestampUpperClause = "";
 
@@ -93,46 +109,28 @@ async function fetchCancelledDsrReportBigQuery(params = {}) {
   const effectiveEnd = endDate || toDate;
 
   if (effectiveStart && effectiveEnd) {
-    const start = toDateObj(effectiveStart);
-    const end = toDateObj(effectiveEnd);
-    if (start && end) {
-      const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())} 00:00:00`;
-      const endOfDay = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())} 23:59:59`;
+    const startDateStr = extractDateStr(effectiveStart);
+    const endDateStr = extractDateStr(effectiveEnd);
+    if (startDateStr && endDateStr) {
+      // 2 days safety buffer for partition pruning in UTC
+      const startObj = new Date(`${startDateStr}T00:00:00Z`);
+      const limitDateObj = new Date(startObj.getTime() - (2 * 24 * 60 * 60 * 1000));
+      timestampLimit = `${limitDateObj.getUTCFullYear()}-${pad2(limitDateObj.getUTCMonth() + 1)}-${pad2(limitDateObj.getUTCDate())} 00:00:00 UTC`;
 
-      const startMillis = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0).getTime();
-      const endMillis = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999).getTime();
-
-      const startTimestampSeconds = Math.floor(startMillis / 1000);
-      const endTimestampSeconds = Math.floor(endMillis / 1000);
-
-      // 2 days safety buffer for partition pruning
-      const limitDateObj = new Date(start.getTime() - (2 * 24 * 60 * 60 * 1000));
-      timestampLimit = `${limitDateObj.getFullYear()}-${pad2(limitDateObj.getMonth() + 1)}-${pad2(limitDateObj.getDate())} 00:00:00 UTC`;
-
-      const upperDateObj = new Date(end.getTime() + (2 * 24 * 60 * 60 * 1000));
-      const timestampUpperLimit = `${upperDateObj.getFullYear()}-${pad2(upperDateObj.getMonth() + 1)}-${pad2(upperDateObj.getDate())} 23:59:59 UTC`;
+      const endObj = new Date(`${endDateStr}T23:59:59Z`);
+      const upperDateObj = new Date(endObj.getTime() + (2 * 24 * 60 * 60 * 1000));
+      const timestampUpperLimit = `${upperDateObj.getUTCFullYear()}-${pad2(upperDateObj.getUTCMonth() + 1)}-${pad2(upperDateObj.getUTCDate())} 23:59:59 UTC`;
       timestampUpperClause = `AND timestamp <= TIMESTAMP('${timestampUpperLimit}')`;
 
-      queryParams.startOfDay = startOfDay;
-      queryParams.endOfDay = endOfDay;
-      queryParams.startMillis = startMillis;
-      queryParams.endMillis = endMillis;
-      queryParams.startTimestampSeconds = startTimestampSeconds;
-      queryParams.endTimestampSeconds = endTimestampSeconds;
+      queryParams.startDateStr = startDateStr;
+      queryParams.endDateStr = endDateStr;
 
-      dynamicFilters += ` AND (
-        (JSON_VALUE(data, '$.CANCELLED_DATE_MILLIS') IS NOT NULL AND 
-         SAFE_CAST(JSON_VALUE(data, '$.CANCELLED_DATE_MILLIS') AS INT64) >= @startMillis AND 
-         SAFE_CAST(JSON_VALUE(data, '$.CANCELLED_DATE_MILLIS') AS INT64) <= @endMillis)
-        OR
-        (JSON_VALUE(data, '$.CANCELLED_DATE._seconds') IS NOT NULL AND 
-         SAFE_CAST(JSON_VALUE(data, '$.CANCELLED_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
-         SAFE_CAST(JSON_VALUE(data, '$.CANCELLED_DATE._seconds') AS INT64) <= @endTimestampSeconds)
-        OR
-        (JSON_VALUE(data, '$.CANCELLED_DATE') IS NOT NULL AND 
-         JSON_VALUE(data, '$.CANCELLED_DATE') >= @startOfDay AND 
-         JSON_VALUE(data, '$.CANCELLED_DATE') <= @endOfDay)
-      )`;
+      dynamicFilters += ` AND DATE(COALESCE(
+        TIMESTAMP_SECONDS(SAFE_CAST(JSON_VALUE(data, '$.CANCELLED_DATE._seconds') AS INT64)),
+        TIMESTAMP_MILLIS(SAFE_CAST(JSON_VALUE(data, '$.CANCELLED_DATE_MILLIS') AS INT64)),
+        SAFE.PARSE_TIMESTAMP('%Y-%m-%dT%H:%M:%E*SZ', JSON_VALUE(data, '$.CANCELLED_DATE')),
+        SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%S', JSON_VALUE(data, '$.CANCELLED_DATE'))
+      ), 'Asia/Dubai') BETWEEN DATE(@startDateStr) AND DATE(@endDateStr)`;
     }
   }
 
@@ -190,7 +188,14 @@ async function fetchCancelledDsrReportBigQuery(params = {}) {
     queryParams.staff = effectiveStaff;
   }
 
-  // 8. TEXT SEARCH (Across Customer Name, Code, ID, Phone, Location, Building Name, Cancelled Staff, Follow Up Staff)
+  // 8. CANCEL TYPE / CANCELLED REASON
+  const effectiveCancelType = (cancelType || cancelReason || cancelledReason || params.CANCELLED_REASON || params.cancel_type || "").trim();
+  if (effectiveCancelType && effectiveCancelType !== "Cancel Type" && effectiveCancelType !== "All") {
+    dynamicFilters += " AND LOWER(TRIM(JSON_VALUE(data, '$.CANCELLED_REASON'))) = LOWER(@cancelType)";
+    queryParams.cancelType = effectiveCancelType;
+  }
+
+  // 9. TEXT SEARCH (Across Customer Name, Code, ID, Phone, Location, Building Name, Cancelled Staff, Follow Up Staff)
   if (queryText && queryText.trim().length > 0) {
     const cleanQuery = queryText.trim().toLowerCase();
     dynamicFilters += ` AND (
