@@ -101,7 +101,7 @@ router.get('/lost-adjustment-report-csv-direct', async (req, res) => {
       'Staff Type',
       'Staff Name',
       'Customer Name',
-      'Customer ID',
+      'Customer Code/ID',
       'Phone Number',
       'Product',
       'Quantity',
@@ -120,7 +120,11 @@ router.get('/lost-adjustment-report-csv-direct', async (req, res) => {
       const staffType = pickStr(item, ['ADDED_ADMIN_TYPE', 'addedByType', 'STAFF_TYPE']);
       const staffName = pickStr(item, ['ADDED_BY_NAME', 'SALES_EXECUTIVE', 'salesExecutive', 'STAFF_NAME']);
       const customerName = pickStr(item, ['CUSTOMER_NAME', 'customerName']);
-      const customerId = pickStr(item, ['CUSTOMER_ID', 'objectID', 'id']);
+      const custCode = pick(item, ['CUSTOMER_CODE', 'customerCode']);
+      const custId = pick(item, ['CUSTOMER_ID', 'objectID', 'id']);
+      const customerCodeOrId = (custCode && String(custCode).trim() !== '' && String(custCode).trim() !== '-')
+        ? String(custCode).trim()
+        : (custId && String(custId).trim() !== '' && String(custId).trim() !== '-' ? String(custId).trim() : '-');
       const phoneNumber = pickStr(item, ['CUSTOMER_PHONE', 'phoneNumber']);
 
       const lostProducts = getLostProducts(item);
@@ -134,7 +138,7 @@ router.get('/lost-adjustment-report-csv-direct', async (req, res) => {
           staffType,
           staffName,
           customerName,
-          customerId,
+          customerCodeOrId,
           phoneNumber,
           '-',
           '-',
@@ -149,7 +153,7 @@ router.get('/lost-adjustment-report-csv-direct', async (req, res) => {
             i === 0 ? staffType : '',
             i === 0 ? staffName : '',
             i === 0 ? customerName : '',
-            i === 0 ? customerId : '',
+            i === 0 ? customerCodeOrId : '',
             i === 0 ? phoneNumber : '',
             p.productName,
             p.quantity,
