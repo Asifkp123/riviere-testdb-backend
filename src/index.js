@@ -2346,7 +2346,7 @@ app.all("/api/admin/lost-adjustment-report-bigquery/excel", async (req, res) => 
       { header: "Staff Name", key: "staffName", width: 22 },
       { header: "Customer Type", key: "customerType", width: 20 },
       { header: "Customer Name", key: "customerName", width: 24 },
-      { header: "Customer ID", key: "customerId", width: 18 },
+      { header: "Customer Code/ID", key: "customerId", width: 18 },
       { header: "Phone Number", key: "phone", width: 18 },
       { header: "Service Day", key: "serviceDay", width: 18 },
       { header: "Product", key: "product", width: 24 },
@@ -2393,6 +2393,12 @@ app.all("/api/admin/lost-adjustment-report-bigquery/excel", async (req, res) => 
         }
       }
 
+      const custCode = pick(doc, ["CUSTOMER_CODE", "customerCode"]);
+      const custId = pick(doc, ["CUSTOMER_ID", "customerId"]);
+      const customerCodeOrId = (custCode && String(custCode).trim() !== "" && String(custCode).trim() !== "-")
+        ? String(custCode).trim()
+        : (custId && String(custId).trim() !== "" && String(custId).trim() !== "-" ? String(custId).trim() : "-");
+
       if (productList.length === 0) {
         sheet.addRow({
           sl: slCount++,
@@ -2403,7 +2409,7 @@ app.all("/api/admin/lost-adjustment-report-bigquery/excel", async (req, res) => 
           staffName: pickStr(doc, ["ADDED_BY_NAME", "SALES_EXECUTIVE", "STAFF_NAME", "staffName"]),
           customerType: pickStr(doc, ["CUSTOMER_CATEGORY", "CUSTOMER_TYPE", "customerType"]),
           customerName: pickStr(doc, ["CUSTOMER_NAME", "customerName"]),
-          customerId: pickStr(doc, ["CUSTOMER_ID", "customerId"]),
+          customerId: customerCodeOrId,
           phone: pickStr(doc, ["CUSTOMER_PHONE", "PHONE_NUMBER", "phoneNumber"]),
           serviceDay: serviceDayStr,
           product: "-",
@@ -2420,7 +2426,7 @@ app.all("/api/admin/lost-adjustment-report-bigquery/excel", async (req, res) => 
             staffName: pIdx === 0 ? pickStr(doc, ["ADDED_BY_NAME", "SALES_EXECUTIVE", "STAFF_NAME", "staffName"]) : "",
             customerType: pIdx === 0 ? pickStr(doc, ["CUSTOMER_CATEGORY", "CUSTOMER_TYPE", "customerType"]) : "",
             customerName: pIdx === 0 ? pickStr(doc, ["CUSTOMER_NAME", "customerName"]) : "",
-            customerId: pIdx === 0 ? pickStr(doc, ["CUSTOMER_ID", "customerId"]) : "",
+            customerId: pIdx === 0 ? customerCodeOrId : "",
             phone: pIdx === 0 ? pickStr(doc, ["CUSTOMER_PHONE", "PHONE_NUMBER", "phoneNumber"]) : "",
             serviceDay: pIdx === 0 ? serviceDayStr : "",
             product: pickStr(prod, ["PRODUCT_NAME", "productName", "PRODUCT_ID", "name"]),
