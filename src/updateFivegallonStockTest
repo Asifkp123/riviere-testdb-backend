@@ -156,9 +156,9 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
     `;
     const baseBillParams = { regionId, billValue, startDate, endDate };
 
-    const damageWhereExtra = !isSalesman
-      ? "AND JSON_VALUE(data, '$.ADDED_BY') = @loginUserId"
-      : "AND EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_NUMBER')) AS rn WHERE rn = @route)";
+const damageWhereExtra = !isSalesman
+  ? "AND JSON_VALUE(data, '$.ADDED_BY') = @loginUserId"
+  : "AND STRPOS(JSON_EXTRACT(data, '$.ROUTE_NUMBER'), CONCAT('\"', @route, '\"')) > 0";
     const damageSql = `
       SELECT data FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
       WHERE operation != 'DELETE'
