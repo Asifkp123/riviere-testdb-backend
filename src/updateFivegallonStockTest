@@ -90,7 +90,7 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
       transferValue = route;
       addedByType = "Driver";
     }
-    console.log("========== ROUTE DEBUG ==========");
+    console.log("✅✅✅✅✅✅✅========== ROUTE DEBUG ========== new code executiveupdatertttttttttttttt");
     console.log("route:", route);
     console.log("loginJobRole:", loginJobRole);
     console.log("loginUserId:", loginUserId);
