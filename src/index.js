@@ -5317,7 +5317,6 @@ app.all("/api/admin/cancelled-dsr-report-bigquery/excel", async (req, res) => {
       { header: "Cancelled Date", key: "cancelledDate", width: 22 },
       { header: "Region", key: "region", width: 18 },
       { header: "Route", key: "route", width: 14 },
-      { header: "Customer Code", key: "customerCode", width: 18 },
       { header: "Customer ID", key: "customerId", width: 18 },
       { header: "Customer Name", key: "customerName", width: 24 },
       { header: "Customer Phone", key: "customerPhone", width: 18 },
@@ -5361,18 +5360,28 @@ app.all("/api/admin/cancelled-dsr-report-bigquery/excel", async (req, res) => {
         ? item.SERVICE_DAY.join(", ")
         : (item.SERVICE_DAY || "-");
 
-      const custId = item.CUSTOMER_ID || "-";
-      const custCode = (item.CUSTOMER_CODE && String(item.CUSTOMER_CODE).trim() !== "" && item.CUSTOMER_CODE !== "-")
-        ? item.CUSTOMER_CODE
-        : custId;
+      const rawCode = (item.CUSTOMER_CODE && String(item.CUSTOMER_CODE).trim() !== "" && String(item.CUSTOMER_CODE).toLowerCase() !== "null" && String(item.CUSTOMER_CODE).toLowerCase() !== "undefined" && String(item.CUSTOMER_CODE).trim() !== "-")
+        ? String(item.CUSTOMER_CODE).trim()
+        : (item.customerCode && String(item.customerCode).trim() !== "" && String(item.customerCode).toLowerCase() !== "null" && String(item.customerCode).toLowerCase() !== "undefined" && String(item.customerCode).trim() !== "-")
+        ? String(item.customerCode).trim()
+        : "";
+
+      const rawId = (item.CUSTOMER_ID && String(item.CUSTOMER_ID).trim() !== "" && String(item.CUSTOMER_ID).toLowerCase() !== "null" && String(item.CUSTOMER_ID).toLowerCase() !== "undefined" && String(item.CUSTOMER_ID).trim() !== "-")
+        ? String(item.CUSTOMER_ID).trim()
+        : (item.customerId && String(item.customerId).trim() !== "" && String(item.customerId).toLowerCase() !== "null" && String(item.customerId).toLowerCase() !== "undefined" && String(item.customerId).trim() !== "-")
+        ? String(item.customerId).trim()
+        : (item.id && String(item.id).trim() !== "" && String(item.id).toLowerCase() !== "null" && String(item.id).toLowerCase() !== "undefined" && String(item.id).trim() !== "-")
+        ? String(item.id).trim()
+        : "";
+
+      const effectiveCustomerId = rawCode || rawId || "-";
 
       const row = sheet.addRow({
         sl: index + 1,
         cancelledDate: formatDate(item.CANCELLED_DATE),
         region: item.REGION || "-",
         route: item.ROUTE || "-",
-        customerCode: custCode,
-        customerId: custId,
+        customerId: effectiveCustomerId,
         customerName: item.CUSTOMER_NAME || "-",
         customerPhone: item.CUSTOMER_PHONE || "-",
         location: item.LOCATION || "-",

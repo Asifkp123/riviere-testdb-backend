@@ -35,13 +35,26 @@ async function fetchAllCancelledDsrForExcel(params) {
 }
 
 function mapDocToCancelledDsrReportModel(data, cancelledDate) {
+  const rawCode = (data.CUSTOMER_CODE && String(data.CUSTOMER_CODE).trim() !== "" && String(data.CUSTOMER_CODE).toLowerCase() !== "null" && String(data.CUSTOMER_CODE).toLowerCase() !== "undefined" && String(data.CUSTOMER_CODE).trim() !== "-")
+    ? String(data.CUSTOMER_CODE).trim()
+    : (data.customerCode && String(data.customerCode).trim() !== "" && String(data.customerCode).toLowerCase() !== "null" && String(data.customerCode).toLowerCase() !== "undefined" && String(data.customerCode).trim() !== "-")
+    ? String(data.customerCode).trim()
+    : "";
+
+  const rawId = (data.CUSTOMER_ID && String(data.CUSTOMER_ID).trim() !== "" && String(data.CUSTOMER_ID).toLowerCase() !== "null" && String(data.CUSTOMER_ID).toLowerCase() !== "undefined" && String(data.CUSTOMER_ID).trim() !== "-")
+    ? String(data.CUSTOMER_ID).trim()
+    : (data.customerId && String(data.customerId).trim() !== "" && String(data.customerId).toLowerCase() !== "null" && String(data.customerId).toLowerCase() !== "undefined" && String(data.customerId).trim() !== "-")
+    ? String(data.customerId).trim()
+    : (data.id && String(data.id).trim() !== "" && String(data.id).toLowerCase() !== "null" && String(data.id).toLowerCase() !== "undefined" && String(data.id).trim() !== "-")
+    ? String(data.id).trim()
+    : "";
+
+  const effectiveCustomerId = rawCode || rawId || "";
+
   return {
-    region: data.REGION ?? '',
-    route: data.ROUTE ?? '',
-    customerCode: (data.CUSTOMER_CODE && String(data.CUSTOMER_CODE).trim() !== '' && data.CUSTOMER_CODE !== '-')
-      ? data.CUSTOMER_CODE
-      : (data.CUSTOMER_ID ?? ''),
-    customerId: data.CUSTOMER_ID ?? '',
+    region: data.REGION ?? "",
+    route: data.ROUTE ?? "",
+    customerId: effectiveCustomerId,
     customerName: data.CUSTOMER_NAME ?? '',
     customerPhone: data.CUSTOMER_PHONE ?? '',
     location: data.LOCATION ?? '',
@@ -150,7 +163,7 @@ router.get('/cancelled-dsr/excel-direct', async (req, res) => {
       fmtDateTime(item.cancelledDate),
       item.region,
       item.route,
-      item.customerCode,
+      item.customerId,
       item.customerName,
       item.customerPhone,
       item.location,
