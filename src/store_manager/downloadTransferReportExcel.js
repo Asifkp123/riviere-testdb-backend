@@ -32,7 +32,7 @@ function formatDate(date) {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
-  return `${y}/${m}/${d}`;
+  return `${d}/${m}/${y}`;
 }
 
 function formatTime(date) {
@@ -530,7 +530,9 @@ async function downloadTransferReportExcel(req, res) {
     worksheet.getCell('A1').value = sheetTitle;
     worksheet.getCell('A1').font = { bold: true, size: 14 };
 
-    worksheet.getCell('A2').value = `Date Range: ${startStr} to ${endStr}`;
+    const formattedStartStr = formatDate(parseDate(startStr)) || startStr;
+    const formattedEndStr = formatDate(parseDate(endStr)) || endStr;
+    worksheet.getCell('A2').value = `Date Range: ${formattedStartStr} to ${formattedEndStr}`;
     worksheet.getCell('A2').font = { bold: true, size: 11 };
 
     let infoRow = 3;
