@@ -144,6 +144,7 @@ const fetchComplaintReportBigQuery = require("./admin/fetchComplaintReportBigQue
 const fetchAllStaffBigQuery = require("./admin/fetchStaffReportFromBigQuery");
 const fetchCompanyAdjustmentReportBigQuery = require("./admin/fetchCompanyAdjustmentReportBigQuery");
 const fetchLostAdjustmentReportBigQuery = require("./admin/fetchLostAdjustmentReportBigQuery");
+const fetchPerformanceReportBigQuery = require("./admin/fetchPerformanceReportBigQuery");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
 const incrementReceiverStockDriverTest = require("./Driver-StockUpdating-Testing/incrementReceiverStockDriver-Test");
@@ -2459,6 +2460,205 @@ app.all("/api/admin/lost-adjustment-report-bigquery/excel", async (req, res) => 
     }
   }
 });
+
+
+// ================= PERFORMANCE REPORT BIGQUERY =================
+app.get("/api/admin/performance-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPerformanceReportBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in performance report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/admin/performance-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPerformanceReportBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in performance report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.all("/api/admin/performance-report-bigquery/excel", async (req, res) => {
+  try {
+    const params = { ...(req.query || {}), ...(req.body || {}) };
+    const result = await fetchPerformanceReportBigQuery({
+      ...params,
+      isExport: true,
+    });
+
+    const data = result.data || [];
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Performance Report");
+
+    // Collect all distinct product names and coupon categories
+    const uniquePetSet = new Set();
+    const uniqueOneTimeSet = new Set();
+    const uniqueCouponSet = new Set();
+    const uniqueAccessorySet = new Set();
+
+    data.forEach((item) => {
+      if (item.petProducts) Object.keys(item.petProducts).forEach((k) => uniquePetSet.add(k));
+      if (item.oneTimeSaleProducts) Object.keys(item.oneTimeSaleProducts).forEach((k) => uniqueOneTimeSet.add(k));
+      if (item.couponCategories) Object.keys(item.couponCategories).forEach((k) => uniqueCouponSet.add(k));
+      if (item.accessoriesProducts) Object.keys(item.accessoriesProducts).forEach((k) => uniqueAccessorySet.add(k));
+    });
+
+    const petCols = uniquePetSet.size > 0 ? Array.from(uniquePetSet).sort() : ["Product"];
+    const oneTimeCols = uniqueOneTimeSet.size > 0 ? Array.from(uniqueOneTimeSet).sort() : ["Product"];
+    const couponCols = uniqueCouponSet.size > 0 ? Array.from(uniqueCouponSet).sort() : ["Coupon Category"];
+    const accessoryCols = uniqueAccessorySet.size > 0 ? Array.from(uniqueAccessorySet).sort() : ["Product"];
+
+    const petStart = 6;
+    const petEnd = petStart + petCols.length - 1;
+    const oneTimeStart = petEnd + 1;
+    const oneTimeEnd = oneTimeStart + oneTimeCols.length - 1;
+    const couponStart = oneTimeEnd + 1;
+    const couponEnd = couponStart + couponCols.length - 1;
+    const accStart = couponEnd + 1;
+    const accEnd = accStart + accessoryCols.length - 1;
+    const totalCols = accEnd;
+
+    // 1. TITLE ROW
+    sheet.mergeCells(1, 1, 1, totalCols);
+    const titleCell = sheet.getCell(1, 1);
+    titleCell.value = "Performance Report (Detailed)";
+    titleCell.font = { bold: true, size: 14 };
+    titleCell.alignment = { horizontal: "center", vertical: "middle" };
+
+    // 2. TOP HEADER ROW
+    sheet.mergeCells(2, 1, 3, 1);
+    sheet.getCell(2, 1).value = "DATE";
+    sheet.mergeCells(2, 2, 3, 2);
+    sheet.getCell(2, 2).value = "Staff Type";
+    sheet.mergeCells(2, 3, 3, 3);
+    sheet.getCell(2, 3).value = "Staff Name";
+    sheet.mergeCells(2, 4, 2, 5);
+    sheet.getCell(2, 4).value = "Total New Customer Count";
+
+    if (petEnd >= petStart) {
+      sheet.mergeCells(2, petStart, 2, petEnd);
+      sheet.getCell(2, petStart).value = "PET";
+    }
+    if (oneTimeEnd >= oneTimeStart) {
+      sheet.mergeCells(2, oneTimeStart, 2, oneTimeEnd);
+      sheet.getCell(2, oneTimeStart).value = "One Time Sale";
+    }
+    if (couponEnd >= couponStart) {
+      sheet.mergeCells(2, couponStart, 2, couponEnd);
+      sheet.getCell(2, couponStart).value = "Coupons";
+    }
+    if (accEnd >= accStart) {
+      sheet.mergeCells(2, accStart, 2, accEnd);
+      sheet.getCell(2, accStart).value = "Accessories";
+    }
+
+    // 3. SUB-HEADER ROW
+    sheet.getCell(3, 4).value = "5 Gallon Facility";
+    sheet.getCell(3, 5).value = "5 Gallon Deposit";
+
+    petCols.forEach((colName, i) => {
+      sheet.getCell(3, petStart + i).value = colName;
+    });
+    oneTimeCols.forEach((colName, i) => {
+      sheet.getCell(3, oneTimeStart + i).value = colName;
+    });
+    couponCols.forEach((colName, i) => {
+      sheet.getCell(3, couponStart + i).value = colName;
+    });
+    accessoryCols.forEach((colName, i) => {
+      sheet.getCell(3, accStart + i).value = colName;
+    });
+
+    [2, 3].forEach((rowNum) => {
+      const row = sheet.getRow(rowNum);
+      row.font = { bold: true };
+      row.alignment = { horizontal: "center", vertical: "middle" };
+    });
+
+    // 4. DATA ROWS
+    data.forEach((item, rIdx) => {
+      const rowNum = rIdx + 4;
+      let dateStr = "-";
+      if (item.dateString) {
+        const parts = item.dateString.split("-");
+        if (parts.length === 3) {
+          dateStr = `${parts[2]}/${parts[1]}/${parts[0]}`;
+        } else {
+          dateStr = item.dateString;
+        }
+      } else if (item.date) {
+        const d = new Date(item.date);
+        if (!isNaN(d.getTime())) {
+          dateStr = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+        }
+      }
+
+      sheet.getCell(rowNum, 1).value = dateStr;
+      sheet.getCell(rowNum, 2).value = item.staffType || "-";
+      sheet.getCell(rowNum, 3).value = item.staffName || "-";
+      sheet.getCell(rowNum, 4).value = Number(item.fiveGallonFacilityCount) || 0;
+      sheet.getCell(rowNum, 5).value = Number(item.fiveGallonDepositCount) || 0;
+
+      petCols.forEach((colName, i) => {
+        sheet.getCell(rowNum, petStart + i).value = Number(item.petProducts?.[colName]) || 0;
+      });
+      oneTimeCols.forEach((colName, i) => {
+        sheet.getCell(rowNum, oneTimeStart + i).value = Number(item.oneTimeSaleProducts?.[colName]) || 0;
+      });
+      couponCols.forEach((colName, i) => {
+        sheet.getCell(rowNum, couponStart + i).value = Number(item.couponCategories?.[colName]) || 0;
+      });
+      accessoryCols.forEach((colName, i) => {
+        sheet.getCell(rowNum, accStart + i).value = Number(item.accessoriesProducts?.[colName]) || 0;
+      });
+
+      const row = sheet.getRow(rowNum);
+      row.alignment = { horizontal: "center", vertical: "middle" };
+    });
+
+    sheet.getColumn(1).width = 16;
+    sheet.getColumn(2).width = 20;
+    sheet.getColumn(3).width = 24;
+    sheet.getColumn(4).width = 18;
+    sheet.getColumn(5).width = 16;
+    for (let c = 6; c <= totalCols; c++) {
+      sheet.getColumn(c).width = 20;
+    }
+
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      "attachment; filename=Performance_Report_Detailed.xlsx"
+    );
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in performance report BigQuery Excel export:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
 
 app.get("/api/admin/foc-request-report-bigquery", async (req, res) => {
   try {
