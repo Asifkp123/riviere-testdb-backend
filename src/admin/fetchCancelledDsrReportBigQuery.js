@@ -262,11 +262,21 @@ function extractDateStr(input) {
       dataObj.id = row.document_id;
 
       // Customer Code Fallback: If CUSTOMER_CODE is null or empty, display CUSTOMER_ID
-      const customerId = dataObj.CUSTOMER_ID ? String(dataObj.CUSTOMER_ID).trim() : "";
-      const customerCode = dataObj.CUSTOMER_CODE ? String(dataObj.CUSTOMER_CODE).trim() : "";
-      if (!customerCode || customerCode === "" || customerCode === "-") {
-        dataObj.CUSTOMER_CODE = customerId;
-      }
+      const customerId = (dataObj.CUSTOMER_ID && String(dataObj.CUSTOMER_ID).trim() !== "" && String(dataObj.CUSTOMER_ID).toLowerCase() !== "null" && String(dataObj.CUSTOMER_ID).toLowerCase() !== "undefined" && String(dataObj.CUSTOMER_ID).trim() !== "-")
+        ? String(dataObj.CUSTOMER_ID).trim()
+        : (dataObj.customerId && String(dataObj.customerId).trim() !== "" && String(dataObj.customerId).toLowerCase() !== "null" && String(dataObj.customerId).toLowerCase() !== "undefined" && String(dataObj.customerId).trim() !== "-")
+        ? String(dataObj.customerId).trim()
+        : (dataObj.id && String(dataObj.id).trim() !== "" && String(dataObj.id).toLowerCase() !== "null" && String(dataObj.id).toLowerCase() !== "undefined" && String(dataObj.id).trim() !== "-")
+        ? String(dataObj.id).trim()
+        : "";
+      const customerCode = (dataObj.CUSTOMER_CODE && String(dataObj.CUSTOMER_CODE).trim() !== "" && String(dataObj.CUSTOMER_CODE).toLowerCase() !== "null" && String(dataObj.CUSTOMER_CODE).toLowerCase() !== "undefined" && String(dataObj.CUSTOMER_CODE).trim() !== "-")
+        ? String(dataObj.CUSTOMER_CODE).trim()
+        : (dataObj.customerCode && String(dataObj.customerCode).trim() !== "" && String(dataObj.customerCode).toLowerCase() !== "null" && String(dataObj.customerCode).toLowerCase() !== "undefined" && String(dataObj.customerCode).trim() !== "-")
+        ? String(dataObj.customerCode).trim()
+        : "";
+
+      dataObj.CUSTOMER_CODE = customerCode || customerId || "-";
+      dataObj.CUSTOMER_ID = customerCode || customerId || "-";
 
       // Convert timestamp to ISO string for seamless client parsing
       if (dataObj.CANCELLED_DATE && typeof dataObj.CANCELLED_DATE._seconds === "number") {
