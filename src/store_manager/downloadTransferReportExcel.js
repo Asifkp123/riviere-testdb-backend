@@ -167,7 +167,7 @@ async function downloadTransferReportExcel(req, res) {
 
     } else if (filterType === 'Route') {
       sheetTitle = 'Transfer Report - Route';
-      headers = ['SL', 'Date', 'Time', 'Approved Date & Time', 'Routes', 'Item Code', 'Products', 'Loaded', 'Unloaded'];
+      headers = ['SL', 'Date', 'Time', 'Requested Staff Type', 'Requested Staff Name', 'Approved Date & Time', 'Routes', 'Item Code', 'Products', 'Loaded', 'Unloaded'];
 
       let query = db.collection('STOCK_TRANSFER')
         .where('TRANSFER_TO', '==', 'Route')
@@ -197,6 +197,8 @@ async function downloadTransferReportExcel(req, res) {
         const formattedDate = formatDate(addedDate);
         const formattedTime = formatTime(addedDate);
         const approvedDateTimeStr = approvedDate ? formatDateTime(approvedDate) : '';
+        const requestedStaffType = (data.ADDED_BY_TYPE != null && String(data.ADDED_BY_TYPE).trim() !== '') ? String(data.ADDED_BY_TYPE).trim() : '-';
+        const requestedStaffName = (data.ADDED_BY_NAME != null && String(data.ADDED_BY_NAME).trim() !== '') ? String(data.ADDED_BY_NAME).trim() : '-';
 
         let routeNumber = '';
         if (data.TRANSFER_TO_ROUTE_NUMBER != null) {
@@ -220,6 +222,8 @@ async function downloadTransferReportExcel(req, res) {
             docIndex,
             formattedDate,
             formattedTime,
+            requestedStaffType,
+            requestedStaffName,
             approvedDateTimeStr,
             routeNumber,
             itemCode,
@@ -238,6 +242,8 @@ async function downloadTransferReportExcel(req, res) {
             docIndex,
             formattedDate,
             formattedTime,
+            requestedStaffType,
+            requestedStaffName,
             approvedDateTimeStr,
             routeNumber,
             itemCode,
@@ -266,6 +272,8 @@ async function downloadTransferReportExcel(req, res) {
                   docIndex,
                   formattedDate,
                   formattedTime,
+                  requestedStaffType,
+                  requestedStaffName,
                   approvedDateTimeStr,
                   routeNumber,
                   itemCode,
@@ -281,7 +289,7 @@ async function downloadTransferReportExcel(req, res) {
 
     } else if (filterType === 'SalesExecutive' || filterType === 'Executive') {
       sheetTitle = 'Transfer Report - Executive';
-      headers = ['SL', 'Date', 'Time', 'Approved Date & Time', 'Executive', 'Item Code', 'Products', 'Loaded', 'Unloaded'];
+      headers = ['SL', 'Date', 'Time', 'Requested Staff Type', 'Requested Staff Name', 'Approved Date & Time', 'Executive', 'Item Code', 'Products', 'Loaded', 'Unloaded'];
 
       let query = db.collection('STOCK_TRANSFER')
         .where('TRANSFER_TO', '==', 'Sales Executive')
@@ -311,6 +319,8 @@ async function downloadTransferReportExcel(req, res) {
         const formattedDate = formatDate(addedDate);
         const formattedTime = formatTime(addedDate);
         const approvedDateTimeStr = approvedDate ? formatDateTime(approvedDate) : '';
+        const requestedStaffType = (data.ADDED_BY_TYPE != null && String(data.ADDED_BY_TYPE).trim() !== '') ? String(data.ADDED_BY_TYPE).trim() : '-';
+        const requestedStaffName = (data.ADDED_BY_NAME != null && String(data.ADDED_BY_NAME).trim() !== '') ? String(data.ADDED_BY_NAME).trim() : '-';
         const executiveName = data.APPROVED_BY_NAME || '';
         const transferType = (data.TRANSFER_TYPE || 'LOADED').toUpperCase();
 
@@ -326,6 +336,8 @@ async function downloadTransferReportExcel(req, res) {
             docIndex,
             formattedDate,
             formattedTime,
+            requestedStaffType,
+            requestedStaffName,
             approvedDateTimeStr,
             executiveName,
             itemCode,
@@ -344,6 +356,8 @@ async function downloadTransferReportExcel(req, res) {
             docIndex,
             formattedDate,
             formattedTime,
+            requestedStaffType,
+            requestedStaffName,
             approvedDateTimeStr,
             executiveName,
             itemCode,
@@ -372,6 +386,8 @@ async function downloadTransferReportExcel(req, res) {
                   docIndex,
                   formattedDate,
                   formattedTime,
+                  requestedStaffType,
+                  requestedStaffName,
                   approvedDateTimeStr,
                   executiveName,
                   itemCode,
