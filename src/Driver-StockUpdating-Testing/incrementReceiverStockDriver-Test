@@ -61,7 +61,19 @@ async function incrementReceiverStockDriverTest(req, res) {
   //   ⭐ NEW — APPROVE SECTION (same debugRef, logs written FIRST)
   //   ═══════════════════════════════════════════════════════════════
   const approveStartedAt = Timestamp.now();
-
+function getUAEDateString() {
+  const now = new Date();
+  const uaeTime = new Date(now.getTime() + 4 * 60 * 60 * 1000); // +4 hours UAE offset
+  const pad = (n) => String(n).padStart(2, "0");
+  return (
+    `${uaeTime.getUTCFullYear()}-` +
+    `${pad(uaeTime.getUTCMonth() + 1)}-` +
+    `${pad(uaeTime.getUTCDate())} ` +
+    `${pad(uaeTime.getUTCHours())}:` +
+    `${pad(uaeTime.getUTCMinutes())}:` +
+    `${pad(uaeTime.getUTCSeconds())}`
+  );
+}
   await debugLog({
     APPROVE_STARTED_AT: approveStartedAt,
     APPROVE_INPUT_transferId: transferId ?? null,
@@ -101,7 +113,7 @@ async function incrementReceiverStockDriverTest(req, res) {
         doc.ref,
         {
           APPROVED_BY: approvedBy ?? "Staff",
-          APPROVED_DATE: Timestamp.now(),
+          APPROVED_DATE: getUAEDateString(),
           APPROVED_USER_TYPE: staffJobRole ?? "Staff",
           TRANSFER_STATUS: "Approved",
         },
@@ -122,7 +134,7 @@ async function incrementReceiverStockDriverTest(req, res) {
     // ═══════════════════════════════════════════════════════════
     const subApprovePayload = {
       APPROVED_BY: approvedBy ?? "Staff",
-      APPROVED_DATE: Timestamp.now(),
+   APPROVED_DATE: getUAEDateString(),
       APPROVED_USER_TYPE: staffJobRole ?? "Staff",
       TRANSFER_STATUS: "Approved",
     };

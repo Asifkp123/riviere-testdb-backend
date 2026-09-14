@@ -92,7 +92,7 @@ function safeParse(value) {
 // ============================================================================
 
 module.exports = async function decrementInStockTest(req, res) {
-  console.log("🔥 API HIT SUCCESS");
+  console.log("🔥 API HIT SUCCESSssssssssssssssssssssssssss");
   try {
     const {
       routeId,
@@ -195,7 +195,7 @@ module.exports = async function decrementInStockTest(req, res) {
            AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
            AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN UNNEST(@designations1)
            AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
-        { regionId, routeNumber, designations1: ["SALESMAN", "DRIVER", "SERVICE TECHNICIAN"], startDate, endDate },
+        { regionId, routeNumber, designations1: ["SALESMAN", "DRIVER", "CUSTOMER CARE","SERVICE TECHNICIAN"], startDate, endDate },
         { designations1: ["STRING"] }
       ),
 
@@ -208,7 +208,7 @@ module.exports = async function decrementInStockTest(req, res) {
            AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
            AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN UNNEST(@designations2)
            AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
-        { regionId, routeNumber, designations2: ["SALESMAN", "DRIVER"], startDate, endDate },
+        { regionId, routeNumber, designations2: ["SALESMAN", "DRIVER", "CUSTOMER CARE"], startDate, endDate },
         { designations2: ["STRING"] }
       ),
 
@@ -221,7 +221,7 @@ module.exports = async function decrementInStockTest(req, res) {
            AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
            AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN UNNEST(@designations2)
            AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
-        { regionId, routeNumber, designations2: ["SALESMAN", "DRIVER"], startDate, endDate },
+        { regionId, routeNumber, designations2: ["SALESMAN", "DRIVER", "CUSTOMER CARE"], startDate, endDate },
         { designations2: ["STRING"] }
       ),
 
@@ -258,7 +258,7 @@ module.exports = async function decrementInStockTest(req, res) {
            AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
            AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN UNNEST(@designations2)
            AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
-        { regionId, routeNumber, designations2: ["SALESMAN", "DRIVER"], startDate, endDate },
+        { regionId, routeNumber, designations2: ["SALESMAN", "DRIVER", "CUSTOMER CARE"], startDate, endDate },
         { designations2: ["STRING"] }
       ),
 
@@ -271,7 +271,7 @@ module.exports = async function decrementInStockTest(req, res) {
            AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
            AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN UNNEST(@designations2)
            AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
-        { regionId, routeNumber, designations2: ["SALESMAN", "DRIVER"], startDate, endDate },
+        { regionId, routeNumber, designations2: ["SALESMAN", "DRIVER", "CUSTOMER CARE"], startDate, endDate },
         { designations2: ["STRING"] }
       ),
 

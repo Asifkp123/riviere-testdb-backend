@@ -64,7 +64,19 @@ async function incrementInStockExecutiveTest(req, res) {
   // ⭐ NEW — APPROVE SECTION (port of stockTransferApprove, same debugRef)
   // // ═══════════════════════════════════════════════════════════════
   const approveStartedAt = Timestamp.now();
-
+function getUAEDateString() {
+  const now = new Date();
+  const uaeTime = new Date(now.getTime() + 4 * 60 * 60 * 1000); // +4 hours UAE offset
+  const pad = (n) => String(n).padStart(2, "0");
+  return (
+    `${uaeTime.getUTCFullYear()}-` +
+    `${pad(uaeTime.getUTCMonth() + 1)}-` +
+    `${pad(uaeTime.getUTCDate())} ` +
+    `${pad(uaeTime.getUTCHours())}:` +
+    `${pad(uaeTime.getUTCMinutes())}:` +
+    `${pad(uaeTime.getUTCSeconds())}`
+  );
+}
   await debugLog({
     APPROVE_STARTED_AT: approveStartedAt,
     APPROVE_INPUT_approveDocId: approveDocId ?? null,
@@ -85,7 +97,7 @@ async function incrementInStockExecutiveTest(req, res) {
       APPROVED_BY_NAME: approvedByUserName ?? "",
       APPROVED_BY_PHONE: approvedByPhone ?? "",
       APPROVED_USER_TYPE: approvedByJobRole ?? "",
-      APPROVED_DATE: Timestamp.now(),
+     APPROVED_DATE: getUAEDateString(),
       APPROVED_DATE_MILLI: Date.now(),
       TRANSFER_STATUS: "Approved",
     };

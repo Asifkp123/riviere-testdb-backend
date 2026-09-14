@@ -90,7 +90,7 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
       transferValue = route;
       addedByType = "Driver";
     }
-    console.log("✅✅✅✅✅✅✅========== ROUTE DEBUG ========== new code executiveupdatertttttttttttttt");
+    console.log("========== ROUTE DEBUG ==========");
     console.log("route:", route);
     console.log("loginJobRole:", loginJobRole);
     console.log("loginUserId:", loginUserId);
@@ -152,7 +152,7 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
         AND JSON_VALUE(data, '$.${billField}') = @billValue
         AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate
         AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate
-        ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER')" : ""}
+        ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER','CUSTOMER CARE')" : ""}
     `;
     const baseBillParams = { regionId, billValue, startDate, endDate };
 
@@ -265,7 +265,7 @@ const damageWhereExtra = !isSalesman
            WHERE operation != 'DELETE'
              AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.${billField}') = @billValue
              AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate
-             ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER')" : ""}`,
+             ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER','CUSTOMER CARE')" : ""}`,
           baseBillParams
         ),
 
@@ -277,7 +277,7 @@ const damageWhereExtra = !isSalesman
            WHERE operation != 'DELETE'
              AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.${billField}') = @billValue
              AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate
-             ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER')" : ""}`,
+             ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER','CUSTOMER CARE')" : ""}`,
           baseBillParams
         ),
 
@@ -289,7 +289,7 @@ const damageWhereExtra = !isSalesman
            WHERE operation != 'DELETE'
              AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.${billField}') = @billValue
              AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate
-             ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER')" : ""}`,
+             ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER','CUSTOMER CARE')" : ""}`,
           baseBillParams
         ),
 
@@ -301,7 +301,7 @@ const damageWhereExtra = !isSalesman
            WHERE operation != 'DELETE'
              AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.${billField}') = @billValue
              AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate
-             ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER')" : ""}`,
+             ${isSalesman ? "AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER','CUSTOMER CARE')" : ""}`,
           baseBillParams
         ),
 
