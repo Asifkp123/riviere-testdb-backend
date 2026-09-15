@@ -142,6 +142,7 @@ const fetchAdminRoutesBigQuery = require("./admin/fetchAdminRoutesBigQuery");
 const fetchComplaintReportBigQuery = require("./admin/fetchComplaintReportBigQuery");
 
 const fetchAllStaffBigQuery = require("./admin/fetchStaffReportFromBigQuery");
+const { generateStaffReportExcel } = require("./admin/adminstaffExcel");
 const fetchCompanyAdjustmentReportBigQuery = require("./admin/fetchCompanyAdjustmentReportBigQuery");
 const fetchLostAdjustmentReportBigQuery = require("./admin/fetchLostAdjustmentReportBigQuery");
 const fetchPerformanceReportBigQuery = require("./admin/fetchPerformanceReportBigQuery");
@@ -2223,6 +2224,8 @@ app.post("/api/admin/staff-report-bigquery", async (req, res) => {
     }
   }
 });
+
+app.all("/api/admin/staff-report-bigquery/excel", generateStaffReportExcel);
 
 app.get("/api/admin/company-adjustment-report-bigquery", async (req, res) => {
   try {
