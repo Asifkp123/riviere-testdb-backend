@@ -92,7 +92,7 @@ function safeParse(value) {
 // ============================================================================
 
 module.exports = async function decrementInStockTest(req, res) {
-  console.log("🔥 API HIT SUCCESSssssssssssssssssssssssssss");
+  console.log("🔥 API HIT SUCCESSssssssssssssssssssssssssssnew code fethchFODNFSDNFSDF ");
   try {
     const {
       routeId,
@@ -488,7 +488,33 @@ module.exports = async function decrementInStockTest(req, res) {
         }
       }
     }
+// ===== COUPON DEBUG START =====
+console.log("================== COUPON SECTION DEBUG ==================");
+console.log("userId used for coupon queries : " + userId);
 
+console.log("--- Q11 LOADING (couponTransferRows) ---");
+console.log("Loading docs count : " + couponTransferRows.length);
+couponTransferRows.forEach((d, i) => {
+  console.log(`  LOAD Doc ${i+1} | DocID-ish: ${d.DOCUMENT_ID || d.id || "N/A"} | COUPONS: ${JSON.stringify(d.COUPONS)}`);
+});
+
+console.log("--- Q15 UNLOADING (couponUnloadingRows) ---");
+console.log("Unloading docs count : " + couponUnloadingRows.length);
+couponUnloadingRows.forEach((d, i) => {
+  console.log(`  UNLOAD Doc ${i+1} | DocID-ish: ${d.DOCUMENT_ID || d.id || "N/A"} | COUPONS: ${JSON.stringify(d.COUPONS)}`);
+});
+
+console.log("--- Q12 SOLD (couponBillRows) ---");
+console.log("Sold bills count : " + couponBillRows.length);
+couponBillRows.forEach((d, i) => {
+  console.log(`  SOLD Bill ${i+1} | DocID-ish: ${d.DOCUMENT_ID || d.id || "N/A"} | COUPON_DATA: ${JSON.stringify(d.COUPON_DATA)}`);
+});
+
+console.log("--- MAP TOTALS ---");
+console.log("couponApprovedMap  : " + JSON.stringify(couponApprovedMap));
+console.log("couponUnloadingMap : " + JSON.stringify(couponUnloadingMap));
+console.log("couponSoldMap      : " + JSON.stringify(couponSoldMap));
+console.log("==========================================================");
     const actualFilledGallonStock = totalFilledGallonStock - totalUnloadedFilledGallonStock - totalSentFilledGallonStock;
     const actualEmptyGallonStock = totalEmptyGallonStock - totalUnloadedEmptyGallonStock - totalSentEmptyGallonStock;
 
@@ -662,14 +688,28 @@ module.exports = async function decrementInStockTest(req, res) {
     console.log("---------------------------------------------------------------------------------------------");
 
     const couponRows = [];
-    for (const couponId of Object.keys(couponApprovedMap)) {
-      const approvedQty = couponApprovedMap[couponId] ?? 0;
-      const unloadingQty = couponUnloadingMap[couponId] ?? 0;
-      const soldQty = couponSoldMap[couponId] ?? 0;
-      const finalCouponStock = approvedQty - unloadingQty - soldQty;
-      couponRows.push({ productId: couponId, stock: finalCouponStock });
-      console.log(`WRITE QUEUED | STOCKS_PRODUCTS DOC_ID=${userId} PRODUCT_ID=${couponId} | Approved=${approvedQty} | Unloading=${unloadingQty} | Sold=${soldQty} | STOCK=${finalCouponStock}`);
-    }
+    const allCouponIds = new Set([
+  ...Object.keys(couponApprovedMap),
+  ...Object.keys(couponUnloadingMap),
+  ...Object.keys(couponSoldMap),
+]);
+console.log("================== COUPON FINAL CALCULATION ==================");
+console.log("All couponIds found : " + JSON.stringify([...allCouponIds]));
+  for (const couponId of allCouponIds) {
+  const approvedQty = couponApprovedMap[couponId] ?? 0;
+  const unloadingQty = couponUnloadingMap[couponId] ?? 0;
+  const soldQty = couponSoldMap[couponId] ?? 0;
+  const finalCouponStock = approvedQty - unloadingQty - soldQty;
+  couponRows.push({ productId: couponId, stock: finalCouponStock });
+ console.log(
+    `COUPON_ID=${couponId} | LOADED(Approved)=${approvedQty} | UNLOADED=${unloadingQty} | SOLD=${soldQty} | FINAL_STOCK=${finalCouponStock}`
+  );
+
+  console.log(`🎫 COUPON WRITE | DOC_ID(userId)=${userId} | PRODUCT_ID=${couponId} | Loaded=${approvedQty} | Unloaded=${unloadingQty} | Sold=${soldQty} | FINAL=${finalCouponStock}`);
+}
+
+console.log("couponRows to write : " + JSON.stringify(couponRows));
+console.log("==============================================================");
 
     console.log("================== WRITE SUMMARY (BEFORE COMMIT) ==================");
     console.log("routeProductsRows count (route/filled/empty/products) : " + routeProductsRows.length);
@@ -713,23 +753,50 @@ module.exports = async function decrementInStockTest(req, res) {
       COMMIT TRANSACTION;
     `;
 
-    try {
-      await bigquery.query({
-        query: writeScript,
-        params: {
-          routeProductsRows,
-          couponRows: couponRows.length > 0 ? couponRows : [{ productId: "", stock: 0 }],
-          routeId,
-          userId,
-          updatedFilledStock,
-          updatedEmptyStock,
-        },
-        types: {
-          routeProductsRows: [{ productId: "STRING", stock: "NUMERIC" }],
-          couponRows: [{ productId: "STRING", stock: "NUMERIC" }],
-        },
-        useLegacySql: false,
-      });
+      try {
+      let bqWriteSuccess = false;
+      let lastError = null;
+      const maxRetries = 5;
+
+      for (let attempt = 1; attempt <= maxRetries && !bqWriteSuccess; attempt++) {
+        try {
+          await bigquery.query({
+            query: writeScript,
+            params: {
+              routeProductsRows,
+              couponRows: couponRows.length > 0 ? couponRows : [{ productId: "", stock: 0 }],
+              routeId,
+              userId,
+              updatedFilledStock,
+              updatedEmptyStock,
+            },
+            types: {
+              routeProductsRows: [{ productId: "STRING", stock: "NUMERIC" }],
+              couponRows: [{ productId: "STRING", stock: "NUMERIC" }],
+            },
+            useLegacySql: false,
+          });
+          bqWriteSuccess = true;
+          console.log(`WRITE SUCCESS | decrementInStock | attempt=${attempt} | STOCKS_PRODUCTS + STOCKS write committed`);
+        } catch (err) {
+          lastError = err;
+          const isConcurrencyError = err.message && err.message.includes("concurrent update");
+          console.error(`WRITE ATTEMPT FAILED | attempt=${attempt}/${maxRetries} | isConcurrencyError=${isConcurrencyError} | Error: ${err.message}`);
+
+          if (!isConcurrencyError) {
+            throw err;
+          }
+          if (attempt < maxRetries) {
+            const delayMs = 300 * attempt + Math.floor(Math.random() * 200);
+            console.log(`RETRYING BQ WRITE | waiting ${delayMs}ms before attempt ${attempt + 1}`);
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+          }
+        }
+      }
+
+      if (!bqWriteSuccess) {
+        throw lastError;
+      }
 
       console.log("WRITE SUCCESS | decrementInStock | STOCKS_PRODUCTS + STOCKS write committed");
 
