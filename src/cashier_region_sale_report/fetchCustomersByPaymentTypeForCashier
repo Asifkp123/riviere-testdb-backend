@@ -510,15 +510,31 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
             }
         }
 
+        // customersByPaymentTypeList.push({
+        //     'customer name': data.CUSTOMER_NAME ?? "",
+        //     'route': data.ROUTE_NUMBER ?? "",
+        //     'customer phone': data.CUSTOMER_PHONE ?? "",
+        //     'customer id': data.CUSTOMER_ID ?? "",
+        //     'totalAmount': totalAmount,
+        //     'products': productsList,
+        //     'time': timeVal,
+        // });
         customersByPaymentTypeList.push({
-            'customer name': data.CUSTOMER_NAME ?? "",
-            'route': data.ROUTE_NUMBER ?? "",
-            'customer phone': data.CUSTOMER_PHONE ?? "",
-            'customer id': data.CUSTOMER_ID ?? "",
-            'totalAmount': totalAmount,
-            'products': productsList,
-            'time': timeVal,
-        });
+    'customer name': data.CUSTOMER_NAME ?? "",
+    'route': data.ROUTE_NUMBER ?? "",
+    'customer phone': data.CUSTOMER_PHONE ?? "",
+    'customer id': data.CUSTOMER_ID ?? "",
+    'totalAmount': totalAmount,
+    'products': productsList,
+    'time': timeVal,
+    'paymentMethod': (data.BANK_TYPE && typeof data.BANK_TYPE === "object")
+        ? (data.BANK_TYPE.TYPE ?? "")
+        : "",
+    'cardType': (data.CARD_TYPE && typeof data.CARD_TYPE === "object")
+        ? (data.CARD_TYPE.TYPE ?? "")
+        : "",
+    'CARD_TYPE': data.CARD_TYPE ?? null,
+});
     }
 
     for (const doc of serviceDocs) {
