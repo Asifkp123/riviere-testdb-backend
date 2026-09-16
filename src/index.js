@@ -328,11 +328,13 @@ app.post("/api/approve-driver-coupon-transfer", (req, res) => couponStockTransfe
 app.post("/api/approve-salesman-coupon-transfer", (req, res) => couponStockTransfer.approveSalesmanCouponTransfer(req, res));
 app.post("/api/increment-in-stock-executive", async (req, res) => {
   try {
-    await incrementInStockExecutive(req.body);
-    return res.status(200).json({ message: "Stock updated successfully." });
+    await incrementInStockExecutive(req, res);
+
   } catch (e) {
     console.log(`Error in increment-in-stock-executive route: ${e}`);
-    return res.status(500).json({ message: e.message || "Internal server error." });
+    if (!res.headersSent) {
+      return res.status(500).json({ message: e.message || "Internal server error." });
+    }
   }
 });
 app.get("/api/delivery-order-report/data", async (req, res) => {

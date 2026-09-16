@@ -6,6 +6,29 @@ const bigquery = new BigQuery();
 const BQ_PROJECT = process.env.BQ_PROJECT || "riviere-a1ff4";
 const T = (dataset, table) => `\`${BQ_PROJECT}.${dataset}.${table}\``;
 
+const STOCK_TRANSFER_LATEST = `(
+  SELECT * EXCEPT(rn) FROM (
+    SELECT *, ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY timestamp DESC) AS rn
+    FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+  )
+  WHERE rn = 1
+)`;
+
+const MARK_DAMAGE_LATEST = `(
+  SELECT * EXCEPT(rn) FROM (
+    SELECT *, ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY timestamp DESC) AS rn
+    FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
+  )
+  WHERE rn = 1
+)`;
+
+const BILLS_LATEST = `(
+  SELECT * EXCEPT(rn) FROM (
+    SELECT *, ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY timestamp DESC) AS rn
+    FROM ${T("BILLS", "BILLS_raw_changelog")}
+  )
+  WHERE rn = 1
+)`;
 const CUSTOM_DATASET = process.env.BQ_CUSTOM_DATASET || "STOCKS";
 
 // ============================================================================
@@ -28,7 +51,30 @@ const CUSTOM_DATASET = process.env.BQ_CUSTOM_DATASET || "STOCKS";
 // filter was added everywhere the view previously excluded deletes via
 // `WHERE NOT is_deleted`.
 // ============================================================================
-
+// ⭐ DEBUG HELPER — document_id + timestamp കാണാൻ വേണ്ടി മാത്രം
+async function debugDuplicateCheck(label, tableName, whereClause, params, types) {
+  try {
+    const sql = `
+          SELECT document_id,
+                 COUNT(*) AS versionCount,
+                 STRING_AGG(CAST(timestamp AS STRING), ' | ') AS allTimestamps,
+                 STRING_AGG(operation, ' | ') AS allOperations
+          FROM ${tableName}
+          WHERE ${whereClause}
+          GROUP BY document_id
+        `;
+    const [rows] = await bigquery.query({ query: sql, params, types, useLegacySql: false });
+    console.log(`🔎 DUPLICATE CHECK | ${label} | uniqueDocuments=${rows.length}`);
+    for (const r of rows) {
+      console.log(`🔎 DOC | ${label} | document_id=${r.document_id} | versions=${r.versionCount} | ops=${r.allOperations} | ts=${r.allTimestamps}`);
+      if (r.versionCount > 1) {
+        console.log(`⚠️ DUPLICATE FOUND | ${label} | document_id=${r.document_id} | ഇത് ${r.versionCount} തവണ count ആകുന്നു!`);
+      }
+    }
+  } catch (e) {
+    console.error(`DUPLICATE CHECK ERROR | ${label} | ${e.message}`);
+  }
+}
 module.exports = async function updateFiveGallonStockTest(req, res) {
   try {
 
@@ -146,7 +192,7 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
 
 
     let baseBillSql = `
-      SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+       SELECT data FROM ${STOCK_TRANSFER_LATEST}
       WHERE operation != 'DELETE'
         AND JSON_VALUE(data, '$.REGION_ID') = @regionId
         AND JSON_VALUE(data, '$.${billField}') = @billValue
@@ -156,11 +202,11 @@ module.exports = async function updateFiveGallonStockTest(req, res) {
     `;
     const baseBillParams = { regionId, billValue, startDate, endDate };
 
-const damageWhereExtra = !isSalesman
-  ? "AND JSON_VALUE(data, '$.ADDED_BY') = @loginUserId"
-  : "AND STRPOS(JSON_EXTRACT(data, '$.ROUTE_NUMBER'), CONCAT('\"', @route, '\"')) > 0";
+    const damageWhereExtra = !isSalesman
+      ? "AND JSON_VALUE(data, '$.ADDED_BY') = @loginUserId"
+      : "AND STRPOS(JSON_EXTRACT(data, '$.ROUTE_NUMBER'), CONCAT('\"', @route, '\"')) > 0";
     const damageSql = `
-      SELECT data FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
+       SELECT data FROM ${MARK_DAMAGE_LATEST}
       WHERE operation != 'DELETE'
         AND JSON_VALUE(data, '$.REGION_ID') = @regionId
         AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate
@@ -209,7 +255,7 @@ const damageWhereExtra = !isSalesman
         // READ #2 — STOCK_TRANSFER: Loaded transfers
         runQueryParsed(
           "READ #2 STOCK_TRANSFER Loaded",
-          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+          `SELECT data FROM ${STOCK_TRANSFER_LATEST}
            WHERE operation != 'DELETE'
              AND JSON_VALUE(data, '$.${transferField}') = @transferValue
              AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
@@ -223,7 +269,7 @@ const damageWhereExtra = !isSalesman
         // READ #3 — STOCK_TRANSFER: Unloaded transfers
         runQueryParsed(
           "READ #3 STOCK_TRANSFER Unloaded",
-          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+          `SELECT data FROM ${STOCK_TRANSFER_LATEST}
            WHERE operation != 'DELETE'
              AND JSON_VALUE(data, '$.${transferField}') = @transferValue
              AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
@@ -237,7 +283,7 @@ const damageWhereExtra = !isSalesman
         // READ #4 — STOCK_TRANSFER: Sent transfers (ADDED_BY IN [driverId] or [loginUserId])
         runQueryParsed(
           "READ #4 STOCK_TRANSFER Sent",
-          `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+          `SELECT data FROM ${STOCK_TRANSFER_LATEST}
            WHERE operation != 'DELETE'
              AND JSON_VALUE(data, '$.ADDED_BY') IN UNNEST(@addedByList)
              AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
@@ -332,7 +378,7 @@ const damageWhereExtra = !isSalesman
         // READ #11 — BILLS: Coupon book docs (no date filter — all-time)
         runQueryParsed(
           "READ #11 BILLS Coupon Book",
-          `SELECT data FROM ${T("BILLS", "BILLS_raw_changelog")}
+          `SELECT data FROM ${BILLS_LATEST}
            WHERE operation != 'DELETE'
              AND JSON_VALUE(data, '$.ADDED_BY_ID') = @loginUserId AND JSON_VALUE(data, '$.COUPON_BOOK') = 'YES'`,
           { loginUserId }
@@ -368,7 +414,7 @@ const damageWhereExtra = !isSalesman
         runQuery(
           "READ #12 SUM MARK_DAMAGE FILLED_FIVE_GALLON_BOTTLE",
           `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.FILLED_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS filledSum
-           FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
+ FROM ${MARK_DAMAGE_LATEST}
            WHERE operation != 'DELETE'
              AND JSON_VALUE(data, '$.REGION_ID') = @regionId
              AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate
@@ -418,6 +464,18 @@ const damageWhereExtra = !isSalesman
     let totalEmptyGallonStock = 0;
 
     for (const data of transferRows) {
+      await debugDuplicateCheck(
+        "READ #2 Loaded",
+        T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog"),
+        `operation != 'DELETE'
+         AND JSON_VALUE(data, '$.${transferField}') = @transferValue
+         AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
+         AND JSON_VALUE(data, '$.REGION_ID') = @regionId
+         AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'LOADED'
+         AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate
+         AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
+        { transferValue, regionId, startDate, endDate }
+      );
       console.log(`LOADED-DOC | ADDED_BY=${data["ADDED_BY"]} | FILLED_FIVE_GALLON=${data["FILLED_FIVE_GALLON_BOTTLE"]} | TRANSFER_TO_ROUTE=${data["TRANSFER_TO_ROUTE_NUMBER"]}`);
       totalFilledGallonStock += typeof data["FILLED_FIVE_GALLON_BOTTLE"] === "number" ? data["FILLED_FIVE_GALLON_BOTTLE"] : 0;
       totalEmptyGallonStock += typeof data["EMPTY_FIVE_GALLON_BOTTLE"] === "number" ? data["EMPTY_FIVE_GALLON_BOTTLE"] : 0;
@@ -559,6 +617,17 @@ const damageWhereExtra = !isSalesman
     const updatedEmptyStock = actualEmptyGallonStock + (emptyGallonBottleCount - damageEmptySum);
 
     console.log("--- CALCULATION RESULTS ---");
+    console.log("========== CALCULATION DEBUG ==========");
+    console.log(`LOADED    (READ #2)  : ${totalFilledGallonStock}  [rows=${transferRows.length}]`);
+    console.log(`UNLOADED  (READ #3)  : ${totalUnloadedFilledGallonStock}  [rows=${unloadedTransferRows.length}]`);
+    console.log(`SENT      (READ #4)  : ${totalSentFilledGallonStock}  [rows=${sentTransferRows.length}]`);
+    console.log(`  => ACTUAL LOAD BASE = ${totalFilledGallonStock} - ${totalUnloadedFilledGallonStock} - ${totalSentFilledGallonStock} = ${actualFilledGallonStock}`);
+    console.log(`SOLD      (READ #6)  : ${fiveGallonBottleCount}  [billRows=${billRows.length}]`);
+    console.log(`FOC       (READ #8)  : ${focBottleCount}`);
+    console.log(`M_FOC     (READ #9)  : ${mfocBottleCount}`);
+    console.log(`DAMAGE    (READ #12) : ${damageFilledSum}`);
+    console.log(`  => FINAL = ${actualFilledGallonStock} - (${fiveGallonBottleCount} + ${damageFilledSum} + ${focBottleCount} + ${mfocBottleCount}) = ${updatedStock}`);
+    console.log("=======================================");
     console.log(`Actual Load Base (Loaded - Unloaded - Sent): ${actualFilledGallonStock}`);
     console.log(`Sales Count Found: ${fiveGallonBottleCount}`);
     console.log(`M_FOC Count Found: ${mfocBottleCount}`);
