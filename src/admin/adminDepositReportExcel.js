@@ -204,7 +204,12 @@ async function generateDepositReportExcel(req, res) {
             sheet.getColumn(idx + 1).width = col.width;
         });
 
-        const fileName = `deposit_report_${new Date().toISOString().slice(0, 10)}.xlsx`;
+        const { startDate, endDate } = req.query || {};
+        let dateStr = new Date().toISOString().slice(0, 10);
+        if (startDate && endDate) {
+            dateStr = (startDate === endDate) ? startDate : `${startDate}_to_${endDate}`;
+        }
+        const fileName = `deposit_report_${dateStr}.xlsx`;
         res.setHeader(
             "Content-Type",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
