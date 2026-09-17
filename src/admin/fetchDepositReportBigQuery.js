@@ -270,6 +270,23 @@ async function fetchDepositReportBigQuery({
         try {
             const dataObj = JSON.parse(row.data);
             dataObj.id = row.document_id;
+
+            // Ensure ADDED_BY_DATE is an integer millisecond timestamp so Flutter's (ts is int) parses it directly
+            if (dataObj.ADDED_BY_DATE && typeof dataObj.ADDED_BY_DATE === "object") {
+                if (dataObj.ADDED_BY_DATE._seconds !== undefined) {
+                    dataObj.ADDED_BY_DATE = Math.trunc(dataObj.ADDED_BY_DATE._seconds * 1000);
+                } else if (dataObj.ADDED_BY_DATE.seconds !== undefined) {
+                    dataObj.ADDED_BY_DATE = Math.trunc(dataObj.ADDED_BY_DATE.seconds * 1000);
+                }
+            } else if (typeof dataObj.ADDED_BY_DATE === "string") {
+                const parsed = Date.parse(dataObj.ADDED_BY_DATE);
+                if (!isNaN(parsed)) {
+                    dataObj.ADDED_BY_DATE = parsed;
+                }
+            } else if (!dataObj.ADDED_BY_DATE && dataObj.ADDED_BY_DATE_MILLIS) {
+                dataObj.ADDED_BY_DATE = Math.trunc(Number(dataObj.ADDED_BY_DATE_MILLIS));
+            }
+
             resultList.push(dataObj);
         } catch (e) {
             console.error("Error parsing deposit bill row JSON: ", e);

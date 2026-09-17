@@ -161,7 +161,7 @@ async function generateDepositReportExcel(req, res) {
                 depositQty,
                 pickStr(item, ["CUSTOMER_CATEGORY", "customerCategory", "customerType"]),
                 pickStr(item, ["CUSTOMER_NAME", "customerName"]),
-                pickStr(item, ["CUSTOMER_ID", "customerId"]),
+                pickStr(item, ["CUSTOMER_CODE", "customerCode", "CUSTOMER_ID", "customerId"]),
                 pickStr(item, ["CUSTOMER_PHONE", "PHONE_NUMBER", "customerPhone", "phoneNumber"]),
                 deliveryDayStr,
                 safeInt(pick(item, ["DSR_BOTTLES", "dsrBottles"])),
