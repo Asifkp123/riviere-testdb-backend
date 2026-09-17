@@ -137,14 +137,25 @@ async function fetchDepositReportBigQuery({
 
     // 5. STAFF TYPE
     if (staffType && staffType !== "Staff Type" && staffType.trim().length > 0) {
-        dynamicFilters += " AND JSON_VALUE(data, '$.ADDED_ADMIN_TYPE') = @staffType";
-        queryParams.staffType = staffType.trim();
+        const cleanType = staffType.trim().toLowerCase();
+        if (cleanType === 'salesman' || cleanType === 'sales man') {
+            dynamicFilters += " AND LOWER(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE')) IN ('salesman', 'sales man')";
+        } else if (cleanType === 'salesexecutive' || cleanType === 'sales executive') {
+            dynamicFilters += " AND LOWER(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE')) IN ('salesexecutive', 'sales executive')";
+        } else if (cleanType === 'driver') {
+            dynamicFilters += " AND LOWER(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE')) = 'driver'";
+        } else if (cleanType === 'customer care' || cleanType === 'customercare') {
+            dynamicFilters += " AND LOWER(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE')) IN ('customer care', 'customercare')";
+        } else {
+            dynamicFilters += " AND LOWER(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE')) = LOWER(@staffType)";
+            queryParams.staffType = staffType.trim();
+        }
     }
 
     // 6. STAFF NAME
     if (staffName && staffName.trim().length > 0) {
-        dynamicFilters += " AND (JSON_VALUE(data, '$.ADDED_BY_NAME') = @staffName OR JSON_VALUE(data, '$.CUSTOMER_NAME') = @staffName)";
-        queryParams.staffName = staffName.trim();
+        dynamicFilters += " AND (LOWER(TRIM(JSON_VALUE(data, '$.ADDED_BY_NAME'))) = @staffNameLower OR LOWER(TRIM(JSON_VALUE(data, '$.CUSTOMER_NAME'))) = @staffNameLower)";
+        queryParams.staffNameLower = staffName.trim().toLowerCase();
     }
 
     // 7. SERVICE DAY
