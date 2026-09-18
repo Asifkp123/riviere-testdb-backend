@@ -101,25 +101,41 @@ async function querySubLatestAggregateSum(label, table, stockId, sumField, extra
 // Fetches ALL latest PRODUCTS subcollection docs for one stockId in ONE query,
 // and builds a PRODUCT_ID -> Firestore document_id map (used to write STOCK values
 // without needing N separate Firestore lookups — same result, fewer round trips).
+// async function buildProductDocIdMap(label, stockId) {
+//   const rows = await querySubLatestParsed(
+//     label,
+//     "STOCKS_PRODUCTS_SUB_raw_changelog",
+//     stockId,
+//     null,
+//     {},
+//     {}
+//   );
+//   const map = {};
+//   for (const row of rows) {
+//     const pid = row.data["PRODUCT_ID"] ?? "";
+//     if (pid !== "") map[pid] = row.documentId;
+//   }
+//   console.log(`PRODUCT_DOC_ID_MAP built | stockId=${stockId} | products=${Object.keys(map).length}`);
+//   console.log(`PRODUCT_DOC_ID_MAP FULL | stockId=${stockId} | map=${JSON.stringify(map)}`);
+//   return map;
+// }
 async function buildProductDocIdMap(label, stockId) {
-  const rows = await querySubLatestParsed(
-    label,
-    "STOCKS_PRODUCTS_SUB_raw_changelog",
-    stockId,
-    null,
-    {},
-    {}
-  );
+  const snapshot = await db
+    .collection("STOCKS")
+    .doc(stockId)
+    .collection("PRODUCTS")
+    .get();
+
   const map = {};
-  for (const row of rows) {
-    const pid = row.data["PRODUCT_ID"] ?? "";
-    if (pid !== "") map[pid] = row.documentId;
-  }
+  snapshot.forEach((doc) => {
+    const pid = doc.data()["PRODUCT_ID"] ?? "";
+    if (pid !== "") map[pid] = doc.id;
+  });
+
   console.log(`PRODUCT_DOC_ID_MAP built | stockId=${stockId} | products=${Object.keys(map).length}`);
   console.log(`PRODUCT_DOC_ID_MAP FULL | stockId=${stockId} | map=${JSON.stringify(map)}`);
   return map;
 }
-
 // ═══════════════════════════════════════════════════════════════════════
 // 1) incrementReceiverStockDriver
 // ═══════════════════════════════════════════════════════════════════════
