@@ -101,17 +101,32 @@ async function queryTopLevelLatestParsed(label, dataset, table, whereSql, params
 
 // Fetches ALL latest PRODUCTS subcollection docs for one stockId in ONE query,
 // builds PRODUCT_ID -> Firestore document_id map (used for writes).
+// async function buildProductDocIdMap(label, stockId) {
+//   const rows = await queryProductsSubLatestParsed(label, stockId, null, {}, {});
+//   const map = {};
+//   for (const row of rows) {
+//     const pid = row.data["PRODUCT_ID"] ?? "";
+//     if (pid !== "") map[pid] = row.documentId;
+//   }
+//   console.log(`PRODUCT_DOC_ID_MAP built | stockId=${stockId} | products=${Object.keys(map).length}`);
+//   return map;
+// }
 async function buildProductDocIdMap(label, stockId) {
-  const rows = await queryProductsSubLatestParsed(label, stockId, null, {}, {});
+  const snapshot = await db
+    .collection("STOCKS")
+    .doc(stockId)
+    .collection("PRODUCTS")
+    .get();
+
   const map = {};
-  for (const row of rows) {
-    const pid = row.data["PRODUCT_ID"] ?? "";
-    if (pid !== "") map[pid] = row.documentId;
-  }
+  snapshot.forEach((doc) => {
+    const pid = doc.data()["PRODUCT_ID"] ?? "";
+    if (pid !== "") map[pid] = doc.id;
+  });
+
   console.log(`PRODUCT_DOC_ID_MAP built | stockId=${stockId} | products=${Object.keys(map).length}`);
   return map;
 }
-
 // ═══════════════════════════════════════════════════════════════════════
 // 1) incrementInStockExecutiveCore
 // ═══════════════════════════════════════════════════════════════════════
