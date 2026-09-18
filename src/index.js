@@ -8,6 +8,8 @@ const fetchCustomerConsumptionBigQuery = require('./admin/fetchCustomerConsumpti
 const fetchShiftedCustomersBigQuery = require('./admin/fetchShiftedCustomersBigQuery');
 const fetchNewEnquiriesBigQuery = require('./admin/fetchNewEnquiriesBigQuery');
 const fetchAllCustomersBigQuery = require('./admin/fetchAllCustomersBigQuery');
+const fetchDepositReportBigQuery = require('./admin/fetchDepositReportBigQuery');
+const { generateDepositReportExcel } = require('./admin/adminDepositReportExcel');
 const { searchCustomersBigQuery } = require('./admin/adminCustomerController');
 const { searchStaffBigQuery } = require('./admin/adminStaffController');
 const express = require("express");
@@ -3520,6 +3522,65 @@ app.get("/api/admin/customer-consumption-report-bigquery", async (req, res) => {
     }
   }
 });
+
+app.get("/api/admin/deposit-report-bigquery", async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      serviceDay,
+      staffType,
+      staffName,
+      buildingName,
+      buildingNumber,
+      location,
+      queryText,
+      page,
+      pageSize,
+      isExport,
+    } = req.query;
+
+    const result = await fetchDepositReportBigQuery({
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      serviceDay,
+      staffType,
+      staffName,
+      buildingName,
+      buildingNumber,
+      location,
+      queryText,
+      page,
+      pageSize,
+      isExport: isExport === "true" || isExport === true,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: result.data,
+      totalCount: result.totalCount,
+      totalPages: result.totalPages,
+      currentPage: result.currentPage,
+      pageSize: result.pageSize,
+    });
+  } catch (error) {
+    console.error("Error in deposit report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/admin/deposit-report-bigquery/excel", (req, res) => {
+  return generateDepositReportExcel(req, res);
+});
+
 
 
 app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res) => {

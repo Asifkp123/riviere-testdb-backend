@@ -61,7 +61,7 @@ function getUaeEndOfDayMillis(ymd) {
 }
 
 /**
- * Fetch and aggregate Performance Report from BigQuery
+ * Fetch and aggregate Performance Report from BigQuery directly in SQL
  */
 async function fetchPerformanceReportBigQuery(arg1, arg2) {
   let bigquery = defaultBigQuery;
@@ -113,7 +113,7 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
   const effectiveStaff = staff || staffName;
   const effectiveSearch = (queryText || "").trim();
 
-  console.log("========== fetchPerformanceReportBigQuery (Optimized) ==========");
+  console.log("========== fetchPerformanceReportBigQuery (SQL Aggregated) ==========");
   console.log("Filters received:", JSON.stringify(filters));
 
   let dynamicFilters = "";
@@ -151,21 +151,7 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
   queryParams.timestampLowerBound = timestampLowerBound;
   queryParams.timestampUpperBound = timestampUpperBound;
 
-  dynamicFilters += ` AND (
-    (JSON_VALUE(data, '$.ADDED_BY_DATE') IS NOT NULL AND 
-     SUBSTR(JSON_VALUE(data, '$.ADDED_BY_DATE'), 1, 10) >= @startDateStr AND 
-     SUBSTR(JSON_VALUE(data, '$.ADDED_BY_DATE'), 1, 10) <= @endDateStr)
-    OR
-    (JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') IS NOT NULL AND 
-     SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64) >= @startMillis AND 
-     SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64) <= @endMillis)
-    OR 
-    (JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') IS NOT NULL AND 
-     SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
-     SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') AS INT64) <= @endTimestampSeconds)
-  )`;
-
-  // 2. REGION
+  // 2. REGION FILTER
   if (effectiveRegion && effectiveRegion !== "Region" && effectiveRegion !== "All" && effectiveRegion.trim().length > 0) {
     dynamicFilters += ` AND (
       LOWER(COALESCE(JSON_VALUE(data, '$.REGION'), JSON_VALUE(data, '$.REGION_NAME'), '')) = LOWER(@region)
@@ -173,7 +159,7 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
     queryParams.region = effectiveRegion.trim();
   }
 
-  // 3. ROUTE
+  // 3. ROUTE FILTER
   if (effectiveRoute && effectiveRoute !== "Route" && effectiveRoute !== "All" && effectiveRoute.trim().length > 0) {
     const cleanRoute = effectiveRoute.trim().replace(/^Route\s*/i, "");
     dynamicFilters += ` AND (
@@ -186,7 +172,7 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
     queryParams.cleanRoute = cleanRoute;
   }
 
-  // 4. STAFF TYPE
+  // 4. STAFF TYPE FILTER
   if (effectiveStaffType && effectiveStaffType !== "Staff Type" && effectiveStaffType !== "All" && effectiveStaffType !== "All Staff Types" && effectiveStaffType.trim().length > 0) {
     const cleanStaffType = effectiveStaffType.trim().toLowerCase().replace(/[\s_-]+/g, "");
     dynamicFilters += ` AND (
@@ -200,7 +186,7 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
     queryParams.cleanStaffType = cleanStaffType;
   }
 
-  // 5. STAFF NAME / ID FILTER (Dropdown selection)
+  // 5. STAFF NAME / ID FILTER
   if (effectiveStaff && effectiveStaff !== "Select Staff" && effectiveStaff !== "All Staff" && effectiveStaff !== "All" && effectiveStaff.trim().length > 0) {
     dynamicFilters += ` AND (
       LOWER(COALESCE(JSON_VALUE(data, '$.ADDED_BY_NAME'), '')) = LOWER(@staff) OR
@@ -218,7 +204,7 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
     queryParams.staff = effectiveStaff.trim();
   }
 
-  // 6. SEARCH QUERY (Staff Name and Staff Number / ID)
+  // 6. SEARCH QUERY FILTER
   if (effectiveSearch.length > 0) {
     dynamicFilters += ` AND (
       LOWER(COALESCE(JSON_VALUE(data, '$.ADDED_BY_NAME'), '')) LIKE @searchPattern OR
@@ -240,11 +226,171 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
     queryParams.searchPattern = `%${effectiveSearch.toLowerCase()}%`;
   }
 
-  // Optimized query extracting ONLY the necessary scalar fields and compact JSON fields:
+  queryParams.pageSize = effectivePageSize;
+  queryParams.offset = offset;
+
   const query = `
-    WITH LatestAgreements AS (
+    CREATE TEMP FUNCTION aggregateProducts(
+      products_arr ARRAY<STRING>,
+      pet_arr ARRAY<STRING>,
+      one_time_arr ARRAY<STRING>,
+      coupon_arr ARRAY<STRING>
+    )
+    RETURNS STRUCT<
+      pet_products STRING,
+      one_time_products STRING,
+      coupon_categories STRING,
+      accessories_products STRING,
+      extra_facility INT64,
+      extra_deposit INT64
+    >
+    LANGUAGE js AS """
+      var res = {
+        pet_products: {},
+        one_time_products: {},
+        coupon_categories: {},
+        accessories_products: {},
+        extra_facility: 0,
+        extra_deposit: 0
+      };
+
+      function register(item, defaultCategory) {
+        if (!item || typeof item !== "object") return;
+        var name = (item.NAME || item.PRODUCT_NAME || item.name || item.productName || "").toString().trim();
+        if (!name) return;
+
+        var rawQty = (item.QUANTITY !== undefined && item.QUANTITY !== null) ? item.QUANTITY :
+                     (item.QTY !== undefined && item.QTY !== null) ? item.QTY :
+                     (item.quantity !== undefined && item.quantity !== null) ? item.quantity :
+                     (item.qty !== undefined && item.qty !== null) ? item.qty :
+                     (item.SALE_QUANTITY !== undefined && item.SALE_QUANTITY !== null) ? item.SALE_QUANTITY : 1;
+        var quantity = Math.floor(Number(rawQty) || 0);
+        if (quantity <= 0) return;
+
+        var category = (item.CATEGORY || item.PRODUCT_CATEGORY || item.category || item.productCategory || defaultCategory || "").toString().trim().toLowerCase();
+        var plan = (item.PLAN || item.plan || "").toString().trim().toLowerCase();
+        var nameLower = name.toLowerCase();
+
+        if (category.indexOf("pet") !== -1 || nameLower.indexOf("pet bottle") !== -1 || nameLower.indexOf("pet ") !== -1 || defaultCategory === "Pet Bottles") {
+          res.pet_products[name] = (res.pet_products[name] || 0) + quantity;
+        } else if (category.indexOf("one time") !== -1 || plan.indexOf("one time") !== -1 || nameLower.indexOf("one time") !== -1) {
+          res.one_time_products[name] = (res.one_time_products[name] || 0) + quantity;
+        } else if (category.indexOf("coupon") !== -1 || nameLower.indexOf("coupon") !== -1 || nameLower.indexOf("leaf") !== -1) {
+          res.coupon_categories[name] = (res.coupon_categories[name] || 0) + quantity;
+        } else if (nameLower.indexOf("5 gallon") !== -1 || nameLower.indexOf("five gallon") !== -1) {
+          if (category.indexOf("facility") !== -1 || plan.indexOf("facility") !== -1) {
+            res.extra_facility += quantity;
+          } else {
+            res.extra_deposit += quantity;
+          }
+        } else {
+          res.accessories_products[name] = (res.accessories_products[name] || 0) + quantity;
+        }
+      }
+
+      if (products_arr) {
+        for (var i = 0; i < products_arr.length; i++) {
+          var pStr = products_arr[i];
+          if (!pStr) continue;
+          try {
+            var pObj = JSON.parse(pStr);
+            if (pObj && typeof pObj === "object") {
+              for (var key in pObj) {
+                if (Object.prototype.hasOwnProperty.call(pObj, key)) {
+                  register(pObj[key]);
+                }
+              }
+            }
+          } catch (e) {}
+        }
+      }
+
+      if (pet_arr) {
+        for (var i = 0; i < pet_arr.length; i++) {
+          var pStr = pet_arr[i];
+          if (!pStr) continue;
+          try {
+            var pObj = JSON.parse(pStr);
+            if (pObj && typeof pObj === "object") {
+              for (var key in pObj) {
+                if (Object.prototype.hasOwnProperty.call(pObj, key)) {
+                  register(pObj[key], "Pet Bottles");
+                }
+              }
+            }
+          } catch (e) {}
+        }
+      }
+
+      if (one_time_arr) {
+        for (var i = 0; i < one_time_arr.length; i++) {
+          var pStr = one_time_arr[i];
+          if (!pStr) continue;
+          try {
+            var pObj = JSON.parse(pStr);
+            if (pObj && typeof pObj === "object") {
+              for (var key in pObj) {
+                if (Object.prototype.hasOwnProperty.call(pObj, key)) {
+                  register(pObj[key], "One Time Sale");
+                }
+              }
+            }
+          } catch (e) {}
+        }
+      }
+
+      if (coupon_arr) {
+        for (var i = 0; i < coupon_arr.length; i++) {
+          var pStr = coupon_arr[i];
+          if (!pStr) continue;
+          try {
+            var pObj = JSON.parse(pStr);
+            if (pObj && typeof pObj === "object") {
+              for (var k in pObj) {
+                if (Object.prototype.hasOwnProperty.call(pObj, k)) {
+                  var v = pObj[k];
+                  if (v && typeof v === "object") {
+                    var cName = (v.COUPON_NAME || v.NAME || v.CATEGORY || v.COUPON_CATEGORY || k).toString().trim();
+                    var rawCQty = (v.BOOK_COUNT !== undefined && v.BOOK_COUNT !== null) ? v.BOOK_COUNT :
+                                  (v.QUANTITY !== undefined && v.QUANTITY !== null) ? v.QUANTITY :
+                                  (v.NUMBER_OF_COUPONS !== undefined && v.NUMBER_OF_COUPONS !== null) ? v.NUMBER_OF_COUPONS :
+                                  (v.count !== undefined && v.count !== null) ? v.count : 1;
+                    var q = Math.floor(Number(rawCQty) || 0);
+                    if (cName.length > 0 && q > 0) {
+                      res.coupon_categories[cName] = (res.coupon_categories[cName] || 0) + q;
+                    }
+                  }
+                }
+              }
+            }
+          } catch (e) {}
+        }
+      }
+
+      return {
+        pet_products: JSON.stringify(res.pet_products),
+        one_time_products: JSON.stringify(res.one_time_products),
+        coupon_categories: JSON.stringify(res.coupon_categories),
+        accessories_products: JSON.stringify(res.accessories_products),
+        extra_facility: res.extra_facility,
+        extra_deposit: res.extra_deposit
+      };
+    """;
+
+    WITH LatestDocs AS (
       SELECT 
-        SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
+        document_name,
+        data
+      FROM ${T_SERVICE}
+      WHERE timestamp >= TIMESTAMP(@timestampLowerBound)
+        AND timestamp <= TIMESTAMP(@timestampUpperBound)
+        AND operation != 'DELETE'
+        AND UPPER(TRIM(COALESCE(JSON_VALUE(data, '$.AGREEMENT_TYPE'), ''))) = 'NEW'
+        ${dynamicFilters}
+      QUALIFY ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) = 1
+    ),
+    ParsedAgreements AS (
+      SELECT
         COALESCE(
           NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_BY_NAME')), ''),
           NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_BY')), ''),
@@ -275,11 +421,6 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
           SUBSTR(NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_BY_DATE')), ''), 1, 10),
           CAST(DATE(TIMESTAMP_MILLIS(SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64)), 'Asia/Dubai') AS STRING)
         ) AS date_str,
-        COALESCE(
-          SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64),
-          SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') AS INT64) * 1000,
-          0
-        ) AS added_millis,
         CASE 
           WHEN UPPER(TRIM(COALESCE(JSON_VALUE(data, '$.COUPON_BOOK'), ''))) = 'YES' THEN 1
           WHEN SAFE_CAST(JSON_VALUE(data, '$.COUPON_COUNT') AS INT64) > 0 THEN 1
@@ -293,202 +434,131 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
         JSON_EXTRACT(data, '$.PET_BOTTLE_PRODUCTS') AS pet_json,
         JSON_EXTRACT(data, '$.ONE_TIME_SALE') AS one_time_json,
         JSON_EXTRACT(data, '$.COUPON_DATA') AS coupon_json
-      FROM ${T_SERVICE}
-      WHERE timestamp >= TIMESTAMP(@timestampLowerBound)
-        AND timestamp <= TIMESTAMP(@timestampUpperBound)
-        AND UPPER(TRIM(COALESCE(JSON_VALUE(data, '$.AGREEMENT_TYPE'), ''))) = 'NEW'
-        ${dynamicFilters}
-      QUALIFY ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) = 1
-        AND operation != 'DELETE'
+      FROM LatestDocs
+      WHERE (
+          (JSON_VALUE(data, '$.ADDED_BY_DATE') IS NOT NULL AND 
+           SUBSTR(JSON_VALUE(data, '$.ADDED_BY_DATE'), 1, 10) >= @startDateStr AND 
+           SUBSTR(JSON_VALUE(data, '$.ADDED_BY_DATE'), 1, 10) <= @endDateStr)
+          OR
+          (JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') IS NOT NULL AND 
+           SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64) >= @startMillis AND 
+           SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64) <= @endMillis)
+          OR 
+          (JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') IS NOT NULL AND 
+           SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
+           SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') AS INT64) <= @endTimestampSeconds)
+        )
+    ),
+    FilteredAgreements AS (
+      SELECT * FROM ParsedAgreements
+      WHERE date_str >= @startDateStr AND date_str <= @endDateStr
+        AND (COALESCE(staff_name, '') != '' OR COALESCE(staff_id, '') != '')
+    ),
+    GroupedData AS (
+      SELECT
+        date_str AS dateString,
+        LOWER(COALESCE(staff_name, staff_id)) AS staffKey,
+        MAX(staff_name) AS staffName,
+        MAX(staff_id) AS staffId,
+        MAX(staff_type) AS staffType,
+        MAX(region) AS region,
+        ARRAY_TO_STRING(ARRAY_AGG(DISTINCT route IGNORE NULLS ORDER BY route), ', ') AS route,
+        COUNT(1) AS totalNewCustomerCount,
+        COUNTIF(is_coupon = 1) AS couponCustomerCount,
+        SUM(facility_count) AS baseFacilityCount,
+        SUM(deposit_count) AS baseDepositCount,
+        aggregateProducts(
+          ARRAY_AGG(products_json IGNORE NULLS),
+          ARRAY_AGG(pet_json IGNORE NULLS),
+          ARRAY_AGG(one_time_json IGNORE NULLS),
+          ARRAY_AGG(coupon_json IGNORE NULLS)
+        ) AS agg
+      FROM FilteredAgreements
+      GROUP BY date_str, staffKey
     )
-    SELECT * FROM LatestAgreements
+    SELECT
+      dateString,
+      COALESCE(staffName, staffId) AS staffName,
+      staffId,
+      COALESCE(staffName, staffId) AS addedByStaffOrReference,
+      COALESCE(staffType, '-') AS staffType,
+      COALESCE(region, '-') AS region,
+      COALESCE(route, '-') AS route,
+      totalNewCustomerCount,
+      couponCustomerCount,
+      baseFacilityCount + agg.extra_facility AS fiveGallonFacilityCount,
+      baseDepositCount + agg.extra_deposit AS fiveGallonDepositCount,
+      agg.pet_products AS petProductsJson,
+      agg.one_time_products AS oneTimeSaleProductsJson,
+      agg.coupon_categories AS couponCategoriesJson,
+      agg.accessories_products AS accessoriesProductsJson,
+      COUNT(*) OVER() AS totalGroupCount
+    FROM GroupedData
+    ORDER BY dateString DESC, staffName ASC
+    LIMIT @pageSize OFFSET @offset
   `;
 
-  console.log("Executing BigQuery query for Performance Report...");
+  console.log("Executing Optimized BigQuery query for Performance Report...");
   const [rows] = await bigquery.query({
     query,
     params: queryParams,
   });
 
-  console.log(`Fetched ${rows.length} matching agreement documents from BigQuery. Aggregating...`);
-
-  // ================= AGGREGATION & GROUPING LOGIC =================
-  const groups = {};
-
-  for (const row of rows) {
-    const rowDateStr = (row.date_str || "").trim();
-
-    // Strict date range boundary guard in UAE time
-    if (startDateStr && rowDateStr < startDateStr) continue;
-    if (endDateStr && rowDateStr > endDateStr) continue;
-
-    const staffName = (row.staff_name || "").trim();
-    const staffId = (row.staff_id || "").trim();
-
-    // Skip records without valid staff attached
-    const hasName = staffName.length > 0 && staffName !== "-" && staffName !== "null";
-    const hasId = staffId.length > 0 && staffId !== "-" && staffId !== "null";
-    if (!hasName && !hasId) continue;
-
-    // Search query filter guard
-    if (effectiveSearch.length > 0) {
-      const qLower = effectiveSearch.toLowerCase();
-      const matchName = staffName.toLowerCase().includes(qLower);
-      const matchId = staffId.toLowerCase().includes(qLower);
-      if (!matchName && !matchId) continue;
-    }
-
-    const staffKey = staffName ? staffName.toLowerCase() : staffId.toLowerCase();
-    const groupKey = `${rowDateStr}___${staffKey}`;
-
-    if (!groups[groupKey]) {
-      // Parse Date object
-      let dateObj = null;
-      if (row.added_millis && row.added_millis > 0) {
-        dateObj = new Date(row.added_millis);
-      } else if (rowDateStr) {
-        const parts = rowDateStr.split("-");
-        if (parts.length === 3) {
-          dateObj = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-        }
-      }
-
-      groups[groupKey] = {
-        date: dateObj ? dateObj.toISOString() : null,
-        dateString: rowDateStr,
-        region: (row.region || "").trim(),
-        routes: new Set(row.route ? [row.route.trim()] : []),
-        staffType: (row.staff_type || "").trim(),
-        staffName: staffName || staffId,
-        staffId: staffId,
-        addedByStaffOrReference: staffName || staffId,
-        totalNewCustomerCount: 0,
-        couponCustomerCount: 0,
-        fiveGallonFacilityCount: 0,
-        fiveGallonDepositCount: 0,
-        petProducts: {},
-        oneTimeSaleProducts: {},
-        couponCategories: {},
-        accessoriesProducts: {},
-      };
-    }
-
-    const g = groups[groupKey];
-    g.totalNewCustomerCount += 1;
-    if (row.is_coupon) {
-      g.couponCustomerCount += 1;
-    }
-    g.fiveGallonFacilityCount += Number(row.facility_count || 0);
-    g.fiveGallonDepositCount += Number(row.deposit_count || 0);
-
-    if (row.route && row.route.trim().length > 0 && row.route.trim() !== "-") {
-      g.routes.add(row.route.trim());
-    }
-    if ((!g.region || g.region === "-") && row.region && row.region.trim().length > 0) {
-      g.region = row.region.trim();
-    }
-    if ((!g.staffType || g.staffType === "-") && row.staff_type && row.staff_type.trim().length > 0) {
-      g.staffType = row.staff_type.trim();
-    }
-
-    function registerProduct(item, defaultCategory) {
-      if (!item || typeof item !== "object") return;
-      const name = (item.NAME || item.PRODUCT_NAME || item.name || item.productName || "").toString().trim();
-      if (!name) return;
-
-      const qty = Number(item.QUANTITY ?? item.QTY ?? item.quantity ?? item.qty ?? item.SALE_QUANTITY ?? 1);
-      const quantity = Math.floor(qty);
-      if (quantity <= 0) return;
-
-      const category = (item.CATEGORY || item.PRODUCT_CATEGORY || item.category || item.productCategory || defaultCategory || "").toString().trim().toLowerCase();
-      const plan = (item.PLAN || item.plan || "").toString().trim().toLowerCase();
-      const nameLower = name.toLowerCase();
-
-      if (category.includes("pet") || nameLower.includes("pet bottle") || nameLower.includes("pet ") || defaultCategory === "Pet Bottles") {
-        g.petProducts[name] = (g.petProducts[name] || 0) + quantity;
-      } else if (category.includes("one time") || plan.includes("one time") || nameLower.includes("one time")) {
-        g.oneTimeSaleProducts[name] = (g.oneTimeSaleProducts[name] || 0) + quantity;
-      } else if (category.includes("coupon") || nameLower.includes("coupon") || nameLower.includes("leaf")) {
-        g.couponCategories[name] = (g.couponCategories[name] || 0) + quantity;
-      } else if (nameLower.includes("5 gallon") || nameLower.includes("five gallon")) {
-        if (category.includes("facility") || plan.includes("facility")) {
-          g.fiveGallonFacilityCount += quantity;
-        } else {
-          g.fiveGallonDepositCount += quantity;
-        }
-      } else {
-        g.accessoriesProducts[name] = (g.accessoriesProducts[name] || 0) + quantity;
-      }
-    }
-
-    if (row.products_json) {
-      try {
-        const pObj = JSON.parse(row.products_json);
-        if (pObj && typeof pObj === "object") {
-          Object.values(pObj).forEach(v => registerProduct(v));
-        }
-      } catch (_) {}
-    }
-    if (row.pet_json) {
-      try {
-        const pObj = JSON.parse(row.pet_json);
-        if (pObj && typeof pObj === "object") {
-          Object.values(pObj).forEach(v => registerProduct(v, "Pet Bottles"));
-        }
-      } catch (_) {}
-    }
-    if (row.one_time_json) {
-      try {
-        const pObj = JSON.parse(row.one_time_json);
-        if (pObj && typeof pObj === "object") {
-          Object.values(pObj).forEach(v => registerProduct(v, "One Time Sale"));
-        }
-      } catch (_) {}
-    }
-    if (row.coupon_json) {
-      try {
-        const pObj = JSON.parse(row.coupon_json);
-        if (pObj && typeof pObj === "object") {
-          Object.entries(pObj).forEach(([k, v]) => {
-            if (v && typeof v === "object") {
-              const cName = (v.COUPON_NAME || v.NAME || v.CATEGORY || v.COUPON_CATEGORY || k).toString().trim();
-              const cQty = Number(v.BOOK_COUNT ?? v.QUANTITY ?? v.NUMBER_OF_COUPONS ?? v.count ?? 1);
-              const q = Math.floor(cQty);
-              if (cName.length > 0 && q > 0) {
-                g.couponCategories[cName] = (g.couponCategories[cName] || 0) + q;
-              }
-            }
-          });
-        }
-      } catch (_) {}
-    }
-  }
-
-  // Convert routes set to comma-separated string & sort list
-  const sortedList = Object.values(groups)
-    .map(g => {
-      const routeList = Array.from(g.routes).filter(Boolean);
-      routeList.sort();
-      const { routes, ...rest } = g;
-      return {
-        ...rest,
-        route: routeList.join(", "),
-      };
-    })
-    .sort((a, b) => {
-      if (a.dateString !== b.dateString) {
-        return a.dateString < b.dateString ? 1 : -1;
-      }
-      return (a.staffName || "").localeCompare(b.staffName || "");
-    });
-
-  const totalCount = sortedList.length;
+  const totalCount = rows.length > 0 ? Number(rows[0].totalGroupCount || rows.length) : 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / effectivePageSize));
-  const pageData = isExport ? sortedList : sortedList.slice(offset, offset + effectivePageSize);
+
+  const data = rows.map((row) => {
+    let petProducts = {};
+    let oneTimeSaleProducts = {};
+    let couponCategories = {};
+    let accessoriesProducts = {};
+
+    try {
+      if (row.petProductsJson) petProducts = JSON.parse(row.petProductsJson);
+    } catch (e) { }
+    try {
+      if (row.oneTimeSaleProductsJson) oneTimeSaleProducts = JSON.parse(row.oneTimeSaleProductsJson);
+    } catch (e) { }
+    try {
+      if (row.couponCategoriesJson) couponCategories = JSON.parse(row.couponCategoriesJson);
+    } catch (e) { }
+    try {
+      if (row.accessoriesProductsJson) accessoriesProducts = JSON.parse(row.accessoriesProductsJson);
+    } catch (e) { }
+
+    let dateObj = null;
+    if (row.dateString) {
+      const parts = row.dateString.split("-");
+      if (parts.length === 3) {
+        dateObj = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+      }
+    }
+
+    return {
+      date: dateObj ? dateObj.toISOString() : null,
+      dateString: row.dateString || "",
+      region: row.region || "-",
+      route: row.route || "-",
+      staffType: row.staffType || "-",
+      staffName: row.staffName || "-",
+      staffId: row.staffId || "",
+      addedByStaffOrReference: row.addedByStaffOrReference || "-",
+      totalNewCustomerCount: Number(row.totalNewCustomerCount || 0),
+      couponCustomerCount: Number(row.couponCustomerCount || 0),
+      fiveGallonFacilityCount: Number(row.fiveGallonFacilityCount || 0),
+      fiveGallonDepositCount: Number(row.fiveGallonDepositCount || 0),
+      petProducts,
+      oneTimeSaleProducts,
+      couponCategories,
+      accessoriesProducts,
+    };
+  });
+
+  console.log(`Fetched ${data.length} aggregated rows (Total: ${totalCount}) from BigQuery.`);
 
   return {
     success: true,
-    data: pageData,
+    data,
     totalCount,
     totalPages,
     currentPage: effectivePage,
