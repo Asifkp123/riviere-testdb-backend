@@ -226,29 +226,55 @@ module.exports = async function decrementInStockTest(req, res) {
       ),
 
       // Query 7: Aggregate MARK_DAMAGE filled
-      runAggregate(
-        "Q7 SUM MARK_DAMAGE FILLED_FIVE_GALLON_BOTTLE",
-        `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.FILLED_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS filledSum
-         FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
-         WHERE operation != 'DELETE'
-           AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ADDED_BY_TYPE') = 'Driver'
-           AND EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_NUMBER')) AS rn WHERE rn = @routeNumber)
-           AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
-        { regionId, routeNumber, startDate, endDate }
-      ),
-
+      // runAggregate(
+      //   "Q7 SUM MARK_DAMAGE FILLED_FIVE_GALLON_BOTTLE",
+      //   `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.FILLED_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS filledSum
+      //    FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
+      //    WHERE operation != 'DELETE'
+      //      AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ADDED_BY_TYPE') = 'Driver'
+      //      AND EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_NUMBER')) AS rn WHERE rn = @routeNumber)
+      //      AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
+      //   { regionId, routeNumber, startDate, endDate }
+      // ),
+runAggregate(
+  "Q7 SUM MARK_DAMAGE FILLED_FIVE_GALLON_BOTTLE",
+  `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.FILLED_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS filledSum
+   FROM (
+     SELECT data, document_id, operation,
+       ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY timestamp DESC) AS rn
+     FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
+   )
+   WHERE rn = 1 AND operation != 'DELETE'
+   AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ADDED_BY_TYPE') = 'Driver'
+   AND EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_NUMBER')) AS rn2 WHERE rn2 = @routeNumber)
+   AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
+  { regionId, routeNumber, startDate, endDate }
+),
       // Query 8: Aggregate MARK_DAMAGE empty
-      runAggregate(
-        "Q8 SUM MARK_DAMAGE EMPTY_FIVE_GALLON_BOTTLE",
-        `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.EMPTY_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS emptySum
-         FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
-         WHERE operation != 'DELETE'
-           AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ADDED_BY_TYPE') = 'Driver'
-           AND EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_NUMBER')) AS rn WHERE rn = @routeNumber)
-           AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
-        { regionId, routeNumber, startDate, endDate }
-      ),
-
+      // runAggregate(
+      //   "Q8 SUM MARK_DAMAGE EMPTY_FIVE_GALLON_BOTTLE",
+      //   `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.EMPTY_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS emptySum
+      //    FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
+      //    WHERE operation != 'DELETE'
+      //      AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ADDED_BY_TYPE') = 'Driver'
+      //      AND EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_NUMBER')) AS rn WHERE rn = @routeNumber)
+      //      AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
+      //   { regionId, routeNumber, startDate, endDate }
+      // ),
+runAggregate(
+  "Q8 SUM MARK_DAMAGE EMPTY_FIVE_GALLON_BOTTLE",
+  `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.EMPTY_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS emptySum
+   FROM (
+     SELECT data, document_id, operation,
+       ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY timestamp DESC) AS rn
+     FROM ${T("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog")}
+   )
+   WHERE rn = 1 AND operation != 'DELETE'
+   AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ADDED_BY_TYPE') = 'Driver'
+   AND EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_NUMBER')) AS rn2 WHERE rn2 = @routeNumber)
+   AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
+  { regionId, routeNumber, startDate, endDate }
+),
       // Query 9: Aggregate FOC_BOTTLES
       runAggregate(
         "Q9 SUM FOC_BOTTLES",
