@@ -151,7 +151,7 @@ async function incrementInStockExecutive(req, res) {
     approvedByPhone,
     approvedByJobRole,
   } = body;
-
+console.log(`"newcodeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee `);
   const apiStartTime = Date.now();
   const debugDocId = `${transferDocId || "NO_TRANSFER_DOC_ID"}_${Date.now()}`;
   const debugRef = db.collection("STOCK_UPDATE_DEBUG_LOGS").doc(debugDocId);
