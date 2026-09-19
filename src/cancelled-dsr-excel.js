@@ -38,16 +38,16 @@ function mapDocToCancelledDsrReportModel(data, cancelledDate) {
   const rawCode = (data.CUSTOMER_CODE && String(data.CUSTOMER_CODE).trim() !== "" && String(data.CUSTOMER_CODE).toLowerCase() !== "null" && String(data.CUSTOMER_CODE).toLowerCase() !== "undefined" && String(data.CUSTOMER_CODE).trim() !== "-")
     ? String(data.CUSTOMER_CODE).trim()
     : (data.customerCode && String(data.customerCode).trim() !== "" && String(data.customerCode).toLowerCase() !== "null" && String(data.customerCode).toLowerCase() !== "undefined" && String(data.customerCode).trim() !== "-")
-    ? String(data.customerCode).trim()
-    : "";
+      ? String(data.customerCode).trim()
+      : "";
 
   const rawId = (data.CUSTOMER_ID && String(data.CUSTOMER_ID).trim() !== "" && String(data.CUSTOMER_ID).toLowerCase() !== "null" && String(data.CUSTOMER_ID).toLowerCase() !== "undefined" && String(data.CUSTOMER_ID).trim() !== "-")
     ? String(data.CUSTOMER_ID).trim()
     : (data.customerId && String(data.customerId).trim() !== "" && String(data.customerId).toLowerCase() !== "null" && String(data.customerId).toLowerCase() !== "undefined" && String(data.customerId).trim() !== "-")
-    ? String(data.customerId).trim()
-    : (data.id && String(data.id).trim() !== "" && String(data.id).toLowerCase() !== "null" && String(data.id).toLowerCase() !== "undefined" && String(data.id).trim() !== "-")
-    ? String(data.id).trim()
-    : "";
+      ? String(data.customerId).trim()
+      : (data.id && String(data.id).trim() !== "" && String(data.id).toLowerCase() !== "null" && String(data.id).toLowerCase() !== "undefined" && String(data.id).trim() !== "-")
+        ? String(data.id).trim()
+        : "";
 
   const effectiveCustomerId = rawCode || rawId || "";
 
@@ -64,8 +64,9 @@ function mapDocToCancelledDsrReportModel(data, cancelledDate) {
     serviceDay: Array.isArray(data.SERVICE_DAY)
       ? data.SERVICE_DAY
       : data.SERVICE_DAY
-      ? [data.SERVICE_DAY]
-      : [],
+        ? [data.SERVICE_DAY]
+        : [],
+    cancelledType: data.CANCELLED_TYPE ?? data.CANCELLATION_TYPE ?? '',
     cancelledReason: data.CANCELLED_REASON ?? '',
     cancelledStaff: data.CANCELLED_STAFF ?? '',
     followUpStaff: data.FOLLOWUP_STAFF ?? '',
@@ -141,6 +142,7 @@ router.get('/cancelled-dsr/excel-direct', async (req, res) => {
       'Building Number',
       'Room',
       'Service Day',
+      'Cancelled Type',
       'Cancelled Reason',
       'Cancelled Staff',
       'Follow Up Staff',
@@ -171,6 +173,7 @@ router.get('/cancelled-dsr/excel-direct', async (req, res) => {
       item.buildingNumber,
       item.room,
       (item.serviceDay || []).join(', '),
+      item.cancelledType,
       item.cancelledReason,
       item.cancelledStaff,
       item.followUpStaff,

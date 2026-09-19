@@ -1,3 +1,4 @@
+const { fetchRouteDetailsOverviewBigQuery } = require('./admin/fetchRouteDetailsOverviewBigQuery');
 const fetchDsrClearanceReportBigQuery = require('./admin/fetchDsrClearanceReportBigQuery');
 const fetchCancelledDsrReportBigQuery = require('./admin/fetchCancelledDsrReportBigQuery');
 const { fetchExistingCustomersBigQuery } = require("./admin/fetchExistingCustomersBigQuery");
@@ -5391,6 +5392,7 @@ app.all("/api/admin/cancelled-dsr-report-bigquery/excel", async (req, res) => {
       { header: "Building Number", key: "buildingNumber", width: 18 },
       { header: "Room", key: "room", width: 12 },
       { header: "Service Day", key: "serviceDay", width: 20 },
+      { header: "Cancelled Type", key: "cancelledType", width: 20 },
       { header: "Cancelled Reason", key: "cancelledReason", width: 26 },
       { header: "Cancelled Staff", key: "cancelledStaff", width: 22 },
       { header: "Follow Up Staff", key: "followUpStaff", width: 22 },
@@ -5429,16 +5431,16 @@ app.all("/api/admin/cancelled-dsr-report-bigquery/excel", async (req, res) => {
       const rawCode = (item.CUSTOMER_CODE && String(item.CUSTOMER_CODE).trim() !== "" && String(item.CUSTOMER_CODE).toLowerCase() !== "null" && String(item.CUSTOMER_CODE).toLowerCase() !== "undefined" && String(item.CUSTOMER_CODE).trim() !== "-")
         ? String(item.CUSTOMER_CODE).trim()
         : (item.customerCode && String(item.customerCode).trim() !== "" && String(item.customerCode).toLowerCase() !== "null" && String(item.customerCode).toLowerCase() !== "undefined" && String(item.customerCode).trim() !== "-")
-        ? String(item.customerCode).trim()
-        : "";
+          ? String(item.customerCode).trim()
+          : "";
 
       const rawId = (item.CUSTOMER_ID && String(item.CUSTOMER_ID).trim() !== "" && String(item.CUSTOMER_ID).toLowerCase() !== "null" && String(item.CUSTOMER_ID).toLowerCase() !== "undefined" && String(item.CUSTOMER_ID).trim() !== "-")
         ? String(item.CUSTOMER_ID).trim()
         : (item.customerId && String(item.customerId).trim() !== "" && String(item.customerId).toLowerCase() !== "null" && String(item.customerId).toLowerCase() !== "undefined" && String(item.customerId).trim() !== "-")
-        ? String(item.customerId).trim()
-        : (item.id && String(item.id).trim() !== "" && String(item.id).toLowerCase() !== "null" && String(item.id).toLowerCase() !== "undefined" && String(item.id).trim() !== "-")
-        ? String(item.id).trim()
-        : "";
+          ? String(item.customerId).trim()
+          : (item.id && String(item.id).trim() !== "" && String(item.id).toLowerCase() !== "null" && String(item.id).toLowerCase() !== "undefined" && String(item.id).trim() !== "-")
+            ? String(item.id).trim()
+            : "";
 
       const effectiveCustomerId = rawCode || rawId || "-";
 
@@ -5455,6 +5457,7 @@ app.all("/api/admin/cancelled-dsr-report-bigquery/excel", async (req, res) => {
         buildingNumber: item.BUILDING_NUMBER || "-",
         room: item.ROOM || "-",
         serviceDay: serviceDays,
+        cancelledType: item.CANCELLED_TYPE || item.CANCELLATION_TYPE || "-",
         cancelledReason: item.CANCELLED_REASON || "-",
         cancelledStaff: item.CANCELLED_STAFF || "-",
         followUpStaff: item.FOLLOWUP_STAFF || "-",
@@ -5583,7 +5586,7 @@ app.all("/api/admin/dsr-clearance-report-bigquery/excel", async (req, res) => {
 
     sheet.columns = [
       { header: "SL", key: "sl", width: 8 },
-      { header: "Date & Time", key: "dateTime", width: 22 },
+      { header: "Requested Date", key: "requestedDate", width: 22 },
       { header: "Region", key: "region", width: 18 },
       { header: "Route", key: "route", width: 14 },
       { header: "Sales Executive", key: "salesExecutive", width: 22 },
@@ -5601,6 +5604,8 @@ app.all("/api/admin/dsr-clearance-report-bigquery/excel", async (req, res) => {
       { header: "Building Number", key: "buildingNumber", width: 18 },
       { header: "Floor", key: "floor", width: 12 },
       { header: "Room Number", key: "roomNumber", width: 14 },
+      { header: "Cleared Date", key: "clearedDate", width: 22 },
+      { header: "Cleared By", key: "clearedBy", width: 20 },
       { header: "Product", key: "product", width: 24 },
       { header: "Quantity", key: "quantity", width: 12 },
     ];
@@ -5690,26 +5695,37 @@ app.all("/api/admin/dsr-clearance-report-bigquery/excel", async (req, res) => {
       const serviceDayRaw = report.DELIVERY_DAY || report.SERVICE_DAY || report.serviceDay;
       const serviceDay = Array.isArray(serviceDayRaw) ? serviceDayRaw.join(", ") : String(serviceDayRaw || "-");
       const location = [report.LOCATION, report.STREET_NAME, report.MAIN_ROAD].filter(Boolean).join(", ") || report.LOCATION || "-";
-      const rawDate =
-        report.DSR_CLEAREDDATE ??
-        report.DSR_CLEAREDDATE_MILLIS ??
-        report.DSR_CLEARED_DATE ??
-        report.dsrClearedDate ??
-        report.REQUEST_ADDED_DATE ??
-        report.REQUEST_ADDED_DATE_MILLIS ??
-        report.requestAddedDate ??
+      const rawRequestedDate =
         report.ADDED_DATE ??
         report.ADDED_DATE_MILLIS ??
         report.addedDate ??
+        report.REQUEST_ADDED_DATE ??
+        report.REQUEST_ADDED_DATE_MILLIS ??
+        report.requestAddedDate ??
         report.CREATED_AT ??
         report.CREATED_AT_MILLIS;
-      const dateTimeStr = fmtDate(rawDate);
+      const requestedDateStr = fmtDate(rawRequestedDate);
+
+      const rawClearedDate =
+        report.DSR_CLEAREDDATE ??
+        report.DSR_CLEAREDDATE_MILLIS ??
+        report.DSR_CLEARED_DATE ??
+        report.dsrClearedDate;
+      const clearedDateStr = fmtDate(rawClearedDate);
+
+      const clearedByStr = String(
+        report.DSR_CLEARED_BY_NAME ||
+        report.CLEARED_BY_NAME ||
+        report.DSR_CLEARED_BY ||
+        report.clearedByName ||
+        "-"
+      );
 
       for (let i = 0; i < productRows.length; i++) {
         if (i === 0) {
           sheet.addRow({
             sl: slCounter++,
-            dateTime: dateTimeStr,
+            requestedDate: requestedDateStr,
             region: String(report.REGION || report.region || "-"),
             route: String(report.ROUTE_NUMBER || report.route || "-"),
             salesExecutive: String(report.SALES_EXECUTIVE_NAME || report.executiveName || "-"),
@@ -5727,13 +5743,15 @@ app.all("/api/admin/dsr-clearance-report-bigquery/excel", async (req, res) => {
             buildingNumber: String(report.BUILDING_NUMBER || report.buildingNumber || "-"),
             floor: String(report.FLOOR || report.floor || "-"),
             roomNumber: String(report.ROOM_NUMBER || report.roomNumber || "-"),
+            clearedDate: clearedDateStr,
+            clearedBy: clearedByStr,
             product: productRows[i][0],
             quantity: productRows[i][1],
           });
         } else {
           sheet.addRow({
             sl: "",
-            dateTime: "",
+            requestedDate: "",
             region: "",
             route: "",
             salesExecutive: "",
@@ -5751,6 +5769,8 @@ app.all("/api/admin/dsr-clearance-report-bigquery/excel", async (req, res) => {
             buildingNumber: "",
             floor: "",
             roomNumber: "",
+            clearedDate: "",
+            clearedBy: "",
             product: productRows[i][0],
             quantity: productRows[i][1],
           });
@@ -5795,6 +5815,11 @@ app.get("/api/admin/routes-report-bigquery", async (req, res) => {
   }
 });
 
+
+
+// ==================== ROUTE DETAILS OVERVIEW (BIGQUERY) ====================
+app.post('/api/admin/route-details-overview-bigquery', fetchRouteDetailsOverviewBigQuery);
+app.get('/api/admin/route-details-overview-bigquery', fetchRouteDetailsOverviewBigQuery);
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Server running on port ${PORT}`);

@@ -109,26 +109,22 @@ async function fetchDsrClearanceReportBigQuery(arg1, arg2) {
       queryParams.endDateStr = endDateStr;
 
       dynamicFilters += ` AND (
-        (SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE_MILLIS') AS INT64) >= @startTimestampMs AND 
-         SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE_MILLIS') AS INT64) <= @endTimestampMs) OR
-        (SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
-         SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE._seconds') AS INT64) <= @endTimestampSeconds) OR
-        (SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE.seconds') AS INT64) >= @startTimestampSeconds AND 
-         SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE.seconds') AS INT64) <= @endTimestampSeconds) OR
         (SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEAREDDATE_MILLIS') AS INT64) >= @startTimestampMs AND 
          SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEAREDDATE_MILLIS') AS INT64) <= @endTimestampMs) OR
         (SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEAREDDATE._seconds') AS INT64) >= @startTimestampSeconds AND 
          SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEAREDDATE._seconds') AS INT64) <= @endTimestampSeconds) OR
         (SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEAREDDATE.seconds') AS INT64) >= @startTimestampSeconds AND 
          SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEAREDDATE.seconds') AS INT64) <= @endTimestampSeconds) OR
-        (SAFE_CAST(JSON_VALUE(data, '$.REQUEST_ADDED_DATE_MILLIS') AS INT64) >= @startTimestampMs AND 
-         SAFE_CAST(JSON_VALUE(data, '$.REQUEST_ADDED_DATE_MILLIS') AS INT64) <= @endTimestampMs) OR
-        (SAFE_CAST(JSON_VALUE(data, '$.REQUEST_ADDED_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
-         SAFE_CAST(JSON_VALUE(data, '$.REQUEST_ADDED_DATE._seconds') AS INT64) <= @endTimestampSeconds) OR
-        (SAFE_CAST(JSON_VALUE(data, '$.REQUEST_ADDED_DATE.seconds') AS INT64) >= @startTimestampSeconds AND 
-         SAFE_CAST(JSON_VALUE(data, '$.REQUEST_ADDED_DATE.seconds') AS INT64) <= @endTimestampSeconds) OR
-        (JSON_VALUE(data, '$.ADDED_DATE') >= @startDateStr AND 
-         JSON_VALUE(data, '$.ADDED_DATE') <= @endDateStr)
+        (SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEARED_DATE_MILLIS') AS INT64) >= @startTimestampMs AND 
+         SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEARED_DATE_MILLIS') AS INT64) <= @endTimestampMs) OR
+        (SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEARED_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
+         SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEARED_DATE._seconds') AS INT64) <= @endTimestampSeconds) OR
+        (SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEARED_DATE.seconds') AS INT64) >= @startTimestampSeconds AND 
+         SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEARED_DATE.seconds') AS INT64) <= @endTimestampSeconds) OR
+        (JSON_VALUE(data, '$.DSR_CLEAREDDATE') >= @startDateStr AND 
+         JSON_VALUE(data, '$.DSR_CLEAREDDATE') <= @endDateStr) OR
+        (JSON_VALUE(data, '$.DSR_CLEARED_DATE') >= @startDateStr AND 
+         JSON_VALUE(data, '$.DSR_CLEARED_DATE') <= @endDateStr)
       )`;
     }
   }
@@ -250,17 +246,14 @@ async function fetchDsrClearanceReportBigQuery(arg1, arg2) {
       total_count
     FROM Filtered
     ORDER BY COALESCE(
-      SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE_MILLIS') AS INT64),
-      SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE._seconds') AS INT64) * 1000,
-      SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE.seconds') AS INT64) * 1000,
       SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEAREDDATE_MILLIS') AS INT64),
       SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEAREDDATE._seconds') AS INT64) * 1000,
       SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEAREDDATE.seconds') AS INT64) * 1000,
-      SAFE_CAST(JSON_VALUE(data, '$.REQUEST_ADDED_DATE_MILLIS') AS INT64),
-      SAFE_CAST(JSON_VALUE(data, '$.REQUEST_ADDED_DATE._seconds') AS INT64) * 1000,
-      SAFE_CAST(JSON_VALUE(data, '$.REQUEST_ADDED_DATE.seconds') AS INT64) * 1000,
-      SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT_MILLIS') AS INT64),
-      SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT._seconds') AS INT64) * 1000,
+      SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEARED_DATE_MILLIS') AS INT64),
+      SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEARED_DATE._seconds') AS INT64) * 1000,
+      SAFE_CAST(JSON_VALUE(data, '$.DSR_CLEARED_DATE.seconds') AS INT64) * 1000,
+      SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE_MILLIS') AS INT64),
+      SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE._seconds') AS INT64) * 1000,
       0
     ) DESC
     ${paginationClause}
