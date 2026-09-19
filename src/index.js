@@ -328,6 +328,21 @@ app.post("/api/increment-receiver-stock-driver", (req, res) => incrementReceiver
 app.post("/api/approve-executive-coupon-transfer", (req, res) => couponStockTransfer.approveExecutiveCouponTransfer(req, res));
 app.post("/api/approve-driver-coupon-transfer", (req, res) => couponStockTransfer.approveDriverCouponTransfer(req, res));
 app.post("/api/approve-salesman-coupon-transfer", (req, res) => couponStockTransfer.approveSalesmanCouponTransfer(req, res));
+app.get("/count-stocks", async (req, res) => {
+  try {
+    const result = await countStocksAndSubs();
+
+    res.json({
+      success: true,
+      result: result,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message,
+    });
+  }
+});
 app.post("/api/increment-in-stock-executive", async (req, res) => {
   try {
     await incrementInStockExecutive(req, res);
