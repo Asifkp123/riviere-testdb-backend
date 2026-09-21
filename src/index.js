@@ -1,3 +1,4 @@
+const fetchReActiveReportBigQuery = require('./admin/fetchReActiveReportBigQuery');
 const { fetchRouteDetailsOverviewBigQuery } = require('./admin/fetchRouteDetailsOverviewBigQuery');
 const fetchDsrClearanceReportBigQuery = require('./admin/fetchDsrClearanceReportBigQuery');
 const fetchCancelledDsrReportBigQuery = require('./admin/fetchCancelledDsrReportBigQuery');
@@ -6068,6 +6069,186 @@ app.get("/api/admin/complaint-report-bigquery/excel", async (req, res) => {
     res.end();
   } catch (error) {
     console.error("Error in complaints report BigQuery Excel export:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+// ==================== RE-ACTIVE REPORT (BIGQUERY) ====================
+app.get("/api/admin/re-active-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchReActiveReportBigQuery(req.query);
+    res.status(200).json({
+      success: true,
+      data: result.data,
+      totalCount: result.totalCount,
+      totalPages: result.totalPages,
+      currentPage: result.currentPage,
+      pageSize: result.pageSize,
+    });
+  } catch (error) {
+    console.error("Error in re-active report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/admin/re-active-report-bigquery/excel", async (req, res) => {
+  try {
+    const params = { ...req.query, isExport: true };
+    const result = await fetchReActiveReportBigQuery(params);
+    const excelDataList = result.data || [];
+
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Re-Active Report");
+
+    const headers = [
+      "SL",
+      "Region",
+      "Route",
+      "Customer Code / ID",
+      "Customer Name",
+      "Customer Phone",
+      "Location",
+      "Building Name",
+      "Building Number",
+      "Floor",
+      "Room Number",
+      "Inactive Date",
+      "Re-Active Date",
+    ];
+
+    const totalCols = headers.length;
+    const getColName = (idx) => {
+      let name = "";
+      let n = idx;
+      while (n > 0) {
+        const rem = (n - 1) % 26;
+        name = String.fromCharCode(65 + rem) + name;
+        n = Math.floor((n - 1) / 26);
+      }
+      return name;
+    };
+    const lastCol = getColName(totalCols);
+
+    sheet.views = [{ showGridLines: true }];
+
+    const headerBorder = {
+      top: { style: "thin", color: { argb: "FF999999" } },
+      left: { style: "thin", color: { argb: "FF999999" } },
+      bottom: { style: "medium", color: { argb: "FF666666" } },
+      right: { style: "thin", color: { argb: "FF999999" } },
+    };
+
+    const thinBorder = {
+      top: { style: "thin", color: { argb: "FFD3D3D3" } },
+      left: { style: "thin", color: { argb: "FFD3D3D3" } },
+      bottom: { style: "thin", color: { argb: "FFD3D3D3" } },
+      right: { style: "thin", color: { argb: "FFD3D3D3" } },
+    };
+
+    sheet.mergeCells("A1:" + lastCol + "1");
+    const titleCell = sheet.getCell("A1");
+    titleCell.value = "Re-Active Customer Report";
+    titleCell.font = { bold: true, size: 14 };
+    titleCell.alignment = { vertical: "middle" };
+
+    const headerRow = sheet.getRow(3);
+    headerRow.height = 24;
+    headers.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true, color: { argb: "FF000000" } };
+      cell.border = headerBorder;
+      cell.alignment = { vertical: "middle", horizontal: "center" };
+    });
+
+    const fmtDateVal = (dateLike) => {
+      if (!dateLike) return "-";
+      const val = dateLike && dateLike.value ? dateLike.value : dateLike;
+      if (val && typeof val === "object" && val._seconds !== undefined) {
+        const d = new Date(val._seconds * 1000);
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const yyyy = d.getFullYear();
+        return dd + "/" + mm + "/" + yyyy;
+      }
+      const d = typeof val === "object" && typeof val.toDate === "function"
+        ? val.toDate()
+        : (typeof val === "number" ? new Date(val < 10000000000 ? val * 1000 : val) : new Date(val));
+      if (Number.isNaN(d.getTime())) return "-";
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const yyyy = d.getFullYear();
+      return dd + "/" + mm + "/" + yyyy;
+    };
+
+    const pickStr = (val) => {
+      if (val === undefined || val === null || String(val).trim() === "") return "-";
+      return String(val).trim();
+    };
+
+    const rows = excelDataList.map((c, idx) => {
+      const custCode = (c.CUSTOMER_CODE || "").toString().trim();
+      const custId = (c.CUSTOMER_ID || c.id || "").toString().trim();
+      const codeOrId = custCode.length > 0 ? custCode : custId;
+
+      return [
+        String(idx + 1),
+        pickStr(c.REGION || c.region),
+        pickStr(c.ROUTE_NUMBER || c.route),
+        pickStr(codeOrId),
+        pickStr(c.CUSTOMER_NAME || c.customerName),
+        pickStr(c.CUSTOMER_PHONE || c.customerPhone),
+        pickStr(c.LOCATION || c.location),
+        pickStr(c.BUILDING_NAME || c.buildingName),
+        pickStr(c.BUILDING_NUMBER || c.buildingNumber),
+        pickStr(c.FLOOR || c.floor),
+        pickStr(c.ROOM_NUMBER || c.roomNumber),
+        fmtDateVal(c.INACTIVE_DATE || c.inactiveDate),
+        fmtDateVal(c.REACTIVE_DATE || c.reactiveDate || c.ACTIVE_DATE || c.activeDate),
+      ];
+    });
+
+    sheet.addRows(rows);
+
+    const dataStartRow = 4;
+    for (let r = dataStartRow; r < dataStartRow + rows.length; r++) {
+      const rowObj = sheet.getRow(r);
+      rowObj.height = 20;
+      for (let c = 1; c <= totalCols; c++) {
+        const cell = rowObj.getCell(c);
+        cell.border = thinBorder;
+        cell.alignment = { vertical: "middle", horizontal: c <= 3 || c >= 10 ? "center" : "left" };
+      }
+    }
+
+    const colWidths = headers.map((label, colIdx) => {
+      let maxLen = String(label || "").length;
+      for (const row of rows) {
+        const val = row[colIdx];
+        const len = val ? String(val).length : 0;
+        if (len > maxLen) maxLen = len;
+      }
+      return Math.max(maxLen + 4, 12);
+    });
+
+    headers.forEach((_, i) => {
+      sheet.getColumn(i + 1).width = colWidths[i];
+    });
+
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const fileName = "reactive_report_" + dateStr + ".xlsx";
+
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", "attachment; filename=" + fileName);
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in re-active report BigQuery Excel export:", error);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message });
     }
