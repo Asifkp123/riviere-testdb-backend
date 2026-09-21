@@ -729,8 +729,8 @@ module.exports = async function decrementInStocks(req, res) {
     console.log("================== WRITE SUMMARY (BEFORE COMMIT) ==================");
     console.log("routeProductsRows count (route/filled/empty/products) : " + routeProductsRows.length);
     console.log("couponRows count (coupon stock, keyed by userId)      : " + couponRows.length);
-    console.log("routeProductsRows full payload : " + JSON.stringify(routeProductsRows));
-    console.log("couponRows full payload        : " + JSON.stringify(couponRows));
+    // console.log("routeProductsRows full payload : " + JSON.stringify(routeProductsRows));
+    // console.log("couponRows full payload        : " + JSON.stringify(couponRows));
     console.log("======================================================================");
 
     const writeScript = `
