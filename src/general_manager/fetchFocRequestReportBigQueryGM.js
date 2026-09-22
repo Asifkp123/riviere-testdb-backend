@@ -363,7 +363,7 @@ async function fetchFocRequestReportBigQueryGM(params = {}) {
       ${paginationClause}
     `;
 
-    console.log(`[fetchFocRequestReportBigQueryGM] Executing BigQuery query for ${tableName}...`);
+    console.log('[fetchFocRequestReportBigQueryGM] executing GM FOC Request Report...');
     const bqOptions = {
         query: query,
         params: queryParams,

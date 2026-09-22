@@ -317,7 +317,7 @@ async function fetchPriceRequestReportBigQuery(params = {}) {
       ${paginationClause}
     `;
 
-    console.log(`Executing BigQuery query for Price Request (${reqType} from ${tableName})...`);
+    console.log('[fetchPriceRequestReportBigQuery] executing Admin Price Request Report...');
     const bqOptions = {
         query: query,
         params: queryParams,
