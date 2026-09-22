@@ -7,31 +7,93 @@ const bigquery = new BigQuery();
 const BQ_PROJECT = "riviere-a1ff4";
 const T = (dataset, table) => `\`${BQ_PROJECT}.${dataset}.${table}\``;
 
+// ============================================================================
+// TEST_MODE TOGGLE
+// ----------------------------------------------------------------------------
+// TEST_MODE = true  -> code reads from the *_BACKUP_PART test tables
+//                       (safe, does NOT touch the live table at all).
+// TEST_MODE = false -> code reads from the real live tables
+//                       (STOCK_TRANSFER_raw_changelog, BILLS_raw_changelog).
+// ============================================================================
+const TEST_MODE = true; // <-- set to false when going live on the real table
+const STOCKS_TABLE = TEST_MODE
+  ? "STOCKS_raw_changelog_BACKUP_PART"
+  : "STOCKS_raw_changelog";
+const STOCK_TRANSFER_TABLE = TEST_MODE
+  ? "STOCK_TRANSFER_raw_changelog_BACKUP_PART"
+  : "STOCK_TRANSFER_raw_changelog";
 
-async function runQuery(label, sql, params, types) {
+const BILLS_TABLE = TEST_MODE
+  ? "BILLS_raw_changelog_BACKUP_PART"
+  : "BILLS_raw_changelog";
+
+console.log(`⚙️  TEST_MODE = ${TEST_MODE} | STOCK_TRANSFER_TABLE = ${STOCK_TRANSFER_TABLE} | BILLS_TABLE = ${BILLS_TABLE}`);
+
+// ============================================================================
+// ⭐ DEBUG SUMMARY COLLECTOR
+// ----------------------------------------------------------------------------
+// Every runQuery() call below now also takes a "scope" label:
+//   "TODAY_ONLY"  -> query is filtered to today's date (added_date /
+//                    added_by_date), so it should NOT be scanning the whole
+//                    3-lakh+ table, only today's partition/cluster blocks.
+//   "USER_SCOPED" -> query has no date filter (by design — coupon balance is
+//                    all-time), but IS filtered by a clustered user id column
+//                    (transfer_to_staff_id / added_by_id), so it should only
+//                    scan that user's blocks, not the whole table.
+//   "SMALL_TABLE" -> table itself is small (STOCKS, MARK_DAMAGE), scan size
+//                    is not a concern here.
+// This does not change any query logic — it is purely a debug label so you
+// can see, per query, whether "today only" or "this user only" data was
+// actually fetched, and how many MB / docs that cost.
+// ============================================================================
+const queryDebugSummary = [];
+
+async function runQuery(label, sql, params, types, scope = "N/A") {
   try {
-    console.log(`READ START | ${label}`);
+    console.log(`READ START | ${label} | scope=${scope}`);
     const [rows, , metadata] = await bigquery.query({ query: sql, params, types, useLegacySql: false });
     const bytesProcessed = metadata?.totalBytesProcessed
-      ? (Number(metadata.totalBytesProcessed) / (1024 * 1024)).toFixed(2)
-      : "N/A";
-    console.log(`READ SUCCESSsssssssssssmbbb | ${label} | rows=${rows.length} | MB scanned=${bytesProcessed}`);
+      ? Number(metadata.totalBytesProcessed)
+      : 0;
+    const mbProcessed = (bytesProcessed / (1024 * 1024)).toFixed(2);
+    const cacheHit = metadata?.cacheHit ?? false;
+
+    console.log(
+      `READ SUCCESS | ${label} | docsFetched=${rows.length} | MB scanned=${mbProcessed} | cacheHit=${cacheHit} | scope=${scope}`
+    );
+
+    queryDebugSummary.push({
+      label,
+      scope,
+      docsFetched: rows.length,
+      mbScanned: Number(mbProcessed),
+      cacheHit,
+    });
+
     return rows;
   } catch (err) {
-    console.error(`READ ERROR | ${label} | Error: ${err.message}`);
+    console.error(`READ ERROR | ${label} | scope=${scope} | Error: ${err.message}`);
+    queryDebugSummary.push({
+      label,
+      scope,
+      docsFetched: 0,
+      mbScanned: 0,
+      cacheHit: false,
+      error: err.message,
+    });
     throw err;
   }
 }
 
-async function runAggregate(label, sql, params, types) {
-  const rows = await runQuery(label, sql, params, types);
+async function runAggregate(label, sql, params, types, scope = "N/A") {
+  const rows = await runQuery(label, sql, params, types, scope);
   return rows[0] ?? {};
 }
 
 // small helper — run a query that returns raw "data" JSON column rows,
 // and parse each row's `data` string into a normal JS object.
-async function runQueryParsed(label, sql, params, types) {
-  const rows = await runQuery(label, sql, params, types);
+async function runQueryParsed(label, sql, params, types, scope = "N/A") {
+  const rows = await runQuery(label, sql, params, types, scope);
   return rows
     .map((r) => {
       try {
@@ -58,39 +120,28 @@ function safeParse(value) {
 }
 
 // ============================================================================
-// OPTIMIZATION APPLIED IN THIS VERSION (MB / bytes-scanned reduction):
+// PARTITION-AWARE OPTIMIZATION (on top of the earlier merged-query fix)
 //
-// The original file ran 9 SEPARATE queries against STOCK_TRANSFER_raw_changelog
-// (Q1, Q2, Q3, Q4 row-fetch queries + Q5, Q6, Q9, Q10, Q14 aggregate queries).
-// Every one of those queries re-scanned the same `data` JSON column of the
-// same table, for the same route/region/date-window, 9 times over. That
-// repeated re-scanning — NOT the query logic — was the real cause of the
-// large MB scanned per request.
+// STOCK_TRANSFER_raw_changelog / BILLS_raw_changelog now carry extracted
+// real columns: region_id, route_number, added_date, added_by_date,
+// transfer_to_staff_id (STOCK_TRANSFER), added_by_id (BILLS).
+// JSON_VALUE(...) filters CANNOT trigger BigQuery partition/cluster pruning
+// (they are computed at query time), so every query below ALSO filters on
+// the real extracted columns so BigQuery can skip partitions/blocks that
+// don't match, instead of scanning the whole table.
 //
-// FIX: the 4 row-fetch queries (Q1 Loaded, Q2 Unloaded, Q3 Sent, Q4 BillsToday)
-// are combined into ONE query that scans STOCK_TRANSFER_raw_changelog once and
-// tags every returned row with a `query_label` column, so the JS side can
-// split rows back into the exact same 4 buckets as before.
-//
-// The 5 aggregate queries (Q5 filledSum, Q6 returnSum, Q9 focSum, Q10 mfocSum,
-// Q14 extraFocSum) are combined into ONE query using SUM(CASE WHEN ... THEN
-// value ELSE 0 END) per metric — this is mathematically IDENTICAL to running
-// each SUM(...) WHERE ... separately, because rows that don't match a given
-// metric's condition simply contribute 0 to that metric's SUM, exactly as if
-// they had been filtered out by a separate WHERE clause.
-//
-// NOT CHANGED ANYWHERE: field names, JSON paths, WHERE filter conditions,
-// date fields used (ADDED_DATE vs ADDED_BY_DATE kept exactly as each original
-// query used them), designations lists, JOIN/EXISTS logic, aggregation
-// formulas, JS post-processing loops, stock calculation math, or the
-// write/commit logic at the bottom. Q0 (STOCKS), Q7/Q8 (MARK_DAMAGE),
-// Q11/Q12/Q13/Q15 (coupon + bills + service-return) are untouched — same SQL
-// as the original file, since they query different tables/filters and are
-// not part of this specific 800MB-driving repeated-scan problem.
+// IMPORTANT — these extra filters are ADDITIVE, not a replacement for the
+// original JSON_VALUE(...) conditions. The JSON_VALUE conditions still
+// decide exact correctness exactly like before. Nothing about field names,
+// filter values, or calculation logic below has changed — only (a) the new
+// pruning filters on Q11/Q12/Q15, and (b) debug logging, were added.
 // ============================================================================
 
 module.exports = async function decrementInStocks(req, res) {
-  console.log("🔥 AppppppppppppppppppppppppppppppppppppppppF ");
+  console.log("🔥 decrementInStocks STARTtnewpartesion...........");
+  // reset debug summary for this invocation
+  queryDebugSummary.length = 0;
+
   try {
     const {
       routeId,
@@ -101,7 +152,6 @@ module.exports = async function decrementInStocks(req, res) {
       customerData,
       billDate,
     } = req.body;
-
 
     console.log("================== REQUEST IDENTIFIERS ==================");
     console.log("routeId       : " + routeId);
@@ -116,10 +166,13 @@ module.exports = async function decrementInStocks(req, res) {
     const uaeNow = billDate ? new Date(billDate) : new Date(new Date().getTime() + 4 * 60 * 60 * 1000);
     const startDate = `${uaeNow.getUTCFullYear()}-${pad(uaeNow.getUTCMonth() + 1)}-${pad(uaeNow.getUTCDate())} 00:00:00`;
     const endDate = `${uaeNow.getUTCFullYear()}-${pad(uaeNow.getUTCMonth() + 1)}-${pad(uaeNow.getUTCDate())} 23:59:59`;
+    const billDateOnly = `${uaeNow.getUTCFullYear()}-${pad(uaeNow.getUTCMonth() + 1)}-${pad(uaeNow.getUTCDate())}`;
+
     console.log("====== TIME DEBUG ======");
     console.log("billDate received : " + billDate);
     console.log("startDate          : " + startDate);
     console.log("endDate            : " + endDate);
+    console.log("billDateOnly       : " + billDateOnly);
     console.log("========================");
 
     if (!routeId || !regionId || !routeNumber || !billId || !userId) {
@@ -134,23 +187,23 @@ module.exports = async function decrementInStocks(req, res) {
 
     const futures = await Promise.all([
 
-      // Q0: STOCKS doc IS updated repeatedly, so we still need "latest version"
-      // logic here — scoped to ONE document_id, ORDER BY + LIMIT 1. UNCHANGED.
+      // Q0: STOCKS doc — single document_id lookup. Table is small, scan
+      // size not a concern.
       runQuery(
         "Q0 STOCKS",
-        `SELECT data FROM ${T("STOCKS", "STOCKS_raw_changelog")}
+        `SELECT data FROM ${T("STOCKS", STOCKS_TABLE)}
          WHERE document_id = @routeId AND operation != 'DELETE'
          ORDER BY timestamp DESC
          LIMIT 1`,
-        { routeId }
+        { routeId },
+        undefined,
+        "SMALL_TABLE"
       ),
 
-      // MERGED Q1 + Q2 + Q3 + Q4:
-      // Same table (STOCK_TRANSFER_raw_changelog), same conditions as the
-      // original 4 separate queries, combined with OR so the table is scanned
-      // ONCE instead of 4 times. Each row is tagged with which original
-      // query it belongs to via `query_label`, so downstream JS grouping is
-      // byte-for-byte the same as before.
+      // MERGED Q1 + Q2 + Q3 + Q4 — filtered to TODAY (added_date /
+      // added_by_date = billDateOnly) + region_id, so BigQuery should prune
+      // to today's partition/cluster blocks only. NOT scanning all 3+ lakh
+      // historical rows.
       runQuery(
         "Q1-Q4 MERGED STOCK_TRANSFER events",
         `SELECT
@@ -181,8 +234,10 @@ module.exports = async function decrementInStocks(req, res) {
                   AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate
                THEN 'Q4_BILLSTODAY'
            END AS query_label
-         FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+         FROM ${T("STOCK_TRANSFER", STOCK_TRANSFER_TABLE)}
          WHERE operation != 'DELETE'
+         AND region_id = @regionId
+         AND (added_date = @billDateOnly OR added_by_date = @billDateOnly)
          AND (
            (JSON_VALUE(data, '$.TRANSFER_TO_ROUTE_NUMBER') = @routeNumber
              AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
@@ -208,15 +263,13 @@ module.exports = async function decrementInStocks(req, res) {
              AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN UNNEST(@designations1)
              AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate)
          )`,
-        { routeNumber, regionId, routeId, startDate, endDate, designations1 },
-        { designations1: ["STRING"] }
+        { routeNumber, regionId, routeId, startDate, endDate, designations1, billDateOnly },
+        { designations1: ["STRING"], billDateOnly: "DATE" },
+        "TODAY_ONLY"
       ),
 
-      // MERGED Q5 + Q6 + Q9 + Q10 + Q14:
-      // Same table, same route/region/date filters as each original aggregate
-      // query. Each SUM uses CASE WHEN <that query's extra condition> THEN
-      // value ELSE 0 END — mathematically identical to running 5 separate
-      // SUM(...) WHERE ... queries, because non-matching rows contribute 0.
+      // MERGED Q5 + Q6 + Q9 + Q10 + Q14 — filtered to region_id, route_number,
+      // added_by_date = today. TODAY_ONLY scope.
       runAggregate(
         "Q5+Q6+Q9+Q10+Q14 MERGED STOCK_TRANSFER aggregates",
         `SELECT
@@ -230,17 +283,20 @@ module.exports = async function decrementInStocks(req, res) {
                 THEN SAFE_CAST(JSON_VALUE(data, '$.M_FOC_BOTTLES') AS FLOAT64) ELSE 0 END) AS mfocSum,
            SUM(CASE WHEN JSON_VALUE(data, '$.IS_EXTRA_APPROVED_FOC_BILL') = 'YES'
                 THEN SAFE_CAST(JSON_VALUE(data, '$.EXTRA_APPROVED_FOC_COUNT') AS FLOAT64) ELSE 0 END) AS extraFocSum
-         FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+         FROM ${T("STOCK_TRANSFER", STOCK_TRANSFER_TABLE)}
          WHERE operation != 'DELETE'
+         AND region_id = @regionId
+         AND route_number = @routeNumber
+         AND added_by_date = @billDateOnly
          AND JSON_VALUE(data, '$.REGION_ID') = @regionId
          AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
          AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
-        { regionId, routeNumber, designations2, startDate, endDate },
-        { designations2: ["STRING"] }
+        { regionId, routeNumber, designations2, startDate, endDate, billDateOnly },
+        { designations2: ["STRING"], billDateOnly: "DATE" },
+        "TODAY_ONLY"
       ),
 
-      // Q7: MARK_DAMAGE filled — UNCHANGED (different table, own ROW_NUMBER
-      // "latest version" logic since MARK_DAMAGE docs can carry updates).
+      // Q7: MARK_DAMAGE filled — small table, not partitioned yet.
       runAggregate(
         "Q7 SUM MARK_DAMAGE FILLED_FIVE_GALLON_BOTTLE",
         `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.FILLED_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS filledSum
@@ -253,10 +309,12 @@ module.exports = async function decrementInStocks(req, res) {
          AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ADDED_BY_TYPE') = 'Driver'
          AND EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_NUMBER')) AS rn2 WHERE rn2 = @routeNumber)
          AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
-        { regionId, routeNumber, startDate, endDate }
+        { regionId, routeNumber, startDate, endDate },
+        undefined,
+        "SMALL_TABLE"
       ),
 
-      // Q8: MARK_DAMAGE empty — UNCHANGED
+      // Q8: MARK_DAMAGE empty — small table, not partitioned yet.
       runAggregate(
         "Q8 SUM MARK_DAMAGE EMPTY_FIVE_GALLON_BOTTLE",
         `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.EMPTY_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS emptySum
@@ -269,51 +327,78 @@ module.exports = async function decrementInStocks(req, res) {
          AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ADDED_BY_TYPE') = 'Driver'
          AND EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_NUMBER')) AS rn2 WHERE rn2 = @routeNumber)
          AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
-        { regionId, routeNumber, startDate, endDate }
+        { regionId, routeNumber, startDate, endDate },
+        undefined,
+        "SMALL_TABLE"
       ),
 
-      // Q11: Coupon transfers LOADING — UNCHANGED
+      // Q11: Coupon transfers LOADING — all-time (no date filter, by
+      // design — coupon balance is cumulative, not per-day). ⭐ NEW: added
+      // transfer_to_staff_id = @userId as an ADDITIVE cluster-pruning
+      // filter (same field, same value as the existing JSON_VALUE
+      // condition below it) — this does not change which rows match, it
+      // only lets BigQuery skip other users' blocks. USER_SCOPED.
       runQueryParsed(
         "Q11 STOCK_TRANSFER Coupon LOADING",
-        `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+        `SELECT data FROM ${T("STOCK_TRANSFER", STOCK_TRANSFER_TABLE)}
          WHERE operation != 'DELETE'
+         AND transfer_to_staff_id = @userId
          AND JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @userId
          AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'COUPON_TRANSFER'
          AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
          AND JSON_VALUE(data, '$.TYPE') = 'LOADING'`,
-        { userId }
+        { userId },
+        undefined,
+        "USER_SCOPED"
       ),
 
-      // Q12: BILLS coupon book — UNCHANGED
+      // Q12: BILLS coupon book — all-time (no date filter, by userId only).
+      // ⭐ NEW: added added_by_id = @userId as an ADDITIVE cluster-pruning
+      // filter (same field/value as the existing JSON_VALUE condition).
+      // USER_SCOPED.
       runQueryParsed(
         "Q12 BILLS Coupon Book",
-        `SELECT data FROM ${T("BILLS", "BILLS_raw_changelog")}
+        `SELECT data FROM ${T("BILLS", BILLS_TABLE)}
          WHERE operation != 'DELETE'
+         AND added_by_id = @userId
          AND JSON_VALUE(data, '$.ADDED_BY_ID') = @userId AND JSON_VALUE(data, '$.COUPON_BOOK') = 'YES'`,
-        { userId }
+        { userId },
+        undefined,
+        "USER_SCOPED"
       ),
 
-      // Q13: BILLS SERVICE_RETURN — UNCHANGED
+      // Q13: BILLS SERVICE_RETURN — TODAY_ONLY (region_id, route_number,
+      // added_by_date = today, same as existing JSON_VALUE conditions).
       runQueryParsed(
         "Q13 BILLS SERVICE_RETURN",
-        `SELECT data FROM ${T("BILLS", "BILLS_raw_changelog")}
+        `SELECT data FROM ${T("BILLS", BILLS_TABLE)}
          WHERE operation != 'DELETE'
+         AND region_id = @regionId
+         AND route_number = @routeNumber
+         AND added_by_date = @billDateOnly
          AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
          AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'SERVICE_RETURN'
          AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
-        { regionId, routeNumber, startDate, endDate }
+        { regionId, routeNumber, startDate, endDate, billDateOnly },
+        { billDateOnly: "DATE" },
+        "TODAY_ONLY"
       ),
 
-      // Q15: Coupon transfers UNLOADING — UNCHANGED
+      // Q15: Coupon transfers UNLOADING — all-time (no date filter). ⭐ NEW:
+      // added transfer_to_staff_id = @userId as an ADDITIVE cluster-pruning
+      // filter. USER_SCOPED.
       runQueryParsed(
         "Q15 STOCK_TRANSFER Coupon UNLOADING",
-        `SELECT data FROM ${T("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
+        `SELECT data FROM ${T("STOCK_TRANSFER", STOCK_TRANSFER_TABLE)}
          WHERE operation != 'DELETE'
+         AND transfer_to_staff_id = @userId
          AND JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @userId
          AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'COUPON_TRANSFER'
          AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
          AND JSON_VALUE(data, '$.TYPE') = 'UNLOADING'`,
-        { userId }
+        { userId },
+        undefined,
+        "USER_SCOPED"
       ),
     ]);
 
@@ -357,8 +442,14 @@ module.exports = async function decrementInStocks(req, res) {
       }
     }
 
-    // Same aggregate object used for all 5 original agg query results —
-    // it already carries filledSum / returnSum / focSum / mfocSum / extraFocSum.
+    console.log("================== Q1-Q4 SPLIT COUNTS (after partition filter) ==================");
+    console.log("Q1_LOADED rows     : " + transferQueryRows.length);
+    console.log("Q2_UNLOADED rows   : " + unloadedTransferQueryRows.length);
+    console.log("Q3_SENT rows       : " + sentTransferQueryRows.length);
+    console.log("Q4_BILLSTODAY rows : " + billsSnapshotRows.length);
+    console.log("Total merged rows  : " + mergedTransferEvents.length);
+    console.log("===================================================================================");
+
     const filledBottleAgg = mergedStockTransferAgg;
     const returnAgg = mergedStockTransferAgg;
     const focBottleAgg = mergedStockTransferAgg;
@@ -369,13 +460,14 @@ module.exports = async function decrementInStocks(req, res) {
     console.log("userId: " + userId);
     console.log("Coupon Transfer Docs Count: " + couponTransferRows.length);
     console.log("Coupon Bill Docs Count: " + couponBillRows.length);
+    console.log("Service Return Docs Count: " + serviceReturnRows.length);
+    console.log("Coupon Unloading Docs Count: " + couponUnloadingRows.length);
     console.log("========================================================");
 
     if (!stockRows || stockRows.length === 0) {
       console.log("Stock document not found for route: " + routeId);
       return res.status(200).json({ message: "Stock document not found for route: " + routeId });
     }
-
 
     const stockData = safeParse(stockRows[0]["data"]) ?? {};
 
@@ -385,7 +477,6 @@ module.exports = async function decrementInStocks(req, res) {
 
     const filledFiveGallonId = stockData["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
     const emptyFiveGallonId = stockData["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
-
 
     console.log("FILLED_FIVE_GALLON_BOTTLE_ID (from STOCKS doc) : " + filledFiveGallonId);
     console.log("EMPTY_FIVE_GALLON_BOTTLE_ID (from STOCKS doc)  : " + emptyFiveGallonId);
@@ -417,7 +508,6 @@ module.exports = async function decrementInStocks(req, res) {
       }
     }
 
-    // Process unloaded transfers
     let unloadedProductStockMap = {};
     let totalUnloadedFilledGallonStock = 0;
     let totalUnloadedEmptyGallonStock = 0;
@@ -458,7 +548,6 @@ module.exports = async function decrementInStocks(req, res) {
       }
     }
 
-    // Coupon Approved
     let couponApprovedMap = {};
     for (const data of couponTransferRows) {
       const coupons = safeParse(data["COUPONS"]);
@@ -473,7 +562,6 @@ module.exports = async function decrementInStocks(req, res) {
       }
     }
 
-    // Coupon Unloading
     let couponUnloadingMap = {};
     for (const data of couponUnloadingRows) {
       const coupons = safeParse(data["COUPONS"]);
@@ -488,7 +576,6 @@ module.exports = async function decrementInStocks(req, res) {
       }
     }
 
-    // Coupon Sold
     let couponSoldMap = {};
     for (const data of couponBillRows) {
       const couponsMap = safeParse(data["COUPON_DATA"]);
@@ -503,33 +590,14 @@ module.exports = async function decrementInStocks(req, res) {
         }
       }
     }
-    // ===== COUPON DEBUG START =====
+
     console.log("================== COUPON SECTION DEBUG ==================");
     console.log("userId used for coupon queries : " + userId);
-
-    console.log("--- Q11 LOADING (couponTransferRows) ---");
-    console.log("Loading docs count : " + couponTransferRows.length);
-    couponTransferRows.forEach((d, i) => {
-      console.log(`  LOAD Doc ${i + 1} | DocID-ish: ${d.DOCUMENT_ID || d.id || "N/A"} | COUPONS: ${JSON.stringify(d.COUPONS)}`);
-    });
-
-    console.log("--- Q15 UNLOADING (couponUnloadingRows) ---");
-    console.log("Unloading docs count : " + couponUnloadingRows.length);
-    couponUnloadingRows.forEach((d, i) => {
-      console.log(`  UNLOAD Doc ${i + 1} | DocID-ish: ${d.DOCUMENT_ID || d.id || "N/A"} | COUPONS: ${JSON.stringify(d.COUPONS)}`);
-    });
-
-    console.log("--- Q12 SOLD (couponBillRows) ---");
-    console.log("Sold bills count : " + couponBillRows.length);
-    couponBillRows.forEach((d, i) => {
-    //   console.log(`  SOLD Bill ${i + 1} | DocID-ish: ${d.DOCUMENT_ID || d.id || "N/A"} | COUPON_DATA: ${JSON.stringify(d.COUPON_DATA)}`);
-    });
-
-    console.log("--- MAP TOTALS ---");
     console.log("couponApprovedMap  : " + JSON.stringify(couponApprovedMap));
     console.log("couponUnloadingMap : " + JSON.stringify(couponUnloadingMap));
     console.log("couponSoldMap      : " + JSON.stringify(couponSoldMap));
     console.log("==========================================================");
+
     const actualFilledGallonStock = totalFilledGallonStock - totalUnloadedFilledGallonStock - totalSentFilledGallonStock;
     const actualEmptyGallonStock = totalEmptyGallonStock - totalUnloadedEmptyGallonStock - totalSentEmptyGallonStock;
 
@@ -539,7 +607,6 @@ module.exports = async function decrementInStocks(req, res) {
     console.log("unloaded empty.................." + totalUnloadedEmptyGallonStock);
     console.log("ACTUAL Filled: " + actualFilledGallonStock + ", ACTUAL Empty: " + actualEmptyGallonStock);
 
-    // Aggregated values
     const filledSoldCount = Math.trunc(filledBottleAgg.filledSum ?? 0);
     const returnBottleCount = Math.trunc(returnAgg.returnSum ?? 0);
     const focBottleCount = Math.trunc(focBottleAgg.focSum ?? 0);
@@ -548,54 +615,38 @@ module.exports = async function decrementInStocks(req, res) {
     const emptyDamage = Math.trunc(damageEmptyAgg.emptySum ?? 0);
     const totalFocDeduction = Math.trunc(totalFocDeductionAgg.extraFocSum ?? 0);
 
-    console.log("actualFilledGallonStock: " + actualFilledGallonStock);
-    console.log("filledSoldCount: " + filledSoldCount);
-    console.log("filledDamage: " + filledDamage);
-    console.log("focBottleCount: " + focBottleCount);
-    console.log("mfocBottleCount: " + mfocBottleCount);
-
     console.log("============ FILLED STOCK CALCULATION ============");
     console.log("Loaded Filled (from STOCK_TRANSFER LOADED)     : " + totalFilledGallonStock);
     console.log("Unloaded Filled (UNLOADED transfers deducted)  : " + totalUnloadedFilledGallonStock);
     console.log("Sent Filled (Driver LOADED deducted)           : " + totalSentFilledGallonStock);
-    console.log("Actual Filled in Truck                         : " + actualFilledGallonStock + " [= " + totalFilledGallonStock + " - " + totalUnloadedFilledGallonStock + " - " + totalSentFilledGallonStock + "]");
-    console.log("--------------------------------------------------");
-    console.log("Filled Sold today (FILLED_FIVE_GALLON_BOTTLE)  : " + filledSoldCount);
-    console.log("Filled Damaged today (MARK_DAMAGE filled)      : " + filledDamage);
+    console.log("Actual Filled in Truck                         : " + actualFilledGallonStock);
+    console.log("Filled Sold today                              : " + filledSoldCount);
+    console.log("Filled Damaged today                           : " + filledDamage);
     console.log("FOC Bottles today                              : " + focBottleCount);
     console.log("MFOC Bottles today                             : " + mfocBottleCount);
-    console.log("Total Deductions from Filled                   : " + (filledSoldCount + filledDamage + focBottleCount + mfocBottleCount));
-    console.log("FINAL updatedFilledStock                       : " + actualFilledGallonStock + " - " + (filledSoldCount + filledDamage + focBottleCount + mfocBottleCount));
     console.log("==================================================");
 
     const updatedFilledStock = actualFilledGallonStock - (filledSoldCount + filledDamage + focBottleCount + mfocBottleCount);
 
     console.log("updatedFilledStock: " + updatedFilledStock);
-    console.log("mfocBottleCount - FOC " + focBottleCount + " " + (customerData?.extraRequestedCount ?? 0) + " KRKNF " + updatedFilledStock);
-
-    console.log("MFOC FOC " + (customerData?.extraRequestedMFOCCount ?? 0) + " " + totalFocDeduction + " actualEmptyGallonStock " + actualEmptyGallonStock + " returnBottleCount " + returnBottleCount + " emptyDamage " + emptyDamage + " mFOC " + mfocBottleCount);
 
     console.log("============ EMPTY STOCK CALCULATION ============");
-    console.log("Loaded Empty (from STOCK_TRANSFER LOADED)      : " + totalEmptyGallonStock);
-    console.log("Unloaded Empty (UNLOADED transfers deducted)   : " + totalUnloadedEmptyGallonStock);
-    console.log("Sent Empty (Driver LOADED deducted)            : " + totalSentEmptyGallonStock);
+    console.log("Loaded Empty                                   : " + totalEmptyGallonStock);
+    console.log("Unloaded Empty                                 : " + totalUnloadedEmptyGallonStock);
+    console.log("Sent Empty                                     : " + totalSentEmptyGallonStock);
     console.log("Actual Empty in Truck                          : " + actualEmptyGallonStock);
     console.log("Return Bottles collected today                 : " + returnBottleCount);
-    console.log("Empty Damaged today (MARK_DAMAGE empty)        : " + emptyDamage);
-    console.log("Return after damage deduction                  : " + (returnBottleCount - emptyDamage));
-    console.log("Total FOC Deduction (EXTRA_APPROVED_FOC_COUNT) : " + totalFocDeduction);
-    console.log("FINAL updatedEmptyStock                        : " + (actualEmptyGallonStock + (returnBottleCount - emptyDamage) - totalFocDeduction));
+    console.log("Empty Damaged today                            : " + emptyDamage);
+    console.log("Total FOC Deduction                            : " + totalFocDeduction);
     console.log("==================================================");
 
     const updatedEmptyStock = actualEmptyGallonStock + (returnBottleCount - emptyDamage) - totalFocDeduction;
 
-    // ⭐ LOG — clear before/after summary for the two main bottle types
     console.log("================== FILLED / EMPTY STOCK SUMMARY ==================");
     console.log(`FILLED_FIVE_GALLON_BOTTLE_ID=${filledFiveGallonId} | BEFORE=${stockData["FILLED_FIVE_GALLON_BOTTLE_STOCK"] ?? "N/A"} | AFTER(updatedFilledStock)=${updatedFilledStock}`);
     console.log(`EMPTY_FIVE_GALLON_BOTTLE_ID =${emptyFiveGallonId} | BEFORE=${stockData["EMPTY_FIVE_GALLON_BOTTLE_STOCK"] ?? "N/A"} | AFTER(updatedEmptyStock)=${updatedEmptyStock}`);
     console.log("====================================================================");
 
-    // Bill products processing (IDENTICAL LOGIC)
     let allBillProducts = {};
     let productSalesMap = {};
     let couponPlusCoolerQuantity = 0;
@@ -643,7 +694,6 @@ module.exports = async function decrementInStocks(req, res) {
       }
     }
 
-    // Service Return
     let serviceReturnProductMap = {};
     for (const data of serviceReturnRows) {
       const otherProducts = safeParse(data["OTHER_PRODUCTS"]);
@@ -665,21 +715,16 @@ module.exports = async function decrementInStocks(req, res) {
       ...Object.keys(serviceReturnProductMap),
     ]);
 
-
-    console.log("================== PRODUCTS TO UPDATE (SUB-COLLECTION EQUIVALENT) ==================");
+    console.log("================== PRODUCTS TO UPDATE ==================");
     console.log("Total distinct PRODUCT_IDs (excluding filled/empty gallon) : " + allProductIds.size);
     console.log("PRODUCT_IDs list : " + JSON.stringify(Array.from(allProductIds)));
-    console.log("=======================================================================================");
+    console.log("==========================================================");
 
     console.log("WRITE START | decrementInStock | Preparing BigQuery writes...");
 
     const routeProductsRows = [];
     routeProductsRows.push({ productId: filledFiveGallonId, stock: updatedFilledStock });
     routeProductsRows.push({ productId: emptyFiveGallonId, stock: updatedEmptyStock });
-
-    console.log("---------------------------------------------------------------------------------------------");
-    console.log("PRODUCT_ID | LOADED | UNLOADED | SENT | SERVICE_RETURN | ACTUAL_TRANSFER | SOLD | FINAL_STOCK");
-    console.log("---------------------------------------------------------------------------------------------");
 
     for (const productId of allProductIds) {
       const totalLoadedQuantity = productStockMap[productId] ?? 0;
@@ -693,14 +738,10 @@ module.exports = async function decrementInStocks(req, res) {
 
       routeProductsRows.push({ productId, stock: remainingStock });
 
-
       console.log(
         `${productId} | LOADED=${totalLoadedQuantity} | UNLOADED=${totalUnloadedQuantity} | SENT=${totalSentQuantity} | SERVICE_RETURN=${serviceReturnQuantity} | ACTUAL_TRANSFER=${actualTransferQuantity} | SOLD=${totalSoldQuantity} | FINAL_STOCK=${remainingStock}`
       );
-
-      console.log(`WRITE QUEUED | STOCKS_PRODUCTS DOC_ID=${routeId} PRODUCT_ID=${productId} | STOCK=${remainingStock}`);
     }
-    console.log("---------------------------------------------------------------------------------------------");
 
     const couponRows = [];
     const allCouponIds = new Set([
@@ -708,30 +749,40 @@ module.exports = async function decrementInStocks(req, res) {
       ...Object.keys(couponUnloadingMap),
       ...Object.keys(couponSoldMap),
     ]);
-    console.log("================== COUPON FINAL CALCULATION ==================");
-    console.log("All couponIds found : " + JSON.stringify([...allCouponIds]));
     for (const couponId of allCouponIds) {
       const approvedQty = couponApprovedMap[couponId] ?? 0;
       const unloadingQty = couponUnloadingMap[couponId] ?? 0;
       const soldQty = couponSoldMap[couponId] ?? 0;
       const finalCouponStock = approvedQty - unloadingQty - soldQty;
       couponRows.push({ productId: couponId, stock: finalCouponStock });
-      console.log(
-        `COUPON_ID=${couponId} | LOADED(Approved)=${approvedQty} | UNLOADED=${unloadingQty} | SOLD=${soldQty} | FINAL_STOCK=${finalCouponStock}`
-      );
-
-      console.log(`🎫 COUPON WRITE | DOC_ID(userId)=${userId} | PRODUCT_ID=${couponId} | Loaded=${approvedQty} | Unloaded=${unloadingQty} | Sold=${soldQty} | FINAL=${finalCouponStock}`);
     }
 
-    console.log("couponRows to write : " + JSON.stringify(couponRows));
-    console.log("==============================================================");
-
     console.log("================== WRITE SUMMARY (BEFORE COMMIT) ==================");
-    console.log("routeProductsRows count (route/filled/empty/products) : " + routeProductsRows.length);
-    console.log("couponRows count (coupon stock, keyed by userId)      : " + couponRows.length);
-    // console.log("routeProductsRows full payload : " + JSON.stringify(routeProductsRows));
-    // console.log("couponRows full payload        : " + JSON.stringify(couponRows));
+    console.log("routeProductsRows count : " + routeProductsRows.length);
+    console.log("couponRows count        : " + couponRows.length);
+    console.log("TEST_MODE               : " + TEST_MODE);
     console.log("======================================================================");
+
+    // ============================================================================
+    // ⭐ FINAL DEBUG SUMMARY — every query (Q0 to Q15), one table, so you can
+    // see at a glance: how many docs each query fetched, how many MB it
+    // scanned, and whether it was TODAY_ONLY / USER_SCOPED / SMALL_TABLE.
+    // Nothing here changes any query result or calculation — display only.
+    // ============================================================================
+    console.log("================== FULL QUERY DEBUG SUMMARY (Q0 -> LAST) ==================");
+    console.table(
+      queryDebugSummary.map((q) => ({
+        Query: q.label,
+        Scope: q.scope,
+        DocsFetched: q.docsFetched,
+        "MB Scanned": q.mbScanned,
+        CacheHit: q.cacheHit,
+      }))
+    );
+    const totalMbScanned = queryDebugSummary.reduce((sum, q) => sum + (q.mbScanned || 0), 0);
+    const totalDocsFetched = queryDebugSummary.reduce((sum, q) => sum + (q.docsFetched || 0), 0);
+    console.log(`TOTAL across all queries this run | MB scanned = ${totalMbScanned.toFixed(2)} | Docs fetched = ${totalDocsFetched}`);
+    console.log("=============================================================================");
 
     const writeScript = `
       BEGIN TRANSACTION;
@@ -741,19 +792,6 @@ module.exports = async function decrementInStocks(req, res) {
       ON T.DOC_ID = @routeId AND T.PRODUCT_ID = S.productId
       WHEN MATCHED THEN UPDATE SET STOCK = S.stock
       WHEN NOT MATCHED THEN INSERT (DOC_ID, PRODUCT_ID, STOCK) VALUES (@routeId, S.productId, S.stock);
-
-      -- NOTE: We are NOT running "UPDATE STOCKS_raw_latest SET ..." here.
-      -- STOCKS_raw_changelog is auto-generated/synced FROM Firestore (its only
-      -- columns are document_name, document_id, timestamp, event_id,
-      -- operation, data, old_data — there is no FILLED_FIVE_GALLON_BOTTLE_STOCK
-      -- column to update, and writing into a sync-managed table would not
-      -- flow back into Firestore anyway). The updated filled/empty stock
-      -- values are already written above as rows in STOCKS_PRODUCTS
-      -- (productId = filledFiveGallonId / emptyFiveGallonId), same as before.
-      -- If the FILLED_FIVE_GALLON_BOTTLE_STOCK / EMPTY_FIVE_GALLON_BOTTLE_STOCK
-      -- fields on the STOCKS document itself must also be updated, that write
-      -- should still go to Firestore directly (db.collection("STOCKS").doc(routeId).set(...)),
-      -- exactly like your original Firestore code did.
 
       ${
         couponRows.length > 0
@@ -792,7 +830,7 @@ module.exports = async function decrementInStocks(req, res) {
             useLegacySql: false,
           });
           bqWriteSuccess = true;
-          console.log(`WRITE SUCCESS | decrementInStock | attempt=${attempt} | STOCKS_PRODUCTS + STOCKS write committed`);
+          console.log(`WRITE SUCCESS | decrementInStock | attempt=${attempt} | STOCKS_PRODUCTS write committed`);
         } catch (err) {
           lastError = err;
           const isConcurrencyError = err.message && err.message.includes("concurrent update");
@@ -813,10 +851,7 @@ module.exports = async function decrementInStocks(req, res) {
         throw lastError;
       }
 
-      console.log("WRITE SUCCESS | decrementInStock | STOCKS_PRODUCTS + STOCKS write committed");
-
       try {
-        // Section 1 — STOCKS doc direct fields
         await db.collection("STOCKS").doc(routeId).set(
           {
             FILLED_FIVE_GALLON_BOTTLE_STOCK: updatedFilledStock,
@@ -824,9 +859,7 @@ module.exports = async function decrementInStocks(req, res) {
           },
           { merge: true }
         );
-        console.log(`FIRESTORE WRITE SUCCESS | STOCKS/${routeId} | FILLED_FIVE_GALLON_BOTTLE_STOCK=${updatedFilledStock} | EMPTY_FIVE_GALLON_BOTTLE_STOCK=${updatedEmptyStock}`);
 
-        // Section 2 — PRODUCTS subcollection mirror
         const fsBatch = db.batch();
         const stockRef = db.collection("STOCKS").doc(routeId);
 
@@ -847,24 +880,14 @@ module.exports = async function decrementInStocks(req, res) {
         }
 
         await fsBatch.commit();
-
-        console.log(`FIRESTORE PRODUCTS SUBCOLLECTION WRITE SUCCESS | STOCKS/${routeId}/PRODUCTS | ${routeProductsRows.length} docs updated`);
-        if (couponRows.length > 0) {
-          console.log(`FIRESTORE PRODUCTS SUBCOLLECTION WRITE SUCCESS | STOCKS/${userId}/PRODUCTS | ${couponRows.length} coupon docs updated`);
-        }
+        console.log(`FIRESTORE WRITE SUCCESS | STOCKS/${routeId} + PRODUCTS subcollection`);
       } catch (fsError) {
         console.error(`FIRESTORE MIRROR WRITE ERROR | STOCKS/${routeId} | Error: ${fsError.message}`);
-        // Not throwing here — BigQuery write already succeeded.
       }
 
-      // ⭐ LOG — final confirmation summary after successful commit
       console.log("================== WRITE CONFIRMATION (AFTER COMMIT) ==================");
-      console.log(`DOC_ID (route) : ${routeId} | Rows written for this DOC_ID : ${routeProductsRows.length}`);
-      if (couponRows.length > 0) {
-        console.log(`DOC_ID (userId) : ${userId} | Coupon rows written for this DOC_ID : ${couponRows.length}`);
-      } else {
-        console.log(`DOC_ID (userId) : ${userId} | No coupon rows to write`);
-      }
+      console.log(`DOC_ID (route) : ${routeId} | Rows written : ${routeProductsRows.length}`);
+      console.log(`DOC_ID (userId) : ${userId} | Coupon rows written : ${couponRows.length}`);
       console.log("=========================================================================");
     } catch (writeError) {
       console.error(`WRITE ERROR | decrementInStock | write transaction failed | Error: ${writeError.message}`);

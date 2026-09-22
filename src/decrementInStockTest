@@ -864,7 +864,7 @@ const db = admin.firestore();
 
 
 module.exports = async function decrementInStockTest(req, res) {
-    console.log("🔥 API HIT SUCCESS");
+    console.log("🔥 API HIT SUCCESS decrementInStockTestTTTTTTTTTTTTT");
     try {
           const {
               routeId,
@@ -937,7 +937,7 @@ module.exports = async function decrementInStockTest(req, res) {
                   .collection('STOCK_TRANSFER')
                   .where('REGION_ID', '==', regionId)
                   .where('ROUTE_NUMBER', '==', routeNumber)
-                  .where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER', 'SERVICE TECHNICIAN'])
+                  .where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER', "CUSTOMER CARE",'SERVICE TECHNICIAN'])
                   .where('ADDED_BY_DATE', '>=', startDate)
                   .where('ADDED_BY_DATE', '<', endDate)
                   .get(),
@@ -947,7 +947,7 @@ module.exports = async function decrementInStockTest(req, res) {
                   .collection('STOCK_TRANSFER')
                   .where('REGION_ID', '==', regionId)
                   .where('ROUTE_NUMBER', '==', routeNumber)
-                  .where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER'])
+                  .where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER', "CUSTOMER CARE"])
                   .where('ADDED_BY_DATE', '>=', startDate)
                   .where('ADDED_BY_DATE', '<', endDate)
                   .aggregate({ filledSum: admin.firestore.AggregateField.sum('FILLED_FIVE_GALLON_BOTTLE') })
@@ -958,7 +958,7 @@ module.exports = async function decrementInStockTest(req, res) {
                   .collection('STOCK_TRANSFER')
                   .where('REGION_ID', '==', regionId)
                   .where('ROUTE_NUMBER', '==', routeNumber)
-                  .where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER'])
+                  .where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER', "CUSTOMER CARE"])
                   .where('ADDED_BY_DATE', '>=', startDate)
                   .where('ADDED_BY_DATE', '<', endDate)
                   .aggregate({ returnSum: admin.firestore.AggregateField.sum('RETURN_BOTTLES') })
@@ -988,7 +988,7 @@ module.exports = async function decrementInStockTest(req, res) {
                   .collection('STOCK_TRANSFER')
                   .where('REGION_ID', '==', regionId)
                   .where('ROUTE_NUMBER', '==', routeNumber)
-                  .where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER'])
+                  .where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER',"CUSTOMER CARE"])
                   .where('ADDED_BY_DATE', '>=', startDate)
                   .where('ADDED_BY_DATE', '<', endDate)
                   .aggregate({ focSum: admin.firestore.AggregateField.sum('FOC_BOTTLES') })
@@ -998,7 +998,7 @@ module.exports = async function decrementInStockTest(req, res) {
                   .collection('STOCK_TRANSFER')
                   .where('REGION_ID', '==', regionId)
                   .where('ROUTE_NUMBER', '==', routeNumber)
-                  .where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER'])
+                  .where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER',"CUSTOMER CARE"])
                   .where('ADDED_BY_DATE', '>=', startDate)
                   .where('ADDED_BY_DATE', '<', endDate)
                   .aggregate({ mfocSum: admin.firestore.AggregateField.sum('M_FOC_BOTTLES') })
