@@ -230,13 +230,29 @@ async function fetchPriceRequestReportBigQueryGM(params = {}) {
             cleanStaffType.toLowerCase() !== "undefined"
         ) {
             const upperType = cleanStaffType.toUpperCase();
+            const staffTypeExpr = `UPPER(TRIM(COALESCE(
+                JSON_VALUE(data, '$.STAFF_TYPE'),
+                JSON_VALUE(data, '$.DED_ADMIN_TYPE'),
+                JSON_VALUE(data, '$.ADDED_ADMIN_TYPE'),
+                JSON_VALUE(data, '$.ADDED_BY_JOBROLE'),
+                JSON_VALUE(data, '$.ADDED_BY_ROLE'),
+                JSON_VALUE(data, '$.JOB_ROLE'),
+                JSON_VALUE(data, '$.ROLE')
+            )))`;
+
             let typeCondition = "";
-            if (upperType === "SALES MAN" || upperType === "SALESMAN") {
-                typeCondition = `UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) IN ('SALES MAN', 'SALESMAN')`;
-            } else if (upperType === "CUSTOMER CARE") {
-                typeCondition = `UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER')`;
+            if (upperType === "SALES MAN" || upperType === "SALESMAN" || upperType === "SALES_MAN") {
+                typeCondition = `${staffTypeExpr} IN ('SALES MAN', 'SALESMAN', 'SALES_MAN')`;
+            } else if (upperType === "SALES EXECUTIVE" || upperType === "SALES_EXECUTIVE" || upperType === "SALESEXECUTIVE") {
+                typeCondition = `${staffTypeExpr} IN ('SALES EXECUTIVE', 'SALES_EXECUTIVE', 'SALESEXECUTIVE')`;
+            } else if (upperType === "SALES MANAGER" || upperType === "SALESMANAGER" || upperType === "SALES_MANAGER") {
+                typeCondition = `${staffTypeExpr} IN ('SALES MANAGER', 'SALESMANAGER', 'SALES_MANAGER')`;
+            } else if (upperType === "DRIVER") {
+                typeCondition = `${staffTypeExpr} IN ('DRIVER')`;
+            } else if (upperType === "CUSTOMER CARE" || upperType === "CUSTOMER_CARE") {
+                typeCondition = `${staffTypeExpr} IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER', 'CUSTOMER_CARE')`;
             } else {
-                typeCondition = `UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) = UPPER(TRIM(@staffTypeParam))`;
+                typeCondition = `${staffTypeExpr} = UPPER(TRIM(@staffTypeParam))`;
                 queryParams.staffTypeParam = cleanStaffType;
             }
 
@@ -244,7 +260,7 @@ async function fetchPriceRequestReportBigQueryGM(params = {}) {
         }
     }
 
-    // 7. Staff Name Filter (Filters based on ADDED_BY_NAME or STAFF_NAME)
+    // 7. Staff Name Filter (Filters based on ADDED_BY_NAME, STAFF_NAME, ADDED_BY, ADDED_STAFF_NAME)
     const targetStaff = staffName || staff || staffQuery;
     if (targetStaff && String(targetStaff).trim().length > 0) {
         const cleanStaffName = String(targetStaff).trim();
@@ -255,8 +271,10 @@ async function fetchPriceRequestReportBigQueryGM(params = {}) {
             cleanStaffName.toLowerCase() !== "undefined"
         ) {
             dynamicFilters += ` AND (
-                LOWER(TRIM(JSON_VALUE(data, '$.ADDED_BY_NAME'))) = LOWER(TRIM(@staffNameParam)) OR
-                LOWER(TRIM(JSON_VALUE(data, '$.STAFF_NAME'))) = LOWER(TRIM(@staffNameParam))
+                LOWER(TRIM(COALESCE(JSON_VALUE(data, '$.ADDED_BY_NAME'), ''))) = LOWER(TRIM(@staffNameParam)) OR
+                LOWER(TRIM(COALESCE(JSON_VALUE(data, '$.STAFF_NAME'), ''))) = LOWER(TRIM(@staffNameParam)) OR
+                LOWER(TRIM(COALESCE(JSON_VALUE(data, '$.ADDED_BY'), ''))) = LOWER(TRIM(@staffNameParam)) OR
+                LOWER(TRIM(COALESCE(JSON_VALUE(data, '$.ADDED_STAFF_NAME'), ''))) = LOWER(TRIM(@staffNameParam))
             )`;
             queryParams.staffNameParam = cleanStaffName;
         }
