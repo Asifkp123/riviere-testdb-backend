@@ -517,7 +517,9 @@ async function generateFocRequestReportExcel(req, res) {
     // 6. Send Excel file response
     const cleanType = reqType.toLowerCase().replace('petbottle', 'pet_bottle');
     const cleanStatus = statusUpper.toLowerCase();
-    const fileName = `foc_report_admin_${cleanType}_${cleanStatus}.xlsx`;
+    const isGM = (req.originalUrl || req.url || '').includes('general-manager') || (req.originalUrl || req.url || '').includes('/gm/');
+    const prefix = isGM ? 'foc_report_gm' : 'foc_report_admin';
+    const fileName = `${prefix}_${cleanType}_${cleanStatus}.xlsx`;
 
     res.setHeader(
       'Content-Type',

@@ -4,6 +4,7 @@ const fetchDsrClearanceReportBigQuery = require('./admin/fetchDsrClearanceReport
 const fetchCancelledDsrReportBigQuery = require('./admin/fetchCancelledDsrReportBigQuery');
 const { fetchExistingCustomersBigQuery } = require("./admin/fetchExistingCustomersBigQuery");
 const { fetchFocRequestReportBigQuery } = require("./admin/fetchFocRequestReportBigQuery");
+const { fetchFocRequestReportBigQueryGM } = require("./general_manager/fetchFocRequestReportBigQueryGM");
 const { fetchPriceRequestReportBigQuery } = require("./admin/fetchPriceRequestReportBigQuery");
 const ExcelJS = require('exceljs');
 const fetchCustomerConsumptionBigQuery = require('./admin/fetchCustomerConsumptionBigQuery');
@@ -2716,6 +2717,68 @@ app.post("/api/admin/foc-request-report-bigquery", async (req, res) => {
 
 app.get("/api/admin/foc-request-report-bigquery/excel", (req, res) => adminFocRequestReportExcel.generateFocRequestReportExcel(req, res));
 app.get("/api/admin/foc-request-report/excel", (req, res) => adminFocRequestReportExcel.generateFocRequestReportExcel(req, res));
+app.get("/api/general-manager/foc-request-report-bigquery/excel", (req, res) => adminFocRequestReportExcel.generateFocRequestReportExcel(req, res));
+app.get("/api/gm/foc-request-report-bigquery/excel", (req, res) => adminFocRequestReportExcel.generateFocRequestReportExcel(req, res));
+
+app.get("/api/general-manager/foc-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchFocRequestReportBigQueryGM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in GM FOC request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/general-manager/foc-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchFocRequestReportBigQueryGM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in GM FOC request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/gm/foc-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchFocRequestReportBigQueryGM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in GM FOC request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/gm/foc-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchFocRequestReportBigQueryGM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in GM FOC request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
 
 app.get("/api/admin/price-request-report-bigquery", async (req, res) => {
   try {
