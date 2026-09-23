@@ -488,13 +488,28 @@ async function fetchPriceRequestReportFirestore(params = {}) {
 
     // Staff Type filter
     if (!isAllOrIgnored(targetStaffType)) {
-      const docStaffType = String(data.DED_ADMIN_TYPE || data.STAFF_TYPE || data.ADDED_ADMIN_TYPE || data.ADDED_BY_JOBROLE || '').trim().toLowerCase();
-      if (docStaffType !== String(targetStaffType).trim().toLowerCase()) return;
+      const docStaffType = String(data.DED_ADMIN_TYPE || data.STAFF_TYPE || data.ADDED_ADMIN_TYPE || data.ADDED_BY_JOBROLE || data.ADDED_BY_ROLE || data.JOB_ROLE || data.ROLE || '').trim().toLowerCase();
+      const cleanTargetType = String(targetStaffType).trim().toLowerCase();
+      let matchesType = false;
+      if (cleanTargetType === 'sales man' || cleanTargetType === 'salesman') {
+        matchesType = ['sales man', 'salesman', 'sales_man'].includes(docStaffType);
+      } else if (cleanTargetType === 'sales executive') {
+        matchesType = ['sales executive', 'sales_executive', 'salesexecutive'].includes(docStaffType);
+      } else if (cleanTargetType === 'sales manager') {
+        matchesType = ['sales manager', 'salesmanager', 'sales_manager'].includes(docStaffType);
+      } else if (cleanTargetType === 'driver') {
+        matchesType = docStaffType === 'driver';
+      } else if (cleanTargetType === 'customer care') {
+        matchesType = ['customer care', 'customer care agent', 'customer care manager', 'customer_care'].includes(docStaffType);
+      } else {
+        matchesType = docStaffType === cleanTargetType;
+      }
+      if (!matchesType) return;
     }
 
     // Staff Name filter
     if (!isAllOrIgnored(targetStaffName)) {
-      const docStaffName = String(data.ADDED_BY_NAME || data.STAFF_NAME || data.addedByName || '').trim().toLowerCase();
+      const docStaffName = String(data.ADDED_BY_NAME || data.STAFF_NAME || data.ADDED_BY || data.ADDED_STAFF_NAME || data.addedByName || '').trim().toLowerCase();
       if (docStaffName !== String(targetStaffName).trim().toLowerCase()) return;
     }
 
@@ -882,7 +897,9 @@ async function generatePriceRequestReportExcel(req, res) {
     // 7. Send Excel Response
     const cleanType = reqType.toLowerCase().replace('petbottle', 'pet_bottle');
     const cleanStatus = statusUpper.toLowerCase();
-    const fileName = `price_request_report_admin_${cleanType}_${cleanStatus}.xlsx`;
+    const isGM = (req.originalUrl || req.url || '').includes('general-manager') || (req.originalUrl || req.url || '').includes('/gm/');
+    const prefix = isGM ? 'price_request_report_gm' : 'price_request_report_admin';
+    const fileName = `${prefix}_${cleanType}_${cleanStatus}.xlsx`;
 
     res.setHeader(
       'Content-Type',
