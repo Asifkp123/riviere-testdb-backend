@@ -120,7 +120,20 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
             billQueryString = billQueryString.where("CUSTOMER_CATEGORY", "==", "Corporate Customer");
             billQueryTimestamp = billQueryTimestamp.where("CUSTOMER_CATEGORY", "==", "Corporate Customer");
         }
-    } else if (fromWhere === "LOST") {
+
+   } else if (fromWhere === "ONLINE") { // ← PUTHIYATHU: ee branch add cheythu
+    // billQueryString = db.collection("BILLS")
+    //     .where("SETTLED_BY", "==", cashierId)
+    //     .where("ADDED_BY_DATE", ">=", startOfDay)
+    //     .where("ADDED_BY_DATE", "<=", endOfDay)
+    //     .where("BANK_AMOUNT", ">", 0);
+
+    billQueryTimestamp = db.collection("BILLS")
+        .where("SETTLED_BY", "==", cashierId)
+        .where("ADDED_BY_DATE", ">=", startTimestamp)
+        .where("ADDED_BY_DATE", "<=", endTimestamp)
+        .where("BANK_AMOUNT", ">", 0);
+} else if (fromWhere === "LOST") {
         billQueryString = db.collection("SERVICE_AGREEMENTS")
             .where("SETTLED_BY", "==", cashierId)
             .where("AGREEMENT_TYPE", "==", "LOST")
@@ -504,6 +517,7 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
             totalAmount: totalAmount,
             products: productsList,
             paymentMethod: (data.BANK_TYPE && typeof data.BANK_TYPE === "object") ? (data.BANK_TYPE.TYPE || "") : "", 
+             CARD_TYPE: data.CARD_TYPE || null,
             time: timeVal,
         });
     }

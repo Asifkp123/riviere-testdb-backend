@@ -50,7 +50,7 @@ async function fetchCustomersCreditDashForCashier(params) {
 
     const startOfDayStr = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())} 00:00:00`;
     const endOfDayStr = `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())} 23:59:59`;
-
+ console.log("starteddddddddddddddddddddsdasdasddddddddddddddddddd");
     try {
         let billQuery = db.collection("BILLS")
             .where("SETTLED_BY", "==", cashierId)
@@ -162,6 +162,7 @@ async function fetchCustomersCreditDashForCashier(params) {
                             productId: value.PRODUCT_ID ?? "",
                             returnProductId: value.RETURN_PRODUCT_ID ?? "",
                             imageUrl: value.IMAGE_URL ?? "",
+                             taxCategory: value.PRODUCT_VAT_CATEGORY ?? data.TAX_CATEGORY ?? 'INCLUDING',
                         });
                     }
                 });
