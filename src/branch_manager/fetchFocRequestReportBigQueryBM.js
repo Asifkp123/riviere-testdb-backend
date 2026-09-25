@@ -274,12 +274,27 @@ async function fetchFocRequestReportBigQueryBM(params = {}) {
         ) {
             const upperType = cleanStaffType.toUpperCase();
             let typeCondition = "";
+            const staffTypeExpr = `COALESCE(
+                NULLIF(TRIM(JSON_VALUE(data, '$.STAFF_TYPE')), ''),
+                NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE')), ''),
+                NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_BY_JOBROLE')), ''),
+                NULLIF(TRIM(JSON_VALUE(data, '$.DED_ADMIN_TYPE')), ''),
+                NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_BY_DESIGNATION')), ''),
+                NULLIF(TRIM(JSON_VALUE(data, '$.ROLE')), ''),
+                NULLIF(TRIM(JSON_VALUE(data, '$.STAFF_ROLE')), ''),
+                NULLIF(TRIM(JSON_VALUE(data, '$.DESIGNATION')), '')
+            )`;
+
             if (upperType === "SALES MAN" || upperType === "SALESMAN") {
-                typeCondition = `UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) IN ('SALES MAN', 'SALESMAN')`;
+                typeCondition = `UPPER(${staffTypeExpr}) IN ('SALES MAN', 'SALESMAN')`;
+            } else if (upperType === "SALES EXECUTIVE" || upperType === "SALESEXECUTIVE") {
+                typeCondition = `UPPER(${staffTypeExpr}) IN ('SALES EXECUTIVE', 'SALESEXECUTIVE', 'SALES EXEC', 'SE')`;
+            } else if (upperType === "DRIVER") {
+                typeCondition = `UPPER(${staffTypeExpr}) = 'DRIVER'`;
             } else if (upperType === "CUSTOMER CARE") {
-                typeCondition = `UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER')`;
+                typeCondition = `UPPER(${staffTypeExpr}) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER', 'CUSTOMER SUPPORT', 'CC', 'CCA', 'CCM')`;
             } else {
-                typeCondition = `UPPER(TRIM(JSON_VALUE(data, '$.STAFF_TYPE'))) = UPPER(TRIM(@staffTypeParam))`;
+                typeCondition = `UPPER(${staffTypeExpr}) = UPPER(TRIM(@staffTypeParam))`;
                 queryParams.staffTypeParam = cleanStaffType;
             }
 
@@ -298,9 +313,14 @@ async function fetchFocRequestReportBigQueryBM(params = {}) {
             cleanStaffName.toLowerCase() !== "undefined"
         ) {
             dynamicFilters += ` AND (
-                LOWER(TRIM(JSON_VALUE(data, '$.ADDED_BY_NAME'))) = LOWER(TRIM(@staffNameParam)) OR
-                LOWER(TRIM(JSON_VALUE(data, '$.STAFF_NAME'))) = LOWER(TRIM(@staffNameParam)) OR
-                LOWER(TRIM(JSON_VALUE(data, '$.STAFF'))) = LOWER(TRIM(@staffNameParam))
+                LOWER(TRIM(COALESCE(
+                    NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_BY_NAME')), ''),
+                    NULLIF(TRIM(JSON_VALUE(data, '$.STAFF_NAME')), ''),
+                    NULLIF(TRIM(JSON_VALUE(data, '$.STAFF')), ''),
+                    NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_BY')), ''),
+                    NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_STAFF_NAME')), ''),
+                    NULLIF(TRIM(JSON_VALUE(data, '$.addedByName')), '')
+                ))) = LOWER(TRIM(@staffNameParam))
             )`;
             queryParams.staffNameParam = cleanStaffName;
         }

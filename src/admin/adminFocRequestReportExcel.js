@@ -189,13 +189,42 @@ async function fetchFocRequestReportFirestore(params = {}) {
 
     // Staff Type filter
     if (!isAllOrIgnored(targetStaffType)) {
-      const docStaffType = String(data.DED_ADMIN_TYPE || data.STAFF_TYPE || data.ADDED_ADMIN_TYPE || data.ADDED_BY_JOBROLE || '').trim().toLowerCase();
-      if (docStaffType !== String(targetStaffType).trim().toLowerCase()) return;
+      const docStaffType = String(
+        data.STAFF_TYPE ||
+        data.ADDED_ADMIN_TYPE ||
+        data.ADDED_BY_JOBROLE ||
+        data.DED_ADMIN_TYPE ||
+        data.ADDED_BY_DESIGNATION ||
+        data.ROLE ||
+        data.STAFF_ROLE ||
+        data.DESIGNATION ||
+        ''
+      ).trim().toUpperCase();
+      const targetUpper = String(targetStaffType).trim().toUpperCase();
+      if (targetUpper === 'SALES MAN' || targetUpper === 'SALESMAN') {
+        if (!['SALES MAN', 'SALESMAN'].includes(docStaffType)) return;
+      } else if (targetUpper === 'SALES EXECUTIVE' || targetUpper === 'SALESEXECUTIVE') {
+        if (!['SALES EXECUTIVE', 'SALESEXECUTIVE', 'SALES EXEC', 'SE'].includes(docStaffType)) return;
+      } else if (targetUpper === 'DRIVER') {
+        if (docStaffType !== 'DRIVER') return;
+      } else if (targetUpper === 'CUSTOMER CARE') {
+        if (!['CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER', 'CUSTOMER SUPPORT', 'CC', 'CCA', 'CCM'].includes(docStaffType)) return;
+      } else {
+        if (docStaffType !== targetUpper) return;
+      }
     }
 
     // Staff Name filter
     if (!isAllOrIgnored(targetStaffName)) {
-      const docStaffName = String(data.ADDED_BY_NAME || data.STAFF_NAME || data.addedByName || '').trim().toLowerCase();
+      const docStaffName = String(
+        data.ADDED_BY_NAME ||
+        data.STAFF_NAME ||
+        data.STAFF ||
+        data.ADDED_BY ||
+        data.ADDED_STAFF_NAME ||
+        data.addedByName ||
+        ''
+      ).trim().toLowerCase();
       if (docStaffName !== String(targetStaffName).trim().toLowerCase()) return;
     }
 
