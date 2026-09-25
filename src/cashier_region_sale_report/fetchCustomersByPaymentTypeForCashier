@@ -122,11 +122,11 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
         }
 
    } else if (fromWhere === "ONLINE") { // ← PUTHIYATHU: ee branch add cheythu
-    // billQueryString = db.collection("BILLS")
-    //     .where("SETTLED_BY", "==", cashierId)
-    //     .where("ADDED_BY_DATE", ">=", startOfDay)
-    //     .where("ADDED_BY_DATE", "<=", endOfDay)
-    //     .where("BANK_AMOUNT", ">", 0);
+    billQueryString = db.collection("BILLS")
+        .where("SETTLED_BY", "==", cashierId)
+        .where("ADDED_BY_DATE", ">=", startOfDay)
+        .where("ADDED_BY_DATE", "<=", endOfDay)
+        .where("BANK_AMOUNT", ">", 0);
 
     billQueryTimestamp = db.collection("BILLS")
         .where("SETTLED_BY", "==", cashierId)
