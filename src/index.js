@@ -8,6 +8,7 @@ const { fetchFocRequestReportBigQueryGM } = require("./general_manager/fetchFocR
 const { fetchFocRequestReportBigQueryBM } = require("./branch_manager/fetchFocRequestReportBigQueryBM");
 const { fetchPriceRequestReportBigQuery } = require("./admin/fetchPriceRequestReportBigQuery");
 const { fetchPriceRequestReportBigQueryGM } = require("./general_manager/fetchPriceRequestReportBigQueryGM");
+const { fetchPriceRequestReportBigQueryBM } = require("./branch_manager/fetchPriceRequestReportBigQueryBM");
 const ExcelJS = require('exceljs');
 const fetchCustomerConsumptionBigQuery = require('./admin/fetchCustomerConsumptionBigQuery');
 const fetchShiftedCustomersBigQuery = require('./admin/fetchShiftedCustomersBigQuery');
@@ -2878,6 +2879,68 @@ app.get("/api/admin/price-request-report-bigquery/excel", (req, res) => adminPri
 app.get("/api/admin/price-request-report/excel", (req, res) => adminPriceRequestReportExcel.generatePriceRequestReportExcel(req, res));
 app.get("/api/general-manager/price-request-report-bigquery/excel", (req, res) => adminPriceRequestReportExcel.generatePriceRequestReportExcel(req, res));
 app.get("/api/gm/price-request-report-bigquery/excel", (req, res) => adminPriceRequestReportExcel.generatePriceRequestReportExcel(req, res));
+app.get("/api/branch-manager/price-request-report-bigquery/excel", (req, res) => adminPriceRequestReportExcel.generatePriceRequestReportExcel(req, res));
+app.get("/api/bm/price-request-report-bigquery/excel", (req, res) => adminPriceRequestReportExcel.generatePriceRequestReportExcel(req, res));
+
+app.get("/api/branch-manager/price-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPriceRequestReportBigQueryBM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in BM Price request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/branch-manager/price-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPriceRequestReportBigQueryBM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in BM Price request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/bm/price-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPriceRequestReportBigQueryBM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in BM Price request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/bm/price-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPriceRequestReportBigQueryBM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in BM Price request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
 
 app.get("/api/general-manager/price-request-report-bigquery", async (req, res) => {
   try {
