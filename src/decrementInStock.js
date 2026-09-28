@@ -149,7 +149,7 @@ module.exports = async function decrementInStocks(req, res) {
                   .where('TRANSFER_TO_STAFF_ID', '==', userId)
                   .where('TRANSFER_TYPE', '==', 'COUPON_TRANSFER')
                   .where('TRANSFER_STATUS', '==', 'Approved')
-                  .where('TYPE', '==', 'LOADING')
+                  .where('TYPE', '==', 'LOADING')  
                   .get(),
   
               db
