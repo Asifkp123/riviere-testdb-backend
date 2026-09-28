@@ -69,10 +69,27 @@ async function downloadTransferReportExcel(req, res) {
     const queryToDate = `${endStr} 23:59:59`;
 
     const pNameLower = productName.trim().toLowerCase();
-    const isFiveGallon = pNameLower.includes('five gallon') || pNameLower.includes('5 gallon') || pNameLower.includes('5-gallon');
+    const isFiveGallon = pNameLower.includes('five gallon') || pNameLower.includes('5 gallon') || pNameLower.includes('5-gallon') || pNameLower.includes('gallon');
     const isFilledBottle = pNameLower.includes('filled');
     const isEmptyBottle = pNameLower.includes('empty');
     const hasProductFilter = !!(productId && productId !== 'All');
+
+    function isFilledMatch() {
+      if (!hasProductFilter) return true;
+      return isFilledBottle || (isFiveGallon && !isEmptyBottle);
+    }
+
+    function isEmptyMatch() {
+      if (!hasProductFilter) return true;
+      return isEmptyBottle || (isFiveGallon && !isFilledBottle);
+    }
+
+    function isOtherMatch(currId, currName) {
+      if (!hasProductFilter) return true;
+      if (isFiveGallon) return false;
+      const nameLower = (currName || '').toLowerCase();
+      return (currId && currId === productId) || (pNameLower && nameLower === pNameLower);
+    }
 
     const rows = [];
     let headers = [];
@@ -116,15 +133,13 @@ async function downloadTransferReportExcel(req, res) {
         const tempRows = [];
 
         // Empty 5 Gallon Bottle
-        const matchesEmpty = !hasProductFilter || isEmptyBottle || (isFiveGallon && !isFilledBottle);
-        if (emptyBottles > 0 && matchesEmpty) {
+        if (emptyBottles > 0 && isEmptyMatch()) {
           const itemCode = data.EMPTY_FIVE_GALLON_BOTTLE_ITEM_CODE || data.emptyFiveGallonBottleItemCode || '';
           tempRows.push([dateStr, timeStr, particulars, itemCode, 'Empty 5 Gallon Bottle', emptyBottles]);
         }
 
         // Filled 5 Gallon Bottle
-        const matchesFilled = !hasProductFilter || isFilledBottle || (isFiveGallon && !isEmptyBottle);
-        if (filledBottles > 0 && matchesFilled) {
+        if (filledBottles > 0 && isFilledMatch()) {
           const itemCode = data.FILLED_FIVE_GALLON_BOTTLE_ITEM_CODE || data.filledFiveGallonBottleItemCode || '';
           tempRows.push([dateStr, timeStr, particulars, itemCode, 'Filled 5 Gallon Bottle', filledBottles]);
         }
@@ -134,11 +149,8 @@ async function downloadTransferReportExcel(req, res) {
           for (const product of data.OTHER_PRODUCTS) {
             const currentProductId = product.productId || '';
             const pName = product.productName || 'Unknown Product';
-            const matchesOther = !hasProductFilter ||
-              (productId === currentProductId) ||
-              (pNameLower && pName.toLowerCase() === pNameLower);
 
-            if (matchesOther) {
+            if (isOtherMatch(currentProductId, pName)) {
               const qty = Number(product.quantity) || 0;
               if (qty > 0) {
                 const itemCode = product.ITEM_CODE || product.itemCode || '';
@@ -148,13 +160,18 @@ async function downloadTransferReportExcel(req, res) {
           }
         }
 
-        // COUPONS (Inventory In only, when no specific product filter)
-        if (isInventoryIn && !hasProductFilter && Array.isArray(data.COUPONS)) {
+        // COUPONS
+        if (Array.isArray(data.COUPONS)) {
           for (const coupon of data.COUPONS) {
-            const qty = Number(coupon.quantity) || 0;
-            if (qty > 0) {
-              const itemCode = coupon.ITEM_CODE || coupon.itemCode || '';
-              tempRows.push([dateStr, timeStr, particulars, itemCode, coupon.couponName || 'Unknown Coupon', qty]);
+            const couponId = coupon.couponId || coupon.COUPON_ID || '';
+            const couponName = coupon.couponName || coupon.name || 'Unknown Coupon';
+
+            if (isOtherMatch(couponId, couponName)) {
+              const qty = Number(coupon.quantity) || 0;
+              if (qty > 0) {
+                const itemCode = coupon.ITEM_CODE || coupon.itemCode || '';
+                tempRows.push([dateStr, timeStr, particulars, itemCode, couponName, qty]);
+              }
             }
           }
         }
@@ -167,7 +184,7 @@ async function downloadTransferReportExcel(req, res) {
 
     } else if (filterType === 'Route') {
       sheetTitle = 'Transfer Report - Route';
-      headers = ['SL', 'Date', 'Time', 'Requested Staff Type', 'Requested Staff Name', 'Approved Date & Time', 'Routes', 'Item Code', 'Products', 'Loaded', 'Unloaded'];
+      headers = ['SL', 'Date', 'Time', 'Requested Staff Type', 'Requested Staff Name', 'Approved Staff Name', 'Approved Date & Time', 'Routes', 'Item Code', 'Products', 'Loaded', 'Unloaded'];
 
       let query = db.collection('STOCK_TRANSFER')
         .where('TRANSFER_TO', '==', 'Route')
@@ -177,10 +194,6 @@ async function downloadTransferReportExcel(req, res) {
 
       if (regionId && regionId.trim() !== '') {
         query = query.where('REGION_ID', '==', regionId);
-      }
-
-      if (route && route.trim() !== '' && route !== 'All' && route !== 'No assigned routes') {
-        query = query.where('TRANSFER_TO_ROUTE_NUMBER', '==', route);
       }
 
       query = query.orderBy('ADDED_DATE', 'desc');
@@ -193,13 +206,6 @@ async function downloadTransferReportExcel(req, res) {
         const addedDate = parseDate(data.ADDED_DATE);
         if (!addedDate) continue;
 
-        const approvedDate = parseDate(data.APPROVED_DATE);
-        const formattedDate = formatDate(addedDate);
-        const formattedTime = formatTime(addedDate);
-        const approvedDateTimeStr = approvedDate ? formatDateTime(approvedDate) : '';
-        const requestedStaffType = (data.ADDED_BY_TYPE != null && String(data.ADDED_BY_TYPE).trim() !== '') ? String(data.ADDED_BY_TYPE).trim() : '-';
-        const requestedStaffName = (data.ADDED_BY_NAME != null && String(data.ADDED_BY_NAME).trim() !== '') ? String(data.ADDED_BY_NAME).trim() : '-';
-
         let routeNumber = '';
         if (data.TRANSFER_TO_ROUTE_NUMBER != null) {
           if (Array.isArray(data.TRANSFER_TO_ROUTE_NUMBER)) {
@@ -209,13 +215,36 @@ async function downloadTransferReportExcel(req, res) {
           }
         }
 
+        if (route && route.trim() !== '' && route !== 'All' && route !== 'No assigned routes') {
+          const rTarget = route.trim().toLowerCase();
+          const rNum = routeNumber.trim().toLowerCase();
+          const matches = rNum === rTarget ||
+            (Array.isArray(data.TRANSFER_TO_ROUTE_NUMBER) && data.TRANSFER_TO_ROUTE_NUMBER.some(r => String(r).trim().toLowerCase() === rTarget));
+          if (!matches) continue;
+        }
+
+        const approvedDate = parseDate(data.APPROVED_DATE);
+        const formattedDate = formatDate(addedDate);
+        const formattedTime = formatTime(addedDate);
+        const approvedDateTimeStr = approvedDate ? formatDateTime(approvedDate) : '';
+        const requestedStaffType = (data.ADDED_BY_TYPE != null && String(data.ADDED_BY_TYPE).trim() !== '') ? String(data.ADDED_BY_TYPE).trim() : '-';
+        const requestedStaffName = (data.ADDED_BY_NAME != null && String(data.ADDED_BY_NAME).trim() !== '') ? String(data.ADDED_BY_NAME).trim() : '-';
+        const approvedStaffName = (data.APPROVED_BY_NAME != null && String(data.APPROVED_BY_NAME).trim() !== '')
+          ? String(data.APPROVED_BY_NAME).trim()
+          : ((data.APPROVED_USER_NAME != null && String(data.APPROVED_USER_NAME).trim() !== '')
+            ? String(data.APPROVED_USER_NAME).trim()
+            : ((data.APPROVED_STAFF_NAME != null && String(data.APPROVED_STAFF_NAME).trim() !== '')
+              ? String(data.APPROVED_STAFF_NAME).trim()
+              : ((data.APPROVED_BY != null && String(data.APPROVED_BY).trim() !== '')
+                ? String(data.APPROVED_BY).trim()
+                : '-')));
+
         const filled = Number(data.FILLED_FIVE_GALLON_BOTTLE) || 0;
         const empty = Number(data.EMPTY_FIVE_GALLON_BOTTLE) || 0;
         const transferType = (data.TRANSFER_TYPE || 'LOADED').toUpperCase();
 
         // Filled 5 Gallon Bottle
-        const matchesFilled = !hasProductFilter || isFilledBottle || (isFiveGallon && !isEmptyBottle);
-        if (matchesFilled && filled > 0) {
+        if (isFilledMatch() && filled > 0) {
           docIndex++;
           const itemCode = data.FILLED_FIVE_GALLON_BOTTLE_ITEM_CODE || data.filledFiveGallonBottleItemCode || '';
           rows.push([
@@ -224,6 +253,7 @@ async function downloadTransferReportExcel(req, res) {
             formattedTime,
             requestedStaffType,
             requestedStaffName,
+            approvedStaffName,
             approvedDateTimeStr,
             routeNumber,
             itemCode,
@@ -234,8 +264,7 @@ async function downloadTransferReportExcel(req, res) {
         }
 
         // Empty 5 Gallon Bottle
-        const matchesEmpty = !hasProductFilter || isEmptyBottle || (isFiveGallon && !isFilledBottle);
-        if (matchesEmpty && empty > 0) {
+        if (isEmptyMatch() && empty > 0) {
           docIndex++;
           const itemCode = data.EMPTY_FIVE_GALLON_BOTTLE_ITEM_CODE || data.emptyFiveGallonBottleItemCode || '';
           rows.push([
@@ -244,6 +273,7 @@ async function downloadTransferReportExcel(req, res) {
             formattedTime,
             requestedStaffType,
             requestedStaffName,
+            approvedStaffName,
             approvedDateTimeStr,
             routeNumber,
             itemCode,
@@ -256,15 +286,12 @@ async function downloadTransferReportExcel(req, res) {
         // OTHER_PRODUCTS
         if (Array.isArray(data.OTHER_PRODUCTS)) {
           for (const product of data.OTHER_PRODUCTS) {
-            const quantity = Number(product.quantity) || 0;
-            if (quantity > 0) {
-              const currentProductId = product.productId || '';
-              const pName = product.productName || 'Unknown Product';
-              const matchesOther = !hasProductFilter ||
-                (productId === currentProductId) ||
-                (pNameLower && pName.toLowerCase() === pNameLower);
+            const currentProductId = product.productId || '';
+            const pName = product.productName || 'Unknown Product';
 
-              if (matchesOther) {
+            if (isOtherMatch(currentProductId, pName)) {
+              const quantity = Number(product.quantity) || 0;
+              if (quantity > 0) {
                 docIndex++;
                 const productTransferType = (product.transferType || transferType).toUpperCase();
                 const itemCode = product.ITEM_CODE || product.itemCode || '';
@@ -274,6 +301,7 @@ async function downloadTransferReportExcel(req, res) {
                   formattedTime,
                   requestedStaffType,
                   requestedStaffName,
+                  approvedStaffName,
                   approvedDateTimeStr,
                   routeNumber,
                   itemCode,
@@ -285,11 +313,42 @@ async function downloadTransferReportExcel(req, res) {
             }
           }
         }
+
+        // COUPONS
+        if (Array.isArray(data.COUPONS)) {
+          for (const coupon of data.COUPONS) {
+            const couponId = coupon.couponId || coupon.COUPON_ID || '';
+            const couponName = coupon.couponName || coupon.name || 'Unknown Coupon';
+
+            if (isOtherMatch(couponId, couponName)) {
+              const quantity = Number(coupon.quantity) || 0;
+              if (quantity > 0) {
+                docIndex++;
+                const couponTransferType = (coupon.transferType || transferType).toUpperCase();
+                const itemCode = coupon.ITEM_CODE || coupon.itemCode || '';
+                rows.push([
+                  docIndex,
+                  formattedDate,
+                  formattedTime,
+                  requestedStaffType,
+                  requestedStaffName,
+                  approvedStaffName,
+                  approvedDateTimeStr,
+                  routeNumber,
+                  itemCode,
+                  couponName,
+                  couponTransferType === 'LOADED' ? quantity : 0,
+                  couponTransferType === 'UNLOADED' ? quantity : 0,
+                ]);
+              }
+            }
+          }
+        }
       }
 
     } else if (filterType === 'SalesExecutive' || filterType === 'Executive') {
       sheetTitle = 'Transfer Report - Executive';
-      headers = ['SL', 'Date', 'Time', 'Requested Staff Type', 'Requested Staff Name', 'Approved Date & Time', 'Executive', 'Item Code', 'Products', 'Loaded', 'Unloaded'];
+      headers = ['SL', 'Date', 'Time', 'Requested Staff Type', 'Requested Staff Name', 'Approved Staff Name', 'Approved Date & Time', 'Executive', 'Item Code', 'Products', 'Loaded', 'Unloaded'];
 
       let query = db.collection('STOCK_TRANSFER')
         .where('TRANSFER_TO', '==', 'Sales Executive')
@@ -299,10 +358,6 @@ async function downloadTransferReportExcel(req, res) {
 
       if (regionId && regionId.trim() !== '') {
         query = query.where('REGION_ID', '==', regionId);
-      }
-
-      if (executive && executive.trim() !== '' && executive !== 'All') {
-        query = query.where('APPROVED_BY_NAME', '==', executive);
       }
 
       query = query.orderBy('ADDED_DATE', 'desc');
@@ -315,21 +370,39 @@ async function downloadTransferReportExcel(req, res) {
         const addedDate = parseDate(data.ADDED_DATE);
         if (!addedDate) continue;
 
+        const executiveName = data.TRANSFER_TO_STAFF_NAME || data.EXECUTIVE_NAME || data.STAFF_NAME || data.APPROVED_BY_NAME || '';
+
+        if (executive && executive.trim() !== '' && executive !== 'All') {
+          const execTarget = executive.trim().toLowerCase();
+          const matchesExec = executiveName.toLowerCase().includes(execTarget) ||
+            (data.APPROVED_BY_NAME && String(data.APPROVED_BY_NAME).toLowerCase().includes(execTarget)) ||
+            (data.TRANSFER_TO_STAFF_NAME && String(data.TRANSFER_TO_STAFF_NAME).toLowerCase().includes(execTarget)) ||
+            (data.STAFF_NAME && String(data.STAFF_NAME).toLowerCase().includes(execTarget));
+          if (!matchesExec) continue;
+        }
+
         const approvedDate = parseDate(data.APPROVED_DATE);
         const formattedDate = formatDate(addedDate);
         const formattedTime = formatTime(addedDate);
         const approvedDateTimeStr = approvedDate ? formatDateTime(approvedDate) : '';
         const requestedStaffType = (data.ADDED_BY_TYPE != null && String(data.ADDED_BY_TYPE).trim() !== '') ? String(data.ADDED_BY_TYPE).trim() : '-';
         const requestedStaffName = (data.ADDED_BY_NAME != null && String(data.ADDED_BY_NAME).trim() !== '') ? String(data.ADDED_BY_NAME).trim() : '-';
-        const executiveName = data.APPROVED_BY_NAME || '';
+        const approvedStaffName = (data.APPROVED_BY_NAME != null && String(data.APPROVED_BY_NAME).trim() !== '')
+          ? String(data.APPROVED_BY_NAME).trim()
+          : ((data.APPROVED_USER_NAME != null && String(data.APPROVED_USER_NAME).trim() !== '')
+            ? String(data.APPROVED_USER_NAME).trim()
+            : ((data.APPROVED_STAFF_NAME != null && String(data.APPROVED_STAFF_NAME).trim() !== '')
+              ? String(data.APPROVED_STAFF_NAME).trim()
+              : ((data.APPROVED_BY != null && String(data.APPROVED_BY).trim() !== '')
+                ? String(data.APPROVED_BY).trim()
+                : '-')));
         const transferType = (data.TRANSFER_TYPE || 'LOADED').toUpperCase();
 
         const loadedFiveGallonBottle = Number(data.FILLED_FIVE_GALLON_BOTTLE) || 0;
         const emptyFiveGallonBottle = Number(data.EMPTY_FIVE_GALLON_BOTTLE) || 0;
 
         // Filled 5 Gallon Bottle
-        const matchesFilled = !hasProductFilter || isFilledBottle || (isFiveGallon && !isEmptyBottle);
-        if (matchesFilled && loadedFiveGallonBottle > 0) {
+        if (isFilledMatch() && loadedFiveGallonBottle > 0) {
           docIndex++;
           const itemCode = data.FILLED_FIVE_GALLON_BOTTLE_ITEM_CODE || data.filledFiveGallonBottleItemCode || '';
           rows.push([
@@ -338,6 +411,7 @@ async function downloadTransferReportExcel(req, res) {
             formattedTime,
             requestedStaffType,
             requestedStaffName,
+            approvedStaffName,
             approvedDateTimeStr,
             executiveName,
             itemCode,
@@ -348,8 +422,7 @@ async function downloadTransferReportExcel(req, res) {
         }
 
         // Empty 5 Gallon Bottle
-        const matchesEmpty = !hasProductFilter || isEmptyBottle || (isFiveGallon && !isFilledBottle);
-        if (matchesEmpty && emptyFiveGallonBottle > 0) {
+        if (isEmptyMatch() && emptyFiveGallonBottle > 0) {
           docIndex++;
           const itemCode = data.EMPTY_FIVE_GALLON_BOTTLE_ITEM_CODE || data.emptyFiveGallonBottleItemCode || '';
           rows.push([
@@ -358,6 +431,7 @@ async function downloadTransferReportExcel(req, res) {
             formattedTime,
             requestedStaffType,
             requestedStaffName,
+            approvedStaffName,
             approvedDateTimeStr,
             executiveName,
             itemCode,
@@ -372,11 +446,8 @@ async function downloadTransferReportExcel(req, res) {
           for (const product of data.OTHER_PRODUCTS) {
             const currentProductId = product.productId || '';
             const pName = product.productName || '';
-            const matchesOther = !hasProductFilter ||
-              (productId === currentProductId) ||
-              (pNameLower && pName.toLowerCase() === pNameLower);
 
-            if (matchesOther) {
+            if (isOtherMatch(currentProductId, pName)) {
               const quantity = Number(product.quantity) || 0;
               if (quantity > 0) {
                 docIndex++;
@@ -388,10 +459,42 @@ async function downloadTransferReportExcel(req, res) {
                   formattedTime,
                   requestedStaffType,
                   requestedStaffName,
+                  approvedStaffName,
                   approvedDateTimeStr,
                   executiveName,
                   itemCode,
                   pName,
+                  pTransferType === 'LOADED' ? quantity : 0,
+                  pTransferType === 'UNLOADED' ? quantity : 0,
+                ]);
+              }
+            }
+          }
+        }
+
+        // COUPONS
+        if (Array.isArray(data.COUPONS)) {
+          for (const coupon of data.COUPONS) {
+            const couponId = coupon.couponId || coupon.COUPON_ID || '';
+            const couponName = coupon.couponName || coupon.name || 'Unknown Coupon';
+
+            if (isOtherMatch(couponId, couponName)) {
+              const quantity = Number(coupon.quantity) || 0;
+              if (quantity > 0) {
+                docIndex++;
+                const pTransferType = (coupon.transferType || transferType).toUpperCase();
+                const itemCode = coupon.ITEM_CODE || coupon.itemCode || '';
+                rows.push([
+                  docIndex,
+                  formattedDate,
+                  formattedTime,
+                  requestedStaffType,
+                  requestedStaffName,
+                  approvedStaffName,
+                  approvedDateTimeStr,
+                  executiveName,
+                  itemCode,
+                  couponName,
                   pTransferType === 'LOADED' ? quantity : 0,
                   pTransferType === 'UNLOADED' ? quantity : 0,
                 ]);
@@ -441,8 +544,7 @@ async function downloadTransferReportExcel(req, res) {
         const emptyFiveGallonBottle = Number(data.EMPTY_FIVE_GALLON_BOTTLE) || 0;
 
         // Filled 5 Gallon Bottle
-        const matchesFilled = !hasProductFilter || isFilledBottle || (isFiveGallon && !isEmptyBottle);
-        if (matchesFilled && loadedFiveGallonBottle > 0) {
+        if (isFilledMatch() && loadedFiveGallonBottle > 0) {
           docIndex++;
           const itemCode = data.FILLED_FIVE_GALLON_BOTTLE_ITEM_CODE || data.filledFiveGallonBottleItemCode || '';
           rows.push([
@@ -459,8 +561,7 @@ async function downloadTransferReportExcel(req, res) {
         }
 
         // Empty 5 Gallon Bottle
-        const matchesEmpty = !hasProductFilter || isEmptyBottle || (isFiveGallon && !isFilledBottle);
-        if (matchesEmpty && emptyFiveGallonBottle > 0) {
+        if (isEmptyMatch() && emptyFiveGallonBottle > 0) {
           docIndex++;
           const itemCode = data.EMPTY_FIVE_GALLON_BOTTLE_ITEM_CODE || data.emptyFiveGallonBottleItemCode || '';
           rows.push([
@@ -481,11 +582,8 @@ async function downloadTransferReportExcel(req, res) {
           for (const product of data.OTHER_PRODUCTS) {
             const currentProductId = product.productId || '';
             const pName = product.productName || '';
-            const matchesOther = !hasProductFilter ||
-              (productId === currentProductId) ||
-              (pNameLower && pName.toLowerCase() === pNameLower);
 
-            if (matchesOther) {
+            if (isOtherMatch(currentProductId, pName)) {
               const quantity = Number(product.quantity) || 0;
               if (quantity > 0) {
                 docIndex++;
@@ -511,12 +609,10 @@ async function downloadTransferReportExcel(req, res) {
         if (Array.isArray(data.COUPONS)) {
           const transferType = (data.TRANSFER_TYPE || 'LOADED').toUpperCase();
           for (const coupon of data.COUPONS) {
-            const couponName = coupon.couponName || 'Unknown Coupon';
-            const matchesCoupon = !hasProductFilter ||
-              (productId === couponName) ||
-              (pNameLower && couponName.toLowerCase() === pNameLower);
+            const couponId = coupon.couponId || coupon.COUPON_ID || '';
+            const couponName = coupon.couponName || coupon.name || 'Unknown Coupon';
 
-            if (matchesCoupon) {
+            if (isOtherMatch(couponId, couponName)) {
               const quantity = Number(coupon.quantity) || 0;
               if (quantity > 0) {
                 docIndex++;
@@ -604,7 +700,7 @@ async function downloadTransferReportExcel(req, res) {
 
         // Alignments matching table columns
         const headerName = headers[c - 1];
-        if (headerName === 'SL' || headerName === 'Date' || headerName === 'Time' || headerName === 'Item Code') {
+        if (headerName === 'SL' || headerName === 'Date' || headerName === 'Time' || headerName === 'Item Code' || headerName === 'Approved Date & Time') {
           cell.alignment = { horizontal: 'center', vertical: 'middle' };
         } else if (headerName === 'Count' || headerName === 'Loaded' || headerName === 'Unloaded') {
           cell.alignment = { horizontal: 'right', vertical: 'middle' };
