@@ -7,147 +7,54 @@ const router = express.Router();
 const db = admin.firestore();
 const COLLECTION_NAME = 'CANCELLED_DSR';
 
-// ---------------- FETCH ALL ROWS (NO MANUAL PAGE LOOP) ----------------
-// Direct Firestore scan + in-memory filtering, sorting. Algolia removed
-// entirely — this is the same logic that was previously only the fallback
-// path, now used as the sole data source.
+const fetchCancelledDsrReportBigQuery = require('./admin/fetchCancelledDsrReportBigQuery');
+
+// ---------------- FETCH ALL ROWS VIA BIGQUERY ----------------
 async function fetchAllCancelledDsrForExcel(params) {
-  const {
-    queryText,
-    regionQuery,
-    routeQuery,
-    customerTypeQuery,
-    serviceDayQuery,
-    fromDate,
-    toDate,
-    staff,
-    staffType,
-  } = params;
-
   try {
-    console.log(`Querying Firestore ${COLLECTION_NAME} directly...`);
-    const snapshot = await db.collection(COLLECTION_NAME).get();
-    const list = [];
-
-    const fromD = fromDate ? new Date(fromDate) : null;
-    const toD = toDate ? new Date(toDate) : null;
-
-    snapshot.forEach((doc) => {
-      const data = doc.data();
-
-      // 1. Region filter
-      if (regionQuery && regionQuery !== 'Region' && regionQuery !== '') {
-        if (data.REGION !== regionQuery) return;
-      }
-
-      // 2. Route filter
-      if (routeQuery && routeQuery !== 'Route' && routeQuery !== '') {
-        if (data.ROUTE !== routeQuery) return;
-      }
-
-      // 3. Service day filter
-      if (
-        serviceDayQuery &&
-        serviceDayQuery !== 'Service Day' &&
-        serviceDayQuery !== ''
-      ) {
-        const serviceDays = data.SERVICE_DAY;
-        if (Array.isArray(serviceDays)) {
-          if (!serviceDays.includes(serviceDayQuery)) return;
-        } else if (typeof serviceDays === 'string') {
-          if (!serviceDays.includes(serviceDayQuery)) return;
-        } else {
-          return;
-        }
-      }
-
-      // 4. Date filter — handles Firestore Timestamp, millis number, or string
-      const rawDate = data.CANCELLED_DATE;
-      let cancelledDate = null;
-      if (rawDate && typeof rawDate.toDate === 'function') {
-        cancelledDate = rawDate.toDate(); // Firestore Timestamp
-      } else if (typeof rawDate === 'number') {
-        cancelledDate = new Date(rawDate);
-      } else if (typeof rawDate === 'string') {
-        const parsed = new Date(rawDate);
-        cancelledDate = Number.isNaN(parsed.getTime()) ? null : parsed;
-      }
-
-      if (fromD && toD) {
-        if (cancelledDate == null) return;
-        const startOfDay = new Date(
-          fromD.getFullYear(), fromD.getMonth(), fromD.getDate(), 0, 0, 0
-        );
-        const endOfDay = new Date(
-          toD.getFullYear(), toD.getMonth(), toD.getDate(), 23, 59, 59
-        );
-        if (cancelledDate < startOfDay || cancelledDate > endOfDay) return;
-      }
-
-      const model = mapDocToCancelledDsrReportModel(data, cancelledDate);
-
-      // 5. Query text search (name, code/id, phone no)
-      // NOTE: no Algolia — this is a plain in-memory substring match,
-      // same as the original Firestore fallback used.
-      if (queryText && queryText.trim() !== '') {
-        const q = queryText.trim().toLowerCase();
-        const nameMatch = model.customerName.toLowerCase().includes(q);
-        const codeMatch = model.customerCode.toLowerCase().includes(q);
-        const idMatch = model.customerId.toLowerCase().includes(q);
-        const phoneMatch = model.customerPhone.toLowerCase().includes(q);
-        if (!nameMatch && !codeMatch && !idMatch && !phoneMatch) return;
-      }
-
-      // 6. Customer type (classification), with CUSTOMER_TYPE fallback
-      if (
-        customerTypeQuery &&
-        customerTypeQuery !== 'Customer Type' &&
-        customerTypeQuery !== ''
-      ) {
-        const docCategory = data.CUSTOMER_CATEGORY ?? data.CUSTOMER_TYPE ?? '';
-        if (String(docCategory).toLowerCase() !== customerTypeQuery.toLowerCase())
-          return;
-      }
-
-      // 7. Staff Type filter
-      if (
-        staffType &&
-        staffType !== '' &&
-        staffType !== 'Staff Type' &&
-        staffType !== 'All'
-      ) {
-        const role = data.CANCELLED_STAFF_TYPE ?? '';
-        if (String(role).toLowerCase() !== staffType.toLowerCase()) return;
-      }
-
-      // 8. Staff Name filter
-      if (staff && staff !== '' && staff !== 'Select Staff') {
-        const staffName = data.CANCELLED_STAFF ?? '';
-        if (String(staffName).toLowerCase() !== staff.toLowerCase()) return;
-      }
-
-      list.push(model);
+    console.log('Fetching all Cancelled DSR for Excel from BigQuery...');
+    const result = await fetchCancelledDsrReportBigQuery({
+      ...params,
+      isExport: true,
     });
 
-    // Sort by cancelled date descending
-    list.sort(
-      (a, b) => (b.cancelledDate?.getTime() ?? 0) - (a.cancelledDate?.getTime() ?? 0)
-    );
+    const list = (result.data || []).map((data) => {
+      let cancelledDate = null;
+      if (data.CANCELLED_DATE) {
+        cancelledDate = new Date(data.CANCELLED_DATE);
+      }
+      return mapDocToCancelledDsrReportModel(data, cancelledDate);
+    });
 
-    console.log(`Firestore hits: ${list.length}`);
+    console.log(`BigQuery hits for Excel: ${list.length}`);
     return list;
   } catch (err) {
-    console.error('Firestore CANCELLED_DSR search error:', err);
+    console.error('BigQuery CANCELLED_DSR Excel fetch error:', err);
     return [];
   }
 }
 
 function mapDocToCancelledDsrReportModel(data, cancelledDate) {
+  const rawCode = (data.CUSTOMER_CODE && String(data.CUSTOMER_CODE).trim() !== "" && String(data.CUSTOMER_CODE).toLowerCase() !== "null" && String(data.CUSTOMER_CODE).toLowerCase() !== "undefined" && String(data.CUSTOMER_CODE).trim() !== "-")
+    ? String(data.CUSTOMER_CODE).trim()
+    : (data.customerCode && String(data.customerCode).trim() !== "" && String(data.customerCode).toLowerCase() !== "null" && String(data.customerCode).toLowerCase() !== "undefined" && String(data.customerCode).trim() !== "-")
+      ? String(data.customerCode).trim()
+      : "";
+
+  const rawId = (data.CUSTOMER_ID && String(data.CUSTOMER_ID).trim() !== "" && String(data.CUSTOMER_ID).toLowerCase() !== "null" && String(data.CUSTOMER_ID).toLowerCase() !== "undefined" && String(data.CUSTOMER_ID).trim() !== "-")
+    ? String(data.CUSTOMER_ID).trim()
+    : (data.customerId && String(data.customerId).trim() !== "" && String(data.customerId).toLowerCase() !== "null" && String(data.customerId).toLowerCase() !== "undefined" && String(data.customerId).trim() !== "-")
+      ? String(data.customerId).trim()
+      : (data.id && String(data.id).trim() !== "" && String(data.id).toLowerCase() !== "null" && String(data.id).toLowerCase() !== "undefined" && String(data.id).trim() !== "-")
+        ? String(data.id).trim()
+        : "";
+
+  const effectiveCustomerId = rawCode || rawId || "";
+
   return {
-    region: data.REGION ?? '',
-    route: data.ROUTE ?? '',
-    customerCode: data.CUSTOMER_CODE ?? '',
-    customerId: data.CUSTOMER_ID ?? '',
+    region: data.REGION ?? "",
+    route: data.ROUTE ?? "",
+    customerId: effectiveCustomerId,
     customerName: data.CUSTOMER_NAME ?? '',
     customerPhone: data.CUSTOMER_PHONE ?? '',
     location: data.LOCATION ?? '',
@@ -157,8 +64,9 @@ function mapDocToCancelledDsrReportModel(data, cancelledDate) {
     serviceDay: Array.isArray(data.SERVICE_DAY)
       ? data.SERVICE_DAY
       : data.SERVICE_DAY
-      ? [data.SERVICE_DAY]
-      : [],
+        ? [data.SERVICE_DAY]
+        : [],
+    cancelledType: data.CANCELLED_TYPE ?? data.CANCELLATION_TYPE ?? '',
     cancelledReason: data.CANCELLED_REASON ?? '',
     cancelledStaff: data.CANCELLED_STAFF ?? '',
     followUpStaff: data.FOLLOWUP_STAFF ?? '',
@@ -187,15 +95,27 @@ function fmt(dateLike) {
 
 function fmtDateTime(d) {
   if (!d) return '';
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const yyyy = d.getFullYear();
-  let hours = d.getHours();
-  const minutes = String(d.getMinutes()).padStart(2, '0');
-  const ampm = hours >= 12 ? 'PM' : 'AM';
-  hours = hours % 12;
-  hours = hours === 0 ? 12 : hours;
-  return `${dd}/${mm}/${yyyy} ${String(hours).padStart(2, '0')}:${minutes} ${ampm}`;
+  const dateObj = d instanceof Date ? d : new Date(d);
+  if (Number.isNaN(dateObj.getTime())) return '';
+  const options = {
+    timeZone: 'Asia/Dubai',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  };
+  const formatter = new Intl.DateTimeFormat('en-GB', options);
+  const parts = formatter.formatToParts(dateObj);
+  const getPart = (type) => (parts.find((p) => p.type === type) || {}).value || '';
+  const day = getPart('day');
+  const month = getPart('month');
+  const year = getPart('year');
+  const hour = getPart('hour');
+  const minute = getPart('minute');
+  const dayPeriod = (getPart('dayPeriod') || '').toUpperCase();
+  return `${day}/${month}/${year} ${hour}:${minute} ${dayPeriod}`;
 }
 
 // ---------------- MAIN ENDPOINT ----------------
@@ -214,7 +134,6 @@ router.get('/cancelled-dsr/excel-direct', async (req, res) => {
       'Cancelled Date',
       'Region',
       'Route',
-      'Customer Code',
       'Customer ID',
       'Customer Name',
       'Customer Phone',
@@ -223,6 +142,7 @@ router.get('/cancelled-dsr/excel-direct', async (req, res) => {
       'Building Number',
       'Room',
       'Service Day',
+      'Cancelled Type',
       'Cancelled Reason',
       'Cancelled Staff',
       'Follow Up Staff',
@@ -245,7 +165,6 @@ router.get('/cancelled-dsr/excel-direct', async (req, res) => {
       fmtDateTime(item.cancelledDate),
       item.region,
       item.route,
-      item.customerCode,
       item.customerId,
       item.customerName,
       item.customerPhone,
@@ -254,6 +173,7 @@ router.get('/cancelled-dsr/excel-direct', async (req, res) => {
       item.buildingNumber,
       item.room,
       (item.serviceDay || []).join(', '),
+      item.cancelledType,
       item.cancelledReason,
       item.cancelledStaff,
       item.followUpStaff,

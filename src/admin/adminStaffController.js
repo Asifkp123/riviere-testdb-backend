@@ -1,0 +1,242 @@
+const { bigquery } = require("../bigquery");
+
+const VIEW_REF = "`riviere-a1ff4.STAFF_DETAILS.STAFF_DETAILS_FLAT_VIEW`";
+
+/**
+ * Controller: Search Staff via BigQuery View
+ * Route: POST /api/admin/search-staff-bigquery
+ */
+async function searchStaffBigQuery(req, res) {
+  const startTime = Date.now();
+  console.log("\n=======================================================");
+  console.log("🔍 [searchStaffBigQuery] INCOMING REQUEST");
+  console.log("📥 Payload (req.body):", JSON.stringify(req.body, null, 2));
+  console.log("=======================================================");
+
+  try {
+    const {
+      // Query text aliases
+      queryText = "",
+      searchTerm,
+      query,
+
+      // Region aliases
+      staffRegion,
+      region,
+      regionQuery,
+
+      // Job role / staff type aliases
+      staffJobRole,
+      staffType,
+      jobRole,
+      staffTypeQuery,
+
+      // Status aliases
+      status,
+      statusQuery,
+
+      // Route aliases
+      staffRoute,
+      route,
+      routeNumber,
+      routeQuery,
+
+      // Pagination
+      page = 0,
+      pageSize = 20,
+    } = req.body;
+
+    const rawQueryText = queryText || searchTerm || query || "";
+    const rawRegion = staffRegion || region || regionQuery || "";
+    const rawJobRole = staffJobRole || staffType || jobRole || staffTypeQuery || "";
+    const rawStatus = status || statusQuery || "";
+    const rawRoute = staffRoute || route || routeNumber || routeQuery || "";
+
+    const pageInt = Math.max(0, parseInt(page, 10) || 0);
+    const limitInt = Math.max(1, parseInt(pageSize, 10) || 20);
+    const offsetInt = pageInt * limitInt;
+
+    const conditions = [];
+    const params = {};
+
+    // ================= 1. MULTI-MODE SEARCH =================
+    if (rawQueryText && String(rawQueryText).trim().length > 0) {
+      const clean = String(rawQueryText).trim().toLowerCase();
+      const words = clean.split(/\s+/).filter((w) => w.length > 0);
+
+      params.cleanQuery = clean;
+      params.searchPattern = `%${clean}%`;
+
+      const searchClauses = [
+        // A. Prefix / N-Gram Autocomplete (via Firestore SEARCHABLE_FIELD)
+        `EXISTS (SELECT 1 FROM UNNEST(SEARCHABLE_FIELD) AS s WHERE LOWER(s) = @cleanQuery)`,
+
+        // B. Full Substring / Exact Text Match across key fields
+        `STAFF_NAME_LOWERCASE LIKE @searchPattern`,
+        `LOWER(STAFF_EMPLOYEE_ID) LIKE @searchPattern`,
+        `STAFF_PHONE_NUMBER LIKE @searchPattern`,
+        `STAFF_WHATSAPP_NUMBER LIKE @searchPattern`,
+        `STAFF_JOB_ROLE_LOWERCASE LIKE @searchPattern`,
+        `STAFF_REGION_LOWERCASE LIKE @searchPattern`,
+        `LOWER(STAFF_ID) LIKE @searchPattern`,
+
+        // C. Fuzzy / Typo Search (Levenshtein Distance <= 2 for queries >= 4 chars)
+        `(LENGTH(@cleanQuery) >= 4 AND EDIT_DISTANCE(STAFF_NAME_LOWERCASE, @cleanQuery) <= 2)`
+      ];
+
+      // D. Multi-word Search: If user searches "Ashif Sales" or "Ashif Kochante", match across words
+      if (words.length > 1) {
+        const wordConditions = words.map((word, idx) => {
+          const paramName = `word_${idx}`;
+          params[paramName] = `%${word}%`;
+          params[`wordExact_${idx}`] = word;
+          return `(
+            STAFF_NAME_LOWERCASE LIKE @${paramName}
+            OR STAFF_JOB_ROLE_LOWERCASE LIKE @${paramName}
+            OR STAFF_REGION_LOWERCASE LIKE @${paramName}
+            OR LOWER(STAFF_EMPLOYEE_ID) LIKE @${paramName}
+            OR (LENGTH(@${`wordExact_${idx}`}) >= 4 AND (
+                EDIT_DISTANCE(SPLIT(STAFF_NAME_LOWERCASE, ' ')[SAFE_OFFSET(0)], @${`wordExact_${idx}`}) <= 1 OR
+                EDIT_DISTANCE(SPLIT(STAFF_NAME_LOWERCASE, ' ')[SAFE_OFFSET(1)], @${`wordExact_${idx}`}) <= 1 OR
+                EDIT_DISTANCE(SPLIT(STAFF_NAME_LOWERCASE, ' ')[SAFE_OFFSET(2)], @${`wordExact_${idx}`}) <= 1
+            ))
+          )`;
+        });
+        searchClauses.push(`(${wordConditions.join(" AND ")})`);
+      }
+
+      conditions.push(`(${searchClauses.join(" OR ")})`);
+    }
+
+    // ================= 2. FILTERS =================
+    // Region Filter
+    if (rawRegion && rawRegion !== "All" && rawRegion !== "Region" && String(rawRegion).trim() !== "") {
+      conditions.push(`(STAFF_REGION = @staffRegion OR STAFF_REGION_LOWERCASE = LOWER(@staffRegion))`);
+      params.staffRegion = String(rawRegion).trim();
+    }
+
+    // Job Role Filter
+    if (rawJobRole && rawJobRole !== "All" && rawJobRole !== "Staff Type" && rawJobRole !== "Job Role" && String(rawJobRole).trim() !== "") {
+      conditions.push(`STAFF_JOB_ROLE_LOWERCASE = LOWER(@staffJobRole)`);
+      params.staffJobRole = String(rawJobRole).trim();
+    }
+
+    // Status Filter - Ignored to allow searching across all staff regardless of status (ACTIVE, VACATION, INACTIVE)
+
+    // Route Filter (Array UNNEST)
+    if (rawRoute && rawRoute !== "All" && rawRoute !== "Route" && String(rawRoute).trim() !== "") {
+      conditions.push(`EXISTS (SELECT 1 FROM UNNEST(STAFF_ROUTE) AS r WHERE LOWER(r) = LOWER(@staffRoute))`);
+      params.staffRoute = String(rawRoute).trim();
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+    // ================= 3. QUERIES =================
+    const countSql = `SELECT COUNT(1) AS total FROM ${VIEW_REF} ${whereClause}`;
+    let orderByClause = "ORDER BY ADDED_TIME_MILLIS DESC";
+    if (rawQueryText && String(rawQueryText).trim().length > 0) {
+      const words = String(rawQueryText).trim().toLowerCase().split(/\s+/).filter((w) => w.length > 0);
+      let multiWordNameClause = "";
+      if (words.length > 1) {
+        multiWordNameClause = `WHEN (${words.map((w, i) => `STAFF_NAME_LOWERCASE LIKE @word_${i}`).join(" AND ")}) THEN 4`;
+      }
+
+      orderByClause = `
+        ORDER BY 
+          CASE 
+            WHEN STAFF_NAME_LOWERCASE = @cleanQuery THEN 1
+            WHEN STAFF_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%') THEN 2
+            WHEN STAFF_NAME_LOWERCASE LIKE @searchPattern THEN 3
+            ${multiWordNameClause}
+            WHEN STAFF_NAME_LOWERCASE LIKE CONCAT(SPLIT(@cleanQuery, ' ')[SAFE_OFFSET(0)], '%') THEN 5
+            ELSE 6 
+          END ASC,
+          ADDED_TIME_MILLIS DESC
+      `;
+    }
+
+    const dataSql = `
+      SELECT *
+      FROM ${VIEW_REF}
+      ${whereClause}
+      ${orderByClause}
+      LIMIT @limitInt OFFSET @offsetInt
+    `;
+
+    params.limitInt = limitInt;
+    params.offsetInt = offsetInt;
+
+    console.log("🛠️ [searchStaffBigQuery] Generated WHERE clause:", whereClause || "(No conditions)");
+    console.log("🛠️ [searchStaffBigQuery] Query parameters:", JSON.stringify(params, null, 2));
+
+    const [countResult, dataResult] = await Promise.all([
+      bigquery.query({ query: countSql, params }),
+      bigquery.query({ query: dataSql, params }),
+    ]);
+
+    const totalCount = parseInt(countResult[0][0]?.total || 0, 10);
+    const rawRows = dataResult[0] || [];
+    const totalPages = Math.ceil(totalCount / limitInt) || 1;
+    const duration = Date.now() - startTime;
+
+    // Merge parsed raw_data so all Firestore fields are fully preserved
+    const rows = rawRows.map((row) => {
+      let merged = { ...row };
+      if (row.raw_data) {
+        try {
+          const parsed = JSON.parse(row.raw_data);
+          merged = { ...parsed, ...row };
+        } catch (e) {
+          // Keep row as is
+        }
+      }
+      // Add common field aliases expected by Flutter
+      merged.id = merged.id || merged.STAFF_ID || merged.document_id;
+      merged.staffId = merged.staffId || merged.STAFF_ID;
+      merged.staffName = merged.staffName || merged.STAFF_NAME;
+      merged.staffPhoneNumber = merged.staffPhoneNumber || merged.STAFF_PHONE_NUMBER;
+      merged.phoneNumber = merged.phoneNumber || merged.STAFF_PHONE_NUMBER;
+      merged.staffWhatsappNumber = merged.staffWhatsappNumber || merged.STAFF_WHATSAPP_NUMBER;
+      merged.staffJobRole = merged.staffJobRole || merged.STAFF_JOB_ROLE;
+      merged.staffRegion = merged.staffRegion || merged.STAFF_REGION;
+      merged.staffRoute = merged.staffRoute || merged.STAFF_ROUTE;
+      merged.employeeId = merged.employeeId || merged.STAFF_EMPLOYEE_ID;
+      merged.status = merged.status || merged.STATUS;
+      merged.addedTime = merged.addedTime || merged.ADDED_TIME_MILLIS;
+
+      return merged;
+    });
+
+    console.log(`✅ [searchStaffBigQuery] Execution completed in ${duration}ms`);
+    console.log(`📊 [searchStaffBigQuery] Result: totalCount = ${totalCount}, rowsReturned = ${rows.length}, totalPages = ${totalPages}`);
+    if (rows.length > 0) {
+      console.log("📄 [searchStaffBigQuery] First row preview:", JSON.stringify(rows[0], null, 2));
+    } else {
+      console.log("⚠️ [searchStaffBigQuery] 0 rows matched the query and filters.");
+    }
+    console.log("=======================================================\n");
+
+    return res.status(200).json({
+      success: true,
+      totalCount,
+      totalPages,
+      currentPage: pageInt,
+      data: rows,
+      staffList: rows,
+      results: rows,
+    });
+  } catch (error) {
+    console.error("❌ [searchStaffBigQuery] BigQuery Staff Search Error:", error);
+    if (!res.headersSent) {
+      return res.status(500).json({
+        success: false,
+        message: "Failed to search staff via BigQuery",
+        error: error.message,
+      });
+    }
+  }
+}
+
+module.exports = {
+  searchStaffBigQuery,
+};

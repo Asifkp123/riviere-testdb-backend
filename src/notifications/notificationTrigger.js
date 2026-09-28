@@ -143,13 +143,12 @@ function startNotificationListener() {
     );
 }
 /**
- * Backend implementation of sendPhoneOrderNotificationBackend
- * Handles Existing Customer, New Customer, Phone Orders, Ticket Assignment, Location Shift, Service Requests, Complaints,
- * Water Price Discounts, and Single Merged FOC Requests (skips MONTHLY_FOC_REQUEST duplicates).
+ * Handles sending phone order, ticket, and request push notifications to target staff.
+ * Endpoint: POST /api/notifications/send-phone-order
  */
 async function sendPhoneOrderNotificationBackend(req, res) {
   try {
-    const {
+    let {
       customerId,
       routeId,
       routeNo,
@@ -195,21 +194,40 @@ async function sendPhoneOrderNotificationBackend(req, res) {
 
     const db = admin.firestore();
 
-    // 1. Resolve Customer Name
+    // 1. Resolve Customer Name and fallback Route Information if missing
     let customerName = req.body.customerName || req.body.customer_name || "";
-    if ((!customerName || customerName.trim() === "" || customerName.trim() === "Customer") && customerId) {
+    let customerDocData = null;
+
+    if (customerId) {
       const custDoc = await db.collection("CUSTOMERS").doc(customerId).get();
       if (custDoc.exists) {
-        const cData = custDoc.data();
-        customerName = cData.CUSTOMER_NAME || cData.NAME || cData.CUSTOMER_CARE_NAME || "Customer";
+        customerDocData = custDoc.data();
       } else {
         const detailDoc = await db.collection("CUSTOMER_DETAILS").doc(customerId).get();
         if (detailDoc.exists) {
-          const dData = detailDoc.data();
-          customerName = dData.NAME || dData.CUSTOMER_NAME || "Customer";
+          customerDocData = detailDoc.data();
         }
       }
     }
+
+    if (customerDocData) {
+      if (!customerName || customerName.trim() === "" || customerName.trim() === "Customer") {
+        customerName = customerDocData.CUSTOMER_NAME || customerDocData.NAME || customerDocData.CUSTOMER_CARE_NAME || "Customer";
+      }
+
+      // Safeguard: If routeNo is missing or is accidentally the route doc ID, recover real routeNo from customer data
+      const custRouteNo = customerDocData.ROUTE_NUMBER || customerDocData.ROUTE || "";
+      const custRouteId = customerDocData.ROUTE_ID || customerDocData.ROUTE_NUMBER || "";
+
+      if (!routeNo || routeNo.trim() === "" || (routeId && routeNo === routeId && custRouteNo && routeNo !== custRouteNo)) {
+        console.log(`ℹ️ [backend] Recovered routeNo "${custRouteNo}" from customer doc`);
+        routeNo = custRouteNo;
+      }
+      if (!routeId || routeId.trim() === "") {
+        routeId = custRouteId;
+      }
+    }
+
     if (!customerName) customerName = "Customer";
 
     const targetStaffIds = [];
@@ -255,9 +273,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
     } else if (targetRole === "Sales Executive" || targetRole === "SALES_EXECUTIVE") {
       notificationJobRoles = ["Sales Executive"];
 
-      const staffQuery = await db.collection("STAFF_DETAILS")
-        .where("STATUS", "==", "ACTIVE")
-        .get();
+      const staffQuery = await db.collection("STAFF_DETAILS").get();
 
       const cleanRouteNo = String(routeNo || "").trim().toLowerCase();
       const cleanRouteId = String(routeId || "").trim().toLowerCase();
@@ -265,6 +281,9 @@ async function sendPhoneOrderNotificationBackend(req, res) {
 
       staffQuery.docs.forEach((doc) => {
         const staff = doc.data();
+        const status = String(staff.STATUS || "").trim().toUpperCase();
+        if (status !== "ACTIVE") return;
+
         const rawRole = String(staff.STAFF_JOB_ROLE || "").trim().toLowerCase();
 
         if (rawRole.includes("executive")) {
@@ -292,12 +311,13 @@ async function sendPhoneOrderNotificationBackend(req, res) {
     } else if (targetRole === "Sales Manager" || targetRole === "SALES_MANAGER") {
       notificationJobRoles = ["Sales Manager"];
 
-      const staffQuery = await db.collection("STAFF_DETAILS")
-        .where("STATUS", "==", "ACTIVE")
-        .get();
+      const staffQuery = await db.collection("STAFF_DETAILS").get();
 
       staffQuery.docs.forEach((doc) => {
         const staff = doc.data();
+        const status = String(staff.STATUS || "").trim().toUpperCase();
+        if (status !== "ACTIVE") return;
+
         const rawRole = String(staff.STAFF_JOB_ROLE || "").trim().toLowerCase();
 
         if (rawRole.includes("manager")) {
@@ -317,11 +337,10 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         }
       });
     } else {
+      // Default: Target Driver and Salesman assigned to the route
       notificationJobRoles = ["Driver", "Salesman"];
 
-      const staffQuery = await db.collection("STAFF_DETAILS")
-        .where("STATUS", "==", "ACTIVE")
-        .get();
+      const staffQuery = await db.collection("STAFF_DETAILS").get();
 
       const cleanRouteNo = String(routeNo || "").trim().toLowerCase();
       const cleanRouteId = String(routeId || "").trim().toLowerCase();
@@ -329,8 +348,12 @@ async function sendPhoneOrderNotificationBackend(req, res) {
 
       staffQuery.docs.forEach((doc) => {
         const staff = doc.data();
+        const status = String(staff.STATUS || "").trim().toUpperCase();
+        if (status !== "ACTIVE") return;
+
         const rawRole = String(staff.STAFF_JOB_ROLE || "").trim().toLowerCase();
-        const isDriverOrSalesman = rawRole.includes("driver") || rawRole.includes("salesman") || rawRole.includes("sales man");
+        const isDriverOrSalesman =
+          rawRole.includes("driver") || rawRole.includes("salesman") || rawRole.includes("sales man");
 
         if (isDriverOrSalesman) {
           const routes = Array.isArray(staff.STAFF_ROUTE) ? staff.STAFF_ROUTE : [];
@@ -358,6 +381,8 @@ async function sendPhoneOrderNotificationBackend(req, res) {
 
     const uniqueFcmTokens = Array.from(new Set(targetFcmTokens.map((t) => t.trim())));
 
+    console.log(`🎯 [backend] Matched ${targetStaffIds.length} staff members, ${uniqueFcmTokens.length} active FCM tokens for route: "${routeNo}"`);
+
     // 3. Notification Classification & Title Formatting
     const isWaterPriceDiscount =
       reqType === "DISCOUNT_WATER_PRICE" ||
@@ -370,14 +395,13 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       (reqTitle && reqTitle.toLowerCase().includes("foc")) ||
       (mainIssue && mainIssue.toLowerCase().includes("foc"));
 
-      const isExistingCustomer =
+    const isExistingCustomer =
       reqType === "EXISTING_CUSTOMER" ||
       reqType === "EXISTING CUSTOMER" ||
       (req.body.callType && req.body.callType.toUpperCase().includes("EXISTING")) ||
       (reqTitle && reqTitle.toLowerCase().includes("existing customer")) ||
       (mainIssue && mainIssue.toLowerCase().includes("existing customer"));
 
-    // 🆕 1. Dedicated New Connection check
     const isNewConnection =
       reqType === "NEW_CONNECTION" ||
       reqType === "NEW CONNECTION" ||
@@ -385,16 +409,14 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       (reqTitle && (reqTitle.toLowerCase().includes("new connection") || reqTitle.toLowerCase().includes("connection"))) ||
       (mainIssue && (mainIssue.toLowerCase().includes("new connection") || mainIssue.toLowerCase().includes("connection")));
 
-    // ✏️ 2. Updated New Customer check (excludes New Connection)
     const isNewCustomer =
       !isExistingCustomer &&
       !isNewConnection &&
       (reqType === "NEW_CUSTOMER" ||
-      reqType === "NEW CUSTOMER" ||
-      (req.body.callType && req.body.callType.toUpperCase().includes("NEW_CUSTOMER")) ||
-      (reqTitle && reqTitle.toLowerCase().includes("new customer")) ||
-      (mainIssue && mainIssue.toLowerCase().includes("new customer")));
-
+        reqType === "NEW CUSTOMER" ||
+        (req.body.callType && req.body.callType.toUpperCase().includes("NEW_CUSTOMER")) ||
+        (reqTitle && reqTitle.toLowerCase().includes("new customer")) ||
+        (mainIssue && mainIssue.toLowerCase().includes("new customer")));
 
     const isComplaint =
       reqType === "COMPLAINT" ||
@@ -432,13 +454,13 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       (req.body.callType && req.body.callType.toUpperCase().includes("OTHER")) ||
       (reqTitle && reqTitle.toLowerCase().includes("other"));
 
-        const isTicket =
+    const isTicket =
       reqType === "TICKET" ||
       (reqTitle && reqTitle.toLowerCase().includes("ticket")) ||
       isWaterPriceDiscount ||
       isFocRequest ||
       isExistingCustomer ||
-      isNewConnection || // 🆕 Added here
+      isNewConnection ||
       isNewCustomer ||
       isShiftLocation ||
       isServiceRequest ||
@@ -447,8 +469,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       isComplaint ||
       isServiceAgreement;
 
-
-      const notificationTitle =
+    const notificationTitle =
       isWaterPriceDiscount
         ? "Water Price Change Requested"
         : isFocRequest
@@ -456,7 +477,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         : isExistingCustomer
         ? "Existing Customer Request"
         : isNewConnection
-        ? "New Connection Request" // 🆕 Title for New Connection
+        ? "New Connection Request"
         : isNewCustomer
         ? "New Customer Request"
         : isComplaint
@@ -473,14 +494,13 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         ? "Location Shift Request"
         : isTicket
         ? "New Ticket"
-        : "Phone Order";
-
+        : "New Phone Order Placed";
 
     const notifType = (isTicket || reqType === "TICKET")
       ? "TICKET"
-      : (reqType || (isTicket ? "TICKET" : "PHONE_ORDER"));
+      : (reqType || "PHONE_ORDER");
 
-        let notificationBody = "";
+    let notificationBody = "";
     if (isWaterPriceDiscount) {
       notificationBody = `Water Price Change Requested for "${customerName}"`;
     } else if (isFocRequest) {
@@ -488,7 +508,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
     } else if (isExistingCustomer) {
       notificationBody = `Existing Customer Requested for "${customerName}"`;
     } else if (isNewConnection) {
-      notificationBody = `New Connection Requested for "${customerName}"`; // 🆕 Body for New Connection
+      notificationBody = `New Connection Requested for "${customerName}"`;
     } else if (isNewCustomer) {
       notificationBody = `New Customer Requested for "${customerName}"`;
     } else if (isComplaint) {
@@ -506,9 +526,9 @@ async function sendPhoneOrderNotificationBackend(req, res) {
     } else if (isTicket) {
       notificationBody = `Ticket Raised for "${customerName}"`;
     } else {
-      notificationBody = `Phone Order Requested for "${customerName}"`;
+      const bottleDetails = bottleCount ? ` (${bottleCount} Five Gallon Bottles)` : "";
+      notificationBody = `New Phone Order placed for "${customerName}"${bottleDetails} (Route: ${routeNo || "Assigned"}).`;
     }
-
 
     console.log(`📝 [backend] Generated Title: "${notificationTitle}", Body: "${notificationBody}" (Targets: ${targetStaffIds.length} staff)`);
 
@@ -525,7 +545,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
           route_no: routeNo || "",
           customer_name: customerName,
           customer_id: customerId || "",
-          callType: callType || (isFocRequest ? "FOC_REQUEST" : (isExistingCustomer ? "EXISTING_CUSTOMER" : (isNewConnection ? "NEW_CONNECTION" : (isNewCustomer ? "NEW_CUSTOMER" : "")))),
+          callType: callType || (notifType === "PHONE_ORDER" ? "PHONE_ORDER" : ""),
         },
       });
     }
@@ -542,7 +562,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         route_no: routeNo || "",
         customer_name: customerName,
         customer_id: customerId || "",
-        callType: callType || (isFocRequest ? "FOC_REQUEST" : (isExistingCustomer ? "EXISTING_CUSTOMER" : (isNewConnection ? "NEW_CONNECTION" : (isNewCustomer ? "NEW_CUSTOMER" : "")))),
+        callType: callType || (notifType === "PHONE_ORDER" ? "PHONE_ORDER" : ""),
       },
       NOTIFICATION_CUSTOMER_ID: customerId || "",
       NOTIFICATION_CUSTOMER_NAME: customerName,
@@ -574,6 +594,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
     return res.status(500).json({ success: false, error: error.message });
   }
 }
+
 
 
 

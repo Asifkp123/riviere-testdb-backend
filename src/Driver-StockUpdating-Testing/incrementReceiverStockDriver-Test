@@ -61,7 +61,19 @@ async function incrementReceiverStockDriverTest(req, res) {
   //   ⭐ NEW — APPROVE SECTION (same debugRef, logs written FIRST)
   //   ═══════════════════════════════════════════════════════════════
   const approveStartedAt = Timestamp.now();
-
+function getUAEDateString() {
+  const now = new Date();
+  const uaeTime = new Date(now.getTime() + 4 * 60 * 60 * 1000); // +4 hours UAE offset
+  const pad = (n) => String(n).padStart(2, "0");
+  return (
+    `${uaeTime.getUTCFullYear()}-` +
+    `${pad(uaeTime.getUTCMonth() + 1)}-` +
+    `${pad(uaeTime.getUTCDate())} ` +
+    `${pad(uaeTime.getUTCHours())}:` +
+    `${pad(uaeTime.getUTCMinutes())}:` +
+    `${pad(uaeTime.getUTCSeconds())}`
+  );
+}
   await debugLog({
     APPROVE_STARTED_AT: approveStartedAt,
     APPROVE_INPUT_transferId: transferId ?? null,
@@ -101,7 +113,7 @@ async function incrementReceiverStockDriverTest(req, res) {
         doc.ref,
         {
           APPROVED_BY: approvedBy ?? "Staff",
-          APPROVED_DATE: Timestamp.now(),
+          APPROVED_DATE: getUAEDateString(),
           APPROVED_USER_TYPE: staffJobRole ?? "Staff",
           TRANSFER_STATUS: "Approved",
         },
@@ -122,7 +134,7 @@ async function incrementReceiverStockDriverTest(req, res) {
     // ═══════════════════════════════════════════════════════════
     const subApprovePayload = {
       APPROVED_BY: approvedBy ?? "Staff",
-      APPROVED_DATE: Timestamp.now(),
+   APPROVED_DATE: getUAEDateString(),
       APPROVED_USER_TYPE: staffJobRole ?? "Staff",
       TRANSFER_STATUS: "Approved",
     };
@@ -1980,3 +1992,1707 @@ async function decrementSenderStockRegion(regionId) {
 
 
 module.exports = incrementReceiverStockDriverTest;
+
+
+
+
+
+
+// const admin = require("../firebase");
+// const db = admin.firestore();
+// const { AggregateField, Timestamp } = require("firebase-admin/firestore");
+
+// const { BigQuery } = require("@google-cloud/bigquery");
+// const bigquery = new BigQuery();
+
+// const BQ_PROJECT = "riviere-a1ff4";
+// const T = (dataset, table) => `\`${BQ_PROJECT}.${dataset}.${table}\``;
+
+// function getTodayRange() {
+//   const now = new Date();
+//   const pad = (n) => String(n).padStart(2, "0");
+//   const y = now.getFullYear();
+//   const m = pad(now.getMonth() + 1);
+//   const d = pad(now.getDate());
+//   return {
+//     startDate: `${y}-${m}-${d} 00:00:00`,
+//     endDate: `${y}-${m}-${d} 23:59:59`,
+//   };
+// }
+
+// // ═══════════════════════════════════════════════════════════════════════
+// // BIGQUERY READ HELPERS
+// // ═══════════════════════════════════════════════════════════════════════
+
+// async function runQuery(label, sql, params, types) {
+//   try {
+//     console.log(`BQ READ START | ${label}`);
+//     const [rows] = await bigquery.query({ query: sql, params, types, useLegacySql: false });
+//     console.log(`BQ READ SUCCESS | ${label} | rows=${rows.length}`);
+//     return rows;
+//   } catch (err) {
+//     console.error(`BQ READ ERROR | ${label} | Error: ${err.message}`);
+//     throw err;
+//   }
+// }
+
+// function safeParse(value) {
+//   if (value === null || value === undefined) return null;
+//   if (typeof value === "string") {
+//     try {
+//       return JSON.parse(value);
+//     } catch (e) {
+//       console.error(`PROCESS ERROR | safeParse failed | Error: ${e.message}`);
+//       return null;
+//     }
+//   }
+//   return value;
+// }
+
+// // Reads latest (deduped) rows from a STOCKS/{stockId}/<subcollection> mirror table
+// // (STOCKS_TRANSFER_SUB_raw_changelog / STOCKS_PRODUCTS_SUB_raw_changelog),
+// // scoped to one parent stockId, with extra JSON_VALUE filters appended.
+// // Returns [{ documentId, data }] — documentId is the real Firestore subcollection doc id.
+// async function querySubLatestParsed(label, table, stockId, extraWhereSql, extraParams, extraTypes) {
+//   const sql = `
+//     SELECT data, document_id FROM (
+//       SELECT data, document_id, operation,
+//         ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY timestamp DESC) AS rn
+//       FROM ${T("STOCKS", table)}
+//       WHERE SPLIT(document_name, '/')[SAFE_OFFSET(6)] = @stockId
+//     )
+//     WHERE rn = 1 AND operation != 'DELETE'
+//     ${extraWhereSql ? "AND " + extraWhereSql : ""}
+//   `;
+//   const rows = await runQuery(label, sql, { stockId, ...extraParams }, extraTypes);
+//   return rows
+//     .map((r) => ({ documentId: r.document_id, data: safeParse(r.data) }))
+//     .filter((r) => r.data !== null);
+// }
+
+// // Reads from a top-level *_raw_latest View (already deduped), with JSON_VALUE filters.
+// // Returns [{ documentId, data }].
+// async function queryTopLevelLatestParsed(label, dataset, table, whereSql, params, types) {
+//   const sql = `SELECT data, document_id FROM ${T(dataset, table)} WHERE ${whereSql}`;
+//   const rows = await runQuery(label, sql, params, types);
+//   return rows
+//     .map((r) => ({ documentId: r.document_id, data: safeParse(r.data) }))
+//     .filter((r) => r.data !== null);
+// }
+
+// // Aggregate (SUM) helper against a subcollection mirror table for one stockId.
+// async function querySubLatestAggregateSum(label, table, stockId, sumField, extraWhereSql, extraParams, extraTypes) {
+//   const sql = `
+//     SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.${sumField}') AS FLOAT64)) AS total FROM (
+//       SELECT data, document_id, operation,
+//         ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY timestamp DESC) AS rn
+//       FROM ${T("STOCKS", table)}
+//       WHERE stockId = @stockId
+//     )
+//     WHERE rn = 1 AND operation != 'DELETE'
+//     ${extraWhereSql ? "AND " + extraWhereSql : ""}
+//   `;
+//   const rows = await runQuery(label, sql, { stockId, ...extraParams }, extraTypes);
+//   return rows[0]?.total ?? 0;
+// }
+
+// // Fetches ALL latest PRODUCTS subcollection docs for one stockId in ONE query,
+// // and builds a PRODUCT_ID -> Firestore document_id map (used to write STOCK values
+// // without needing N separate Firestore lookups — same result, fewer round trips).
+// async function buildProductDocIdMap(label, stockId) {
+//   const rows = await querySubLatestParsed(
+//     label,
+//     "STOCKS_PRODUCTS_SUB_raw_changelog",
+//     stockId,
+//     null,
+//     {},
+//     {}
+//   );
+//   const map = {};
+//   for (const row of rows) {
+//     const pid = row.data["PRODUCT_ID"] ?? "";
+//     if (pid !== "") map[pid] = row.documentId;
+//   }
+//   console.log(`PRODUCT_DOC_ID_MAP built | stockId=${stockId} | products=${Object.keys(map).length}`);
+//   console.log(`PRODUCT_DOC_ID_MAP FULL | stockId=${stockId} | map=${JSON.stringify(map)}`);
+//   return map;
+// }
+
+// // ═══════════════════════════════════════════════════════════════════════
+// // 1) incrementReceiverStockDriver
+// // ═══════════════════════════════════════════════════════════════════════
+// async function incrementReceiverStockDriverTest(req, res) {
+
+//   const body = req.body || {};
+//   const {
+//     senderRouteId,
+//     senderDriverId,
+//     transferToRouteId,
+//     transferToExecutiveId,
+//     executiveId,
+//     regionId,
+//     routeNumber,
+//     transferToRouteNumber,
+//     from,
+//     routeId,
+//     userId,
+//     transferCancelled,
+//     transferId,
+//     approvedBy,
+//     staffJobRole,
+//     itemRouteId,
+//     itemTransferToRouteId,
+//     itemAddedBy,
+//   } = body;
+//   console.log("🆕🆕🆕 NEW CODE VERSION RUNNING — incrementReceiverStockDriverTest 🆕🆕🆕");
+//   const apiStartTime = Date.now();
+//   // ⭐ DEBUG LOG — setup (does not affect any existing logic/return values)
+//   const debugDocId = `${transferToRouteId || "NO_TRANSFER_DOC_ID"}_${Date.now()}`;
+//   const debugRef = db.collection("STOCK_UPDATE_DEBUG_LOGS").doc(debugDocId);
+
+//   async function debugLog(fields) {
+//     try {
+//       await debugRef.set(
+//         { ...fields, LAST_WRITE_AT: Timestamp.now() },
+//         { merge: true }
+//       );
+//     } catch (logErr) {
+//       console.log(`⚠️ debugLog write failed: ${logErr}`);
+//     }
+//   }
+
+//   //   ═══════════════════════════════════════════════════════════════
+//   //   APPROVE SECTION — UNCHANGED, 100% FIRESTORE, NOT TOUCHED
+//   //   ═══════════════════════════════════════════════════════════════
+//   const approveStartedAt = Timestamp.now();
+
+//   await debugLog({
+//     APPROVE_STARTED_AT: approveStartedAt,
+//     APPROVE_INPUT_transferId: transferId ?? null,
+//     APPROVE_INPUT_transferToRouteNumber: transferToRouteNumber ?? null,
+//     STATUS: "APPROVE_STARTED",
+//   });
+
+//   try {
+//     let approveQuery = await db
+//       .collection("STOCK_TRANSFER")
+//       .where("TRANSFER_ID", "==", transferId ?? null)
+//       .where("TRANSFER_TO_ROUTE_NUMBER", "==", transferToRouteNumber ?? null)
+//       .get();
+//     console.log("🔍🔍🔍 approveQuery.size:", approveQuery.size);
+//     console.log("🔍🔍🔍 transferId sent to query:", JSON.stringify(transferId));
+//     console.log("🔍🔍🔍 transferToRouteNumber sent to query:", JSON.stringify(transferToRouteNumber));
+//     if (approveQuery.empty && transferToRouteNumber) {
+//       approveQuery = await db
+//         .collection("STOCK_TRANSFER")
+//         .where("TRANSFER_ID", "==", transferId ?? null)
+//         .where("TRANSFER_TO_ROUTE_NUMBER", "array-contains", transferToRouteNumber)
+//         .get();
+//     }
+
+//     if (approveQuery.empty) {
+//       await debugLog({
+//         STATUS: "EXITED_EARLY_NO_STOCK_TRANSFER_DOC_FOR_APPROVE",
+//         APPROVE_DOCS_FOUND: 0,
+//       });
+//       return res.status(404).json({ message: "No transfer document found to approve." });
+//     }
+
+//     const approveBatch = db.batch();
+//     for (const doc of approveQuery.docs) {
+//       approveBatch.set(
+//         doc.ref,
+//         {
+//           APPROVED_BY: approvedBy ?? "Staff",
+//           APPROVED_DATE: Timestamp.now(),
+//           APPROVED_USER_TYPE: staffJobRole ?? "Staff",
+//           TRANSFER_STATUS: "Approved",
+//         },
+//         { merge: true }
+//       );
+//     }
+//     await approveBatch.commit();
+
+//     await debugLog({
+//       APPROVE_TOPLEVEL_STATUS: "SUCCESS",
+//       APPROVE_DOCS_FOUND: approveQuery.size,
+//       APPROVE_DOCS_UPDATED: approveQuery.docs.map((d) => d.id),
+//       STATUS: "APPROVE_TOPLEVEL_DONE_SUBCOLLECTION_STARTING",
+//     });
+
+//     const subApprovePayload = {
+//       APPROVED_BY: approvedBy ?? "Staff",
+//       APPROVED_DATE: Timestamp.now(),
+//       APPROVED_USER_TYPE: staffJobRole ?? "Staff",
+//       TRANSFER_STATUS: "Approved",
+//     };
+
+//     const subUpdatedDocIds = { receiver: [], sender: [], addedBy: [] };
+
+//     await debugLog({
+//       SUB_INPUT_itemTransferToRouteId: itemTransferToRouteId ?? null,
+//       SUB_INPUT_itemRouteId: itemRouteId ?? null,
+//       SUB_INPUT_itemAddedBy: itemAddedBy ?? null,
+//       SUB_INPUT_transferId: transferId ?? null,
+//     });
+
+//     // ===== Receiver STOCK update =====
+//     if (itemTransferToRouteId) {
+//       const receiverStockDoc = await db
+//         .collection("STOCKS")
+//         .where("TYPE_ID", "==", itemTransferToRouteId ?? null)
+//         .get();
+
+//       await debugLog({
+//         SUB_RECEIVER_STOCKS_DOC_FOUND: !receiverStockDoc.empty,
+//         SUB_RECEIVER_STOCKS_DOC_COUNT: receiverStockDoc.size,
+//       });
+
+//       if (!receiverStockDoc.empty) {
+//         const receiverStockDocId = receiverStockDoc.docs[0].id;
+//         const receiverTransferQuery = await db
+//           .collection("STOCKS")
+//           .doc(receiverStockDocId)
+//           .collection("STOCK_TRANSFER")
+//           .where("TRANSFER_ID", "==", transferId ?? null)
+//           .get();
+
+//         await debugLog({
+//           SUB_RECEIVER_STOCK_DOC_ID: receiverStockDocId,
+//           SUB_RECEIVER_TRANSFER_DOCS_FOUND: receiverTransferQuery.size,
+//           SUB_RECEIVER_TRANSFER_DOC_IDS: receiverTransferQuery.docs.map((d) => d.id),
+//         });
+
+//         const receiverBatch = db.batch();
+//         for (const doc of receiverTransferQuery.docs) {
+//           receiverBatch.set(doc.ref, subApprovePayload, { merge: true });
+//           subUpdatedDocIds.receiver.push(doc.id);
+//         }
+//         if (!receiverTransferQuery.empty) await receiverBatch.commit();
+//       }
+//     } else {
+//       await debugLog({ SUB_RECEIVER_SKIPPED_REASON: "itemTransferToRouteId missing" });
+//     }
+
+//     // ===== Sender STOCK update =====
+//     if (itemRouteId && itemRouteId !== itemTransferToRouteId) {
+//       const senderStockDoc = await db
+//         .collection("STOCKS")
+//         .where("TYPE_ID", "==", itemRouteId ?? null)
+//         .get();
+
+//       await debugLog({
+//         SUB_SENDER_STOCKS_DOC_FOUND: !senderStockDoc.empty,
+//         SUB_SENDER_STOCKS_DOC_COUNT: senderStockDoc.size,
+//       });
+
+//       if (!senderStockDoc.empty) {
+//         const senderStockDocId = senderStockDoc.docs[0].id;
+//         const senderTransferQuery = await db
+//           .collection("STOCKS")
+//           .doc(senderStockDocId)
+//           .collection("STOCK_TRANSFER")
+//           .where("TRANSFER_ID", "==", transferId ?? null)
+//           .get();
+
+//         await debugLog({
+//           SUB_SENDER_STOCK_DOC_ID: senderStockDocId,
+//           SUB_SENDER_TRANSFER_DOCS_FOUND: senderTransferQuery.size,
+//           SUB_SENDER_TRANSFER_DOC_IDS: senderTransferQuery.docs.map((d) => d.id),
+//         });
+
+//         const senderBatch = db.batch();
+//         for (const doc of senderTransferQuery.docs) {
+//           senderBatch.set(doc.ref, subApprovePayload, { merge: true });
+//           subUpdatedDocIds.sender.push(doc.id);
+//         }
+//         if (!senderTransferQuery.empty) await senderBatch.commit();
+//       }
+//     } else {
+//       await debugLog({
+//         SUB_SENDER_SKIPPED_REASON: !itemRouteId
+//           ? "itemRouteId missing — Operator/Region flow, sender step not applicable"
+//           : "itemRouteId equals receiver, skipped by design",
+//       });
+//     }
+
+//     // ===== AddedBy STOCK update =====
+//     if (itemAddedBy) {
+//       const addedByStockDoc = await db
+//         .collection("STOCKS")
+//         .where("TYPE_ID", "==", itemAddedBy ?? null)
+//         .get();
+
+//       await debugLog({
+//         SUB_ADDEDBY_STOCKS_DOC_FOUND: !addedByStockDoc.empty,
+//         SUB_ADDEDBY_STOCKS_DOC_COUNT: addedByStockDoc.size,
+//       });
+
+//       if (!addedByStockDoc.empty) {
+//         const addedByStockDocId = addedByStockDoc.docs[0].id;
+//         const addedByTransferQuery = await db
+//           .collection("STOCKS")
+//           .doc(addedByStockDocId)
+//           .collection("STOCK_TRANSFER")
+//           .where("TRANSFER_ID", "==", transferId ?? null)
+//           .get();
+
+//         await debugLog({
+//           SUB_ADDEDBY_STOCK_DOC_ID: addedByStockDocId,
+//           SUB_ADDEDBY_TRANSFER_DOCS_FOUND: addedByTransferQuery.size,
+//           SUB_ADDEDBY_TRANSFER_DOC_IDS: addedByTransferQuery.docs.map((d) => d.id),
+//         });
+
+//         const addedByBatch = db.batch();
+//         for (const doc of addedByTransferQuery.docs) {
+//           addedByBatch.set(doc.ref, subApprovePayload, { merge: true });
+//           subUpdatedDocIds.addedBy.push(doc.id);
+//         }
+//         if (!addedByTransferQuery.empty) await addedByBatch.commit();
+//       }
+//     } else {
+//       await debugLog({ SUB_ADDEDBY_SKIPPED_REASON: "itemAddedBy missing" });
+//     }
+
+//     const totalSubUpdated =
+//       subUpdatedDocIds.receiver.length +
+//       subUpdatedDocIds.sender.length +
+//       subUpdatedDocIds.addedBy.length;
+
+//     if (totalSubUpdated === 0) {
+//       await debugLog({
+//         APPROVE_SUBCOLLECTION_STATUS: "FAIL_ZERO_DOCS_UPDATED",
+//         STATUS: "APPROVE_SUBCOLLECTION_FAILED_STOPPING",
+//       });
+//       return res.status(422).json({
+//         message: "Approve succeeded at top-level but subcollection was not updated. Stock increment stopped.",
+//       });
+//     }
+
+//     await debugLog({
+//       APPROVE_SUBCOLLECTION_STATUS: "SUCCESS",
+//       APPROVE_SUBCOLLECTION_DOCS_UPDATED: subUpdatedDocIds,
+//       APPROVE_COMPLETED_AT: Timestamp.now(),
+//       STATUS: "APPROVE_DONE_INCREMENT_STARTING",
+//     });
+//   } catch (approveErr) {
+//     console.log(`❌ APPROVE_SECTION error: ${approveErr}`);
+//     await debugLog({
+//       APPROVE_STATUS: "FAIL",
+//       APPROVE_ERROR_MESSAGE: approveErr && approveErr.message ? approveErr.message : String(approveErr),
+//       APPROVE_ERROR_STACK: approveErr && approveErr.stack ? approveErr.stack : null,
+//       APPROVE_FAILED_AT: Timestamp.now(),
+//       STATUS: "APPROVE_FAILED_INCREMENT_SKIPPED",
+//     });
+//     return res.status(500).json({ message: approveErr.message || "Approve failed." });
+//   }
+//   // ⭐ END APPROVE SECTION (unchanged)
+
+//   // ═══════════════════════════════════════════════════════════════
+//   // MAIN INCREMENT LOGIC — reads now via BigQuery, writes stay on Firestore
+//   // ═══════════════════════════════════════════════════════════════
+//   await debugLog({
+//     CALLED_AT: Timestamp.now(),
+//     INPUT_senderRouteId: senderRouteId ?? null,
+//     INPUT_senderDriverId: senderDriverId ?? null,
+//     INPUT_transferToRouteId: transferToRouteId ?? null,
+//     INPUT_transferToExecutiveId: transferToExecutiveId ?? null,
+//     INPUT_executiveId: executiveId ?? null,
+//     INPUT_regionId: regionId ?? null,
+//     INPUT_routeNumber: routeNumber ?? null,
+//     INPUT_transferToRouteNumber: transferToRouteNumber ?? null,
+//     INPUT_from: from ?? null,
+//     INPUT_routeId: routeId ?? null,
+//     INPUT_userId: userId ?? null,
+//     INPUT_transferCancelled: transferCancelled ?? null,
+//     STATUS: "STARTED",
+//   });
+
+//   console.log("📌 PARAMS:");
+//   console.log(`   senderRouteId         : ${senderRouteId}`);
+//   console.log(`   senderDriverId        : ${senderDriverId}`);
+//   console.log(`   transferToRouteId     : ${transferToRouteId}`);
+//   console.log(`   transferToExecutiveId : ${transferToExecutiveId}`);
+//   console.log(`   executiveId           : ${executiveId}`);
+//   console.log(`   regionId              : ${regionId}`);
+//   console.log(`   routeNumber           : ${routeNumber}`);
+//   console.log(`   transferToRouteNumber : ${transferToRouteNumber}`);
+//   console.log(`   from                  : ${from}`);
+//   console.log(`   routeId               : ${routeId}`);
+
+//   try {
+//     const { startDate, endDate } = getTodayRange();
+//     console.log(`📅 DATE RANGE: startDate=${startDate} endDate=${endDate}`);
+
+//     await debugLog({ QUERY_START_DATE: startDate, QUERY_END_DATE: endDate });
+
+//     // ─── STOCKS DOC LOOKUP (BigQuery) ─────────────────────────────
+//     console.log(`🔍 [BQ] Querying STOCKS_raw_latest where TYPE_ID == '${routeId}'...`);
+//     const stockRows = await queryTopLevelLatestParsed(
+//       "READ STOCKS by TYPE_ID (increment)",
+//       "STOCKS", "STOCKS_raw_latest",
+//       `JSON_VALUE(data, '$.TYPE_ID') = @routeId`,
+//       { routeId }
+//     );
+
+//     await debugLog({
+//       STOCKS_QUERY_TYPE_ID_USED: routeId ?? null,
+//       STOCKS_DOC_FOUND: stockRows.length > 0,
+//       STOCKS_DOC_COUNT_MATCHED: stockRows.length,
+//     });
+
+//     if (stockRows.length === 0) {
+//       console.log(`❌ No STOCK document found for routeId: '${routeId}' — RETURNING`);
+//       await debugLog({
+//         STATUS: "EXITED_EARLY_NO_STOCKS_DOC",
+//         EXIT_REASON: `No STOCKS document found where TYPE_ID == "${routeId}"`,
+//       });
+//       return res.status(404).json({ message: "No stock document found for this route." });
+//     }
+
+//     const stockDocId = stockRows[0].documentId;
+//     console.log(`✅ STOCKS doc found — stockDocId: ${stockDocId}`);
+//     await debugLog({ STOCKS_DOC_ID_RESOLVED: stockDocId });
+
+//     const loadedStock = {};
+//     const unloadedStock = {};
+//     const sentStock = {};
+//     const damageStock = {};
+//     let filledBottleId = null;
+//     let emptyBottleId = null;
+
+//     // ─── PARALLEL BIGQUERY READS (replaces the 6 parallel Firestore queries) ──
+//     console.log("🚀 Firing parallel BigQuery reads...");
+
+//     const [
+//       loadedRows,
+//       unloadedRows,
+//       sentRows,
+//       damageRows,
+//       salesRows,
+//       serviceReturnRows,
+//     ] = await Promise.all([
+//       // [0] LOADED — subcollection STOCKS/{stockDocId}/STOCK_TRANSFER
+//       querySubLatestParsed(
+//         "READ #0 LOADED",
+//         "STOCKS_TRANSFER_SUB_raw_changelog",
+//         stockDocId,
+//         `JSON_VALUE(data,'$.TRANSFER_STATUS')='Approved'
+//          AND JSON_VALUE(data,'$.TRANSFER_TYPE')='LOADED'
+//          AND JSON_VALUE(data,'$.TRANSFER_TO_ROUTE_ID')=@routeId
+//          AND JSON_VALUE(data,'$.ADDED_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_DATE')<=@endDate`,
+//         { routeId, startDate, endDate }
+//       ),
+//       // [1] UNLOADED
+//       querySubLatestParsed(
+//         "READ #1 UNLOADED",
+//         "STOCKS_TRANSFER_SUB_raw_changelog",
+//         stockDocId,
+//         `JSON_VALUE(data,'$.TRANSFER_STATUS')='Approved'
+//          AND JSON_VALUE(data,'$.TRANSFER_TYPE')='UNLOADED'
+//          AND JSON_VALUE(data,'$.TRANSFER_TO_ROUTE_ID')=@routeId
+//          AND JSON_VALUE(data,'$.ADDED_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_DATE')<=@endDate`,
+//         { routeId, startDate, endDate }
+//       ),
+//       // [2] SENT (no TRANSFER_TYPE filter — matches original)
+//       querySubLatestParsed(
+//         "READ #2 SENT",
+//         "STOCKS_TRANSFER_SUB_raw_changelog",
+//         stockDocId,
+//         `JSON_VALUE(data,'$.TRANSFER_STATUS')='Approved'
+//          AND JSON_VALUE(data,'$.ADDED_BY')=@userId
+//          AND JSON_VALUE(data,'$.ADDED_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_DATE')<=@endDate`,
+//         { userId, startDate, endDate }
+//       ),
+//       // [3] DAMAGE — top-level MARK_DAMAGE, array-contains transferToRouteId
+//       queryTopLevelLatestParsed(
+//         "READ #3 DAMAGE",
+//         "MARK_DAMAGE", "MARK_DAMAGE_raw_latest",
+//         `EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data,'$.ROUTE_ID')) AS rid WHERE rid=@transferToRouteId)
+//          AND JSON_VALUE(data,'$.ADDED_BY_TYPE')='Driver'
+//          AND JSON_VALUE(data,'$.ADDED_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_DATE')<=@endDate`,
+//         { transferToRouteId, startDate, endDate }
+//       ),
+//       // [4] SALES — subcollection
+//       querySubLatestParsed(
+//         "READ #4 SALES",
+//         "STOCKS_TRANSFER_SUB_raw_changelog",
+//         stockDocId,
+//         `JSON_VALUE(data,'$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER')
+//          AND JSON_VALUE(data,'$.ROUTE_NUMBER')=@transferToRouteNumber
+//          AND JSON_VALUE(data,'$.REGION_ID')=@regionId
+//          AND JSON_VALUE(data,'$.ADDED_BY_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_BY_DATE')<=@endDate`,
+//         { transferToRouteNumber, regionId, startDate, endDate }
+//       ),
+//       // [5] SVC_RETURN — top-level BILLS
+//       queryTopLevelLatestParsed(
+//         "READ #5 SVC_RETURN",
+//         "BILLS", "BILLS_raw_latest",
+//         `JSON_VALUE(data,'$.TRANSFER_TYPE')='SERVICE_RETURN'
+//          AND JSON_VALUE(data,'$.ROUTE_NUMBER')=@transferToRouteNumber
+//          AND JSON_VALUE(data,'$.REGION_ID')=@regionId
+//          AND JSON_VALUE(data,'$.ADDED_BY_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_BY_DATE')<=@endDate`,
+//         { transferToRouteNumber, regionId, startDate, endDate }
+//       ),
+//     ]);
+
+//     const readsDoneTime = Date.now();
+//     console.log(`TIME DIFF | ALL BQ READS TOOK = ${readsDoneTime - apiStartTime} ms`);
+
+//     console.log("✅ All queries complete:");
+//     console.log(`   [0] LOADED docs      : ${loadedRows.length}`);
+//     console.log(`   [1] UNLOADED docs    : ${unloadedRows.length}`);
+//     console.log(`   [2] SENT docs        : ${sentRows.length}`);
+//     console.log(`   [3] DAMAGE docs      : ${damageRows.length}`);
+//     console.log(`   [4] SALES docs       : ${salesRows.length}`);
+//     console.log(`   [5] SVC_RETURN docs  : ${serviceReturnRows.length}`);
+
+//     await debugLog({
+//       QUERY_COUNT_LOADED: loadedRows.length,
+//       QUERY_COUNT_UNLOADED: unloadedRows.length,
+//       QUERY_COUNT_SENT: sentRows.length,
+//       QUERY_COUNT_DAMAGE: damageRows.length,
+//       QUERY_COUNT_SALES: salesRows.length,
+//       QUERY_COUNT_SVC_RETURN: serviceReturnRows.length,
+//     });
+
+//     // ─── LOADED STOCK PROCESSING (identical logic, data source = BQ row.data) ──
+//     for (const row of loadedRows) {
+//       const data = row.data;
+//       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentFilledBottleId !== "") {
+//         loadedStock[currentFilledBottleId] = (loadedStock[currentFilledBottleId] ?? 0) + filledQty;
+//         if (filledBottleId === null) filledBottleId = currentFilledBottleId;
+//       }
+//       const emptyQty = data["EMPTY_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentEmptyBottleId = data["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentEmptyBottleId !== "") {
+//         loadedStock[currentEmptyBottleId] = (loadedStock[currentEmptyBottleId] ?? 0) + emptyQty;
+//         if (emptyBottleId === null) emptyBottleId = currentEmptyBottleId;
+//       }
+//       const other = data["OTHER_PRODUCTS"];
+//       if (Array.isArray(other)) {
+//         for (const p of other) {
+//           const pid = p["productId"] ?? "";
+//           const qty = p["quantity"] ?? 0;
+//           if (pid !== "") loadedStock[pid] = (loadedStock[pid] ?? 0) + qty;
+//         }
+//       }
+//     }
+//     console.log(`PROCESS SUCCESS | LOADED | totalItems=${Object.keys(loadedStock).length}`);
+
+//     // ─── UNLOADED STOCK PROCESSING ─────────────────────────────────────
+//     for (const row of unloadedRows) {
+//       const data = row.data;
+//       const transferId2 = data["TRANSFER_ID"];
+//       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentFilledBottleId !== "") {
+//         unloadedStock[currentFilledBottleId] = (unloadedStock[currentFilledBottleId] ?? 0) + filledQty;
+//         if (filledBottleId === null) filledBottleId = currentFilledBottleId;
+//       }
+//       const emptyQty = data["EMPTY_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentEmptyBottleId = data["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentEmptyBottleId !== "") {
+//         unloadedStock[currentEmptyBottleId] = (unloadedStock[currentEmptyBottleId] ?? 0) + emptyQty;
+//         if (emptyBottleId === null) emptyBottleId = currentEmptyBottleId;
+//       }
+//       const other = data["OTHER_PRODUCTS"];
+//       if (Array.isArray(other)) {
+//         let hasDamageInThisUnload = false;
+//         for (const p of other) {
+//           const pid = p["productId"] ?? "";
+//           const qty = p["quantity"] ?? 0;
+//           const productCategory = p["productCategory"] ?? "";
+//           if (pid !== "") unloadedStock[pid] = (unloadedStock[pid] ?? 0) + qty;
+//           if (productCategory.includes("Damage")) hasDamageInThisUnload = true;
+//         }
+//         if (hasDamageInThisUnload && transferId2) {
+//           console.log(`Marking damage as UNLOADED for TRANSFER_ID: ${transferId2}`);
+//           for (const damageRow of damageRows) {
+//             const damageData = damageRow.data;
+//             const damageTransferId = damageData["TRANSFER_ID"] ?? "";
+//             if (damageTransferId === transferId2 && damageTransferId !== "") {
+//               console.log(`Updating damage doc ${damageRow.documentId} to UNLOADED: YES`);
+//               // write stays on Firestore
+//               await db.collection("MARK_DAMAGE").doc(damageRow.documentId).set({ UNLOADED: "YES" }, { merge: true });
+//             }
+//           }
+//         }
+//       }
+//     }
+//     console.log(`PROCESS SUCCESS | UNLOADED | totalItems=${Object.keys(unloadedStock).length}`);
+
+//     // ─── SENT STOCK PROCESSING ─────────────────────────────────────────
+//     for (const row of sentRows) {
+//       const data = row.data;
+//       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentFilledBottleId !== "") {
+//         sentStock[currentFilledBottleId] = (sentStock[currentFilledBottleId] ?? 0) + filledQty;
+//         if (filledBottleId === null) filledBottleId = currentFilledBottleId;
+//       }
+//       const emptyQty = data["EMPTY_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentEmptyBottleId = data["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentEmptyBottleId !== "") {
+//         sentStock[currentEmptyBottleId] = (sentStock[currentEmptyBottleId] ?? 0) + emptyQty;
+//         if (emptyBottleId === null) emptyBottleId = currentEmptyBottleId;
+//       }
+//       const other = data["OTHER_PRODUCTS"];
+//       if (Array.isArray(other)) {
+//         for (const p of other) {
+//           const pid = p["productId"] ?? "";
+//           const qty = p["quantity"] ?? 0;
+//           if (pid !== "") sentStock[pid] = (sentStock[pid] ?? 0) + qty;
+//         }
+//       }
+//     }
+//     console.log(`PROCESS SUCCESS | SENT | totalItems=${Object.keys(sentStock).length}`);
+
+//     // ─── DAMAGE STOCK PROCESSING ───────────────────────────────────────
+//     let totalDamagedFilled = 0;
+//     let totalDamagedEmpty = 0;
+//     for (const damageRow of damageRows) {
+//       const damageData = damageRow.data;
+//       const damagedFilledQty = damageData["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       totalDamagedFilled += damagedFilledQty;
+//       const damagedEmptyQty = damageData["EMPTY_FIVE_GALLON_BOTTLE"] ?? 0;
+//       totalDamagedEmpty += damagedEmptyQty;
+//       const damageFilledBottleId = damageData["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       const damageEmptyBottleId = damageData["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (damageFilledBottleId !== "" && damagedFilledQty > 0) {
+//         damageStock[damageFilledBottleId] = (damageStock[damageFilledBottleId] ?? 0) + damagedFilledQty;
+//       }
+//       if (damageEmptyBottleId !== "" && damagedEmptyQty > 0) {
+//         damageStock[damageEmptyBottleId] = (damageStock[damageEmptyBottleId] ?? 0) + damagedEmptyQty;
+//       }
+//     }
+//     console.log(`Damage calculation complete - Total damaged filled: ${totalDamagedFilled}, Total damaged empty: ${totalDamagedEmpty}`);
+
+//     await debugLog({
+//       MAP_loadedStock: loadedStock,
+//       MAP_unloadedStock: unloadedStock,
+//       MAP_sentStock: sentStock,
+//       MAP_damageStock: damageStock,
+//       FILLED_BOTTLE_ID_RESOLVED: filledBottleId,
+//       EMPTY_BOTTLE_ID_RESOLVED: emptyBottleId,
+//       TOTAL_DAMAGED_FILLED: totalDamagedFilled,
+//       TOTAL_DAMAGED_EMPTY: totalDamagedEmpty,
+//     });
+
+//     // ─── BASIC FINAL STOCK CALCULATION (unchanged formula) ─────────────
+//     const finalStock = {};
+//     const allIds = new Set([
+//       ...Object.keys(loadedStock),
+//       ...Object.keys(unloadedStock),
+//       ...Object.keys(sentStock),
+//       ...Object.keys(damageStock),
+//     ]);
+
+//     for (const productId of allIds) {
+//       const loaded = loadedStock[productId] ?? 0;
+//       const unloaded = unloadedStock[productId] ?? 0;
+//       const sent = sentStock[productId] ?? 0;
+//       const damaged = damageStock[productId] ?? 0;
+//       finalStock[productId] = loaded - (unloaded + sent + damaged);
+//     }
+
+//     await debugLog({ MAP_finalStock_AFTER_BASE_CALC: finalStock });
+
+//     // ─── SALES DATA INTEGRATION (unchanged formula) ────────────────────
+//     let salesFilledBottles = 0;
+//     let salesReturnBottles = 0;
+//     let totalFocDeduction = 0;
+//     let focBottles = 0;
+//     const salesProducts = {};
+
+//     for (const row of salesRows) {
+//       const salesData = row.data;
+//       const filledQty = salesData["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       salesFilledBottles += filledQty;
+
+//       const focQty = salesData["FOC_BOTTLES"] ?? 0;
+//       const marketingFocQty = salesData["M_FOC_BOTTLES"] ?? 0;
+//       focBottles += focQty + marketingFocQty;
+
+//       const returnQty = salesData["RETURN_BOTTLES"] ?? 0;
+//       salesReturnBottles += returnQty;
+
+//       const extraFoc = salesData["EXTRA_APPROVED_FOC_COUNT"] ?? 0;
+//       totalFocDeduction += extraFoc;
+
+//       const products = salesData["PRODUCTS"];
+//       if (products) {
+//         for (const [productName, productData] of Object.entries(products)) {
+//           const productId = productData["PRODUCT_ID"] ?? "";
+//           const quantity = productData["QUANTITY"] ?? 0;
+//           const focCount = productData["FOC"] ?? 0;
+//           const totalQty = quantity + focCount;
+//           const agreementType = (productData["AGREEMENT_TYPE"] ?? "").toString();
+//           const returnProductId = productData["RETURN_PRODUCT_ID"] ?? "";
+
+//           if (productId !== "") {
+//             let targetProductId = productId;
+//             const agreementUpper = agreementType.toUpperCase();
+//             if ((agreementUpper === "RETURN" || agreementUpper === "CANCEL") && returnProductId !== "") {
+//               targetProductId = returnProductId;
+//             }
+//             switch (agreementUpper) {
+//               case "NEW":
+//               case "NIL":
+//               case "EXTRA":
+//                 salesProducts[targetProductId] = (salesProducts[targetProductId] ?? 0) - totalQty;
+//                 break;
+//               case "CANCEL":
+//               case "RETURN":
+//                 salesProducts[targetProductId] = (salesProducts[targetProductId] ?? 0) + totalQty;
+//                 break;
+//             }
+//           }
+//         }
+//       }
+
+//       const couponData = salesData["COUPON_DATA"];
+//       if (couponData) {
+//         for (const [couponName, couponInfo] of Object.entries(couponData)) {
+//           const couponQuantity = couponInfo["QUANTITY"] ?? 0;
+//           if (couponName.includes("J Coupon- 28+Cooler") || couponName.includes("U Coupon Cooler - 11")) {
+//             const targetProductId = "1747819277742";
+//             salesProducts[targetProductId] = (salesProducts[targetProductId] ?? 0) - couponQuantity;
+//           }
+//         }
+//       }
+//     }
+
+//     await debugLog({
+//       SALES_salesFilledBottles: salesFilledBottles,
+//       SALES_salesReturnBottles: salesReturnBottles,
+//       SALES_focBottles: focBottles,
+//       SALES_totalFocDeduction: totalFocDeduction,
+//       MAP_salesProducts: salesProducts,
+//     });
+
+//     // ─── FINAL STOCK CALCULATION: STOCK + SALES ADJUSTMENTS (unchanged) ─
+//     if (filledBottleId !== null) {
+//       finalStock[filledBottleId] = (finalStock[filledBottleId] ?? 0) - (salesFilledBottles + focBottles);
+//     }
+//     if (emptyBottleId !== null) {
+//       const initialEmptyStock = finalStock[emptyBottleId] ?? 0;
+//       finalStock[emptyBottleId] = (finalStock[emptyBottleId] ?? 0) + salesReturnBottles - totalFocDeduction;
+//       console.log(`FINAL EMPTY BOTTLE STOCK: ${finalStock[emptyBottleId]} [= ${initialEmptyStock} + ${salesReturnBottles} - ${totalFocDeduction}]`);
+//     }
+//     for (const [productId, calculatedQuantity] of Object.entries(salesProducts)) {
+//       finalStock[productId] = (finalStock[productId] ?? 0) + calculatedQuantity;
+//     }
+
+//     await debugLog({ MAP_finalStock_AFTER_SALES_ADJUSTMENT: finalStock });
+
+//     // ─── BATCH WRITE OPERATIONS (Firestore, unchanged target) ──────────
+//     const batch = db.batch();
+//     const mainDocUpdate = {};
+
+//     if (filledBottleId !== null && filledBottleId in finalStock) {
+//       mainDocUpdate["FILLED_FIVE_GALLON_BOTTLE_STOCK"] = finalStock[filledBottleId];
+//     }
+//     if (emptyBottleId !== null && emptyBottleId in finalStock) {
+//       mainDocUpdate["EMPTY_FIVE_GALLON_BOTTLE_STOCK"] = finalStock[emptyBottleId];
+//     }
+//     if (Object.keys(mainDocUpdate).length > 0) {
+//       batch.update(db.collection("STOCKS").doc(stockDocId), mainDocUpdate);
+//     }
+
+//     await debugLog({
+//       MAIN_DOC_UPDATE_PAYLOAD: mainDocUpdate,
+//       MAIN_DOC_UPDATE_WILL_RUN: Object.keys(mainDocUpdate).length > 0,
+//     });
+
+//     // ─── PRODUCT SUBCOLLECTION LOOKUP — ONE BigQuery query instead of N ──
+//     const productDocIdMap = await buildProductDocIdMap("READ PRODUCTS map (increment)", stockDocId);
+//     const productIds = Object.keys(finalStock);
+// console.log(`FINAL_STOCK_KEYS | ${JSON.stringify(productIds)}`);
+// console.log(`MISSING_IN_PRODUCT_MAP | ${JSON.stringify(productIds.filter(pid => !productDocIdMap[pid]))}`);
+//     await debugLog({
+//       PRODUCT_IDS_TO_UPDATE: productIds,
+//       PRODUCT_IDS_TO_UPDATE_COUNT: productIds.length,
+//     });
+
+//     const debugProductResultsFound = [];
+//     const debugProductResultsNotFound = [];
+
+//     for (const productId of productIds) {
+//       const stockValue = finalStock[productId];
+//       const productDocId = productDocIdMap[productId];
+//       if (productDocId) {
+//         batch.update(
+//           db.collection("STOCKS").doc(stockDocId).collection("PRODUCTS").doc(productDocId),
+//           { STOCK: stockValue, LAST_UPDATE: Timestamp.now() }
+//         );
+//         debugProductResultsFound.push({ PRODUCT_ID: productId, PRODUCT_DOC_ID: productDocId, STOCK_VALUE_SET: stockValue });
+//       } else {
+//         debugProductResultsNotFound.push({ PRODUCT_ID: productId, EXPECTED_STOCK: stockValue });
+//       }
+//     }
+
+//     await debugLog({
+//       PRODUCTS_FOUND_AND_UPDATED: debugProductResultsFound,
+//       PRODUCTS_FOUND_AND_UPDATED_COUNT: debugProductResultsFound.length,
+//       PRODUCTS_NOT_FOUND: debugProductResultsNotFound,
+//       PRODUCTS_NOT_FOUND_COUNT: debugProductResultsNotFound.length,
+//     });
+
+//     // ✅ SERVICE_RETURN processing (unchanged formula)
+//     const serviceReturnProducts = {};
+//     for (const row of serviceReturnRows) {
+//       const serviceReturnData = row.data;
+//       const otherProducts = serviceReturnData["OTHER_PRODUCTS"];
+//       if (Array.isArray(otherProducts)) {
+//         for (const productData of otherProducts) {
+//           const productId = productData["productId"] ?? "";
+//           const quantity = productData["quantity"] ?? 0;
+//           if (productId !== "") {
+//             serviceReturnProducts[productId] = (serviceReturnProducts[productId] ?? 0) + quantity;
+//           }
+//         }
+//       }
+//     }
+
+//     for (const [productId, returnQuantity] of Object.entries(serviceReturnProducts)) {
+//       finalStock[productId] = (finalStock[productId] ?? 0) + returnQuantity;
+//     }
+
+//     if (Object.keys(serviceReturnProducts).length > 0) {
+//       for (const productId of Object.keys(serviceReturnProducts)) {
+//         const stockValue = finalStock[productId] ?? 0;
+//         const productDocId = productDocIdMap[productId];
+//         if (productDocId) {
+//           batch.update(
+//             db.collection("STOCKS").doc(stockDocId).collection("PRODUCTS").doc(productDocId),
+//             { STOCK: stockValue, LAST_UPDATE: Timestamp.now() }
+//           );
+//         }
+//       }
+//     }
+
+//     await debugLog({
+//       MAP_serviceReturnProducts: serviceReturnProducts,
+//       MAP_finalStock_AFTER_SERVICE_RETURN: finalStock,
+//     });
+
+//     await debugLog({ TRANSFER_CANCELLED_FLAG: transferCancelled ?? null });
+
+//     if (transferCancelled) {
+//       await debugLog({ STATUS: "EXITED_TRANSFER_CANCELLED_BEFORE_COMMIT" });
+//       return res.status(200).json({ message: "Transfer cancelled." });
+//     }
+
+//     await batch.commit();
+//     console.log(`TIME DIFF | TOTAL (reads+calc+write) = ${Date.now() - apiStartTime} ms`);
+
+//     await debugLog({ BATCH_COMMIT_SUCCESS: true, BATCH_COMMIT_AT: Timestamp.now() });
+
+//     if (from === "driver") {
+//       await decrementSenderStockDriverTest(senderDriverId ?? "", transferToRouteId ?? "", routeNumber ?? "", regionId ?? "");
+//     } else if (from === "executive") {
+//       await decrementSenderStockExecutiveTest(executiveId ?? "");
+//     } else if (from === "region") {
+//       await decrementSenderStockRegionTest(regionId ?? "");
+//     }
+
+//     await debugLog({ SENDER_DECREMENT_BRANCH_TAKEN: from ?? null, STATUS: "COMPLETED_SUCCESS" });
+
+//     console.log("✅ incrementReceiverStockDriver COMPLETED SUCCESSFULLY");
+//     return res.status(200).json({ message: "Stock updated successfully." });
+//   } catch (e) {
+//     console.log(`Error in incrementReceiverStockDriver: ${e}`);
+//     await debugLog({
+//       STATUS: "ERROR",
+//       ERROR_MESSAGE: e && e.message ? e.message : String(e),
+//       ERROR_STACK: e && e.stack ? e.stack : null,
+//     });
+//     return res.status(500).json({ message: e.message || "Internal server error." });
+//   }
+// }
+
+// // ═══════════════════════════════════════════════════════════════════════
+// // 2) decrementSenderStockDriver
+// // ═══════════════════════════════════════════════════════════════════════
+// async function decrementSenderStockDriverTest(senderDriverId, transferToRouteId, routeNumber, regionId) {
+//   try {
+//     console.log(`decrementSenderStockDriver called with senderDriverId: ${senderDriverId}, transferToRouteId: ${transferToRouteId}`);
+//     const apiStartTime = Date.now();
+//     const { startDate, endDate } = getTodayRange();
+
+//     const stockRows = await queryTopLevelLatestParsed(
+//       "READ STOCKS by TYPE_ID (driver)",
+//       "STOCKS", "STOCKS_raw_latest",
+//       `JSON_VALUE(data, '$.TYPE_ID') = @senderDriverId`,
+//       { senderDriverId }
+//     );
+
+//     if (stockRows.length === 0) {
+//       console.log(`No STOCK document found for route ${senderDriverId}`);
+//       return;
+//     }
+
+//     const stockDocId = stockRows[0].documentId;
+//     const loadedStock = {};
+//     const unloadedStock = {};
+//     const sentStock = {};
+//     const damageStock = {};
+//     let filledBottleId = null;
+//     let emptyBottleId = null;
+
+//     const [loadedRows, unloadedRows, sentRows, damageRows, salesRows, totalFocDeduction] = await Promise.all([
+//       querySubLatestParsed(
+//         "READ #0 LOADED (driver)", "STOCKS_TRANSFER_SUB_raw_changelog", stockDocId,
+//         `JSON_VALUE(data,'$.TRANSFER_STATUS')='Approved' AND JSON_VALUE(data,'$.TRANSFER_TYPE')='LOADED'
+//          AND JSON_VALUE(data,'$.TRANSFER_TO_ROUTE_ID')=@senderDriverId
+//          AND JSON_VALUE(data,'$.ADDED_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_DATE')<=@endDate`,
+//         { senderDriverId, startDate, endDate }
+//       ),
+//       querySubLatestParsed(
+//         "READ #1 UNLOADED (driver)", "STOCKS_TRANSFER_SUB_raw_changelog", stockDocId,
+//         `JSON_VALUE(data,'$.TRANSFER_STATUS')='Approved' AND JSON_VALUE(data,'$.TRANSFER_TYPE')='UNLOADED'
+//          AND JSON_VALUE(data,'$.TRANSFER_TO_ROUTE_ID')=@senderDriverId
+//          AND JSON_VALUE(data,'$.ADDED_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_DATE')<=@endDate`,
+//         { senderDriverId, startDate, endDate }
+//       ),
+//       querySubLatestParsed(
+//         "READ #2 SENT (driver)", "STOCKS_TRANSFER_SUB_raw_changelog", stockDocId,
+//         `JSON_VALUE(data,'$.TRANSFER_STATUS')='Approved' AND JSON_VALUE(data,'$.TRANSFER_TYPE')='LOADED'
+//          AND JSON_VALUE(data,'$.ADDED_BY')=@transferToRouteId
+//          AND JSON_VALUE(data,'$.ADDED_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_DATE')<=@endDate`,
+//         { transferToRouteId, startDate, endDate }
+//       ),
+//       queryTopLevelLatestParsed(
+//         "READ #3 DAMAGE (driver)", "MARK_DAMAGE", "MARK_DAMAGE_raw_latest",
+//         `EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data,'$.ROUTE_ID')) AS rid WHERE rid=@senderDriverId)
+//          AND JSON_VALUE(data,'$.ADDED_BY_TYPE')='Driver'
+//          AND JSON_VALUE(data,'$.ADDED_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_DATE')<=@endDate`,
+//         { senderDriverId, startDate, endDate }
+//       ),
+//       querySubLatestParsed(
+//         "READ #4 SALES (driver)", "STOCKS_TRANSFER_SUB_raw_changelog", stockDocId,
+//         `JSON_VALUE(data,'$.ADDED_BY_DESIGNATION') IN ('SALESMAN','DRIVER')
+//          AND JSON_VALUE(data,'$.ROUTE_NUMBER')=@routeNumber AND JSON_VALUE(data,'$.REGION_ID')=@regionId
+//          AND JSON_VALUE(data,'$.ADDED_BY_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_BY_DATE')<=@endDate`,
+//         { routeNumber, regionId, startDate, endDate }
+//       ),
+//       querySubLatestAggregateSum(
+//         "READ #FOC (driver)", "STOCKS_TRANSFER_SUB_raw_changelog", stockDocId, "EXTRA_APPROVED_FOC_COUNT",
+//         `JSON_VALUE(data,'$.REGION_ID')=@regionId AND JSON_VALUE(data,'$.ROUTE_NUMBER')=@routeNumber
+//          AND JSON_VALUE(data,'$.IS_EXTRA_APPROVED_FOC_BILL')='YES'
+//          AND JSON_VALUE(data,'$.ADDED_BY_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_BY_DATE')<=@endDate`,
+//         { regionId, routeNumber, startDate, endDate }
+//       ),
+//     ]);
+
+//     console.log(`TIME DIFF | decrementSenderStockDriver reads = ${Date.now() - apiStartTime} ms`);
+//     console.log(`totalFocDeduction (EXTRA_APPROVED_FOC_COUNT): ${totalFocDeduction}`);
+
+//     for (const row of loadedRows) {
+//       const data = row.data;
+//       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentFilledBottleId !== "") {
+//         loadedStock[currentFilledBottleId] = (loadedStock[currentFilledBottleId] ?? 0) + filledQty;
+//         if (filledBottleId === null) filledBottleId = currentFilledBottleId;
+//       }
+//       const emptyQty = data["EMPTY_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentEmptyBottleId = data["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentEmptyBottleId !== "") {
+//         loadedStock[currentEmptyBottleId] = (loadedStock[currentEmptyBottleId] ?? 0) + emptyQty;
+//         if (emptyBottleId === null) emptyBottleId = currentEmptyBottleId;
+//       }
+//       const otherProducts = data["OTHER_PRODUCTS"];
+//       if (Array.isArray(otherProducts)) {
+//         for (const product of otherProducts) {
+//           const productId = product["productId"] ?? "";
+//           const quantity = product["quantity"] ?? 0;
+//           if (productId !== "") loadedStock[productId] = (loadedStock[productId] ?? 0) + quantity;
+//         }
+//       }
+//     }
+
+//     for (const row of unloadedRows) {
+//       const data = row.data;
+//       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentFilledBottleId !== "") {
+//         unloadedStock[currentFilledBottleId] = (unloadedStock[currentFilledBottleId] ?? 0) + filledQty;
+//         if (filledBottleId === null) filledBottleId = currentFilledBottleId;
+//       }
+//       const emptyQty = data["EMPTY_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentEmptyBottleId = data["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentEmptyBottleId !== "") {
+//         unloadedStock[currentEmptyBottleId] = (unloadedStock[currentEmptyBottleId] ?? 0) + emptyQty;
+//         if (emptyBottleId === null) emptyBottleId = currentEmptyBottleId;
+//       }
+//       const otherProducts = data["OTHER_PRODUCTS"];
+//       if (Array.isArray(otherProducts)) {
+//         for (const product of otherProducts) {
+//           const productId = product["productId"] ?? "";
+//           const quantity = product["quantity"] ?? 0;
+//           if (productId !== "") unloadedStock[productId] = (unloadedStock[productId] ?? 0) + quantity;
+//         }
+//       }
+//     }
+
+//     for (const row of sentRows) {
+//       const data = row.data;
+//       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentFilledBottleId !== "") {
+//         sentStock[currentFilledBottleId] = (sentStock[currentFilledBottleId] ?? 0) + filledQty;
+//         if (filledBottleId === null) filledBottleId = currentFilledBottleId;
+//       }
+//       const emptyQty = data["EMPTY_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentEmptyBottleId = data["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentEmptyBottleId !== "") {
+//         sentStock[currentEmptyBottleId] = (sentStock[currentEmptyBottleId] ?? 0) + emptyQty;
+//         if (emptyBottleId === null) emptyBottleId = currentEmptyBottleId;
+//       }
+//       const otherProducts = data["OTHER_PRODUCTS"];
+//       if (Array.isArray(otherProducts)) {
+//         for (const product of otherProducts) {
+//           const productId = product["productId"] ?? "";
+//           const quantity = product["quantity"] ?? 0;
+//           if (productId !== "") sentStock[productId] = (sentStock[productId] ?? 0) + quantity;
+//         }
+//       }
+//     }
+
+//     let totalDamagedFilled = 0;
+//     let totalDamagedEmpty = 0;
+//     for (const row of damageRows) {
+//       const damageData = row.data;
+//       const damagedFilledQty = damageData["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       totalDamagedFilled += damagedFilledQty;
+//       const damagedEmptyQty = damageData["EMPTY_FIVE_GALLON_BOTTLE"] ?? 0;
+//       totalDamagedEmpty += damagedEmptyQty;
+//       const damageFilledId = damageData["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       const damageEmptyId = damageData["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (damageFilledId !== "" && damagedFilledQty > 0) {
+//         damageStock[damageFilledId] = (damageStock[damageFilledId] ?? 0) + damagedFilledQty;
+//       }
+//       if (damageEmptyId !== "" && damagedEmptyQty > 0) {
+//         damageStock[damageEmptyId] = (damageStock[damageEmptyId] ?? 0) + damagedEmptyQty;
+//       }
+//     }
+//     console.log(`Damage calculation complete - Total damaged filled: ${totalDamagedFilled}, Total damaged empty: ${totalDamagedEmpty}`);
+
+//     const finalStock = {};
+//     const allIds = new Set([
+//       ...Object.keys(loadedStock),
+//       ...Object.keys(unloadedStock),
+//       ...Object.keys(sentStock),
+//       ...Object.keys(damageStock),
+//     ]);
+//     for (const productId of allIds) {
+//       const loaded = loadedStock[productId] ?? 0;
+//       const unloaded = unloadedStock[productId] ?? 0;
+//       const sent = sentStock[productId] ?? 0;
+//       const damaged = damageStock[productId] ?? 0;
+//       finalStock[productId] = loaded - (unloaded + sent + damaged);
+//     }
+
+//     let salesFilledBottles = 0;
+//     let salesReturnBottles = 0;
+//     let focBottles = 0;
+//     const salesProducts = {};
+
+//     for (const row of salesRows) {
+//       const salesData = row.data;
+//       const filledQty = salesData["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       salesFilledBottles += filledQty;
+//       const focQty = salesData["FOC_BOTTLES"] ?? 0;
+//       const marketingFocQty = salesData["M_FOC_BOTTLES"] ?? 0;
+//       focBottles += focQty + marketingFocQty;
+//       const returnQty = salesData["RETURN_BOTTLES"] ?? 0;
+//       salesReturnBottles += returnQty;
+
+//       const products = salesData["PRODUCTS"];
+//       if (products) {
+//         for (const [productName, productData] of Object.entries(products)) {
+//           const productId = productData["PRODUCT_ID"] ?? "";
+//           const quantity = productData["QUANTITY"] ?? 0;
+//           const focCount = productData["FOC"] ?? 0;
+//           const totalQty = quantity + focCount;
+//           const agreementType = (productData["AGREEMENT_TYPE"] ?? "").toString();
+//           const returnProductId = productData["RETURN_PRODUCT_ID"] ?? "";
+//           if (productId !== "") {
+//             let targetProductId = productId;
+//             const agreementUpper = agreementType.toUpperCase();
+//             if ((agreementUpper === "RETURN" || agreementUpper === "CANCEL") && returnProductId !== "") {
+//               targetProductId = returnProductId;
+//             }
+//             switch (agreementUpper) {
+//               case "NEW":
+//               case "NIL":
+//               case "EXTRA":
+//                 salesProducts[targetProductId] = (salesProducts[targetProductId] ?? 0) - totalQty;
+//                 break;
+//               case "CANCEL":
+//               case "RETURN":
+//                 salesProducts[targetProductId] = (salesProducts[targetProductId] ?? 0) + totalQty;
+//                 break;
+//             }
+//           }
+//         }
+//       }
+
+//       const couponData = salesData["COUPON_DATA"];
+//       if (couponData) {
+//         for (const [couponName, couponInfo] of Object.entries(couponData)) {
+//           const couponQuantity = couponInfo["QUANTITY"] ?? 0;
+//           if (couponName.includes("J Coupon- 28+Cooler") || couponName.includes("U Coupon Cooler - 11")) {
+//             const targetProductId = "1747819277742";
+//             salesProducts[targetProductId] = (salesProducts[targetProductId] ?? 0) - couponQuantity;
+//           }
+//         }
+//       }
+//     }
+
+//     if (filledBottleId !== null) {
+//       finalStock[filledBottleId] = (finalStock[filledBottleId] ?? 0) - (salesFilledBottles + focBottles);
+//     }
+//     if (emptyBottleId !== null) {
+//       finalStock[emptyBottleId] = (finalStock[emptyBottleId] ?? 0) + salesReturnBottles - totalFocDeduction;
+//     }
+//     for (const [productId, calculatedQuantity] of Object.entries(salesProducts)) {
+//       finalStock[productId] = (finalStock[productId] ?? 0) + calculatedQuantity;
+//     }
+
+//     // WRITE — Firestore (unchanged)
+//     const batch = db.batch();
+//     const mainDocUpdate = {};
+//     if (filledBottleId !== null && filledBottleId in finalStock) {
+//       mainDocUpdate["FILLED_FIVE_GALLON_BOTTLE_STOCK"] = finalStock[filledBottleId];
+//     }
+//     if (emptyBottleId !== null && emptyBottleId in finalStock) {
+//       mainDocUpdate["EMPTY_FIVE_GALLON_BOTTLE_STOCK"] = finalStock[emptyBottleId];
+//     }
+//     if (Object.keys(mainDocUpdate).length > 0) {
+//       batch.update(db.collection("STOCKS").doc(stockDocId), mainDocUpdate);
+//     }
+
+//     const productDocIdMap = await buildProductDocIdMap("READ PRODUCTS map (driver)", stockDocId);
+//     for (const productId of Object.keys(finalStock)) {
+//       const productDocId = productDocIdMap[productId];
+//       if (productDocId) {
+//         batch.update(
+//           db.collection("STOCKS").doc(stockDocId).collection("PRODUCTS").doc(productDocId),
+//           { STOCK: finalStock[productId], LAST_UPDATE: Timestamp.now() }
+//         );
+//       }
+//     }
+
+//     await batch.commit();
+//     console.log("Sender stock (driver) calculated and updated successfully.");
+//   } catch (e) {
+//     console.log(`Error in decrementSenderStockDriver: ${e}`);
+//   }
+// }
+
+// // ═══════════════════════════════════════════════════════════════════════
+// // 3) decrementSenderStockExecutive
+// // ═══════════════════════════════════════════════════════════════════════
+// async function decrementSenderStockExecutiveTest(executiveId) {
+//   try {
+//     console.log(`decrementSenderStockExecutive called with executiveId: ${executiveId}`);
+//     const apiStartTime = Date.now();
+//     const { startDate, endDate } = getTodayRange();
+
+//     const stockRows = await queryTopLevelLatestParsed(
+//       "READ STOCKS by TYPE_ID (executive)",
+//       "STOCKS", "STOCKS_raw_latest",
+//       `JSON_VALUE(data, '$.TYPE_ID') = @executiveId`,
+//       { executiveId }
+//     );
+
+//     if (stockRows.length === 0) {
+//       console.log(`No STOCK document found for executive ${executiveId}`);
+//       return;
+//     }
+
+//     const stockDocId = stockRows[0].documentId;
+//     const loadedStock = {};
+//     const unloadedStock = {};
+//     const sentStock = {};
+//     const damageStock = {};
+//     let filledBottleId = null;
+//     let emptyBottleId = null;
+
+//     const [loadedRows, unloadedRows, sentRows, damageRows, salesRows, totalFocDeduction] = await Promise.all([
+//       querySubLatestParsed(
+//         "READ #0 LOADED (exec)", "STOCKS_TRANSFER_SUB_raw_changelog", stockDocId,
+//         `JSON_VALUE(data,'$.TRANSFER_STATUS')='Approved' AND JSON_VALUE(data,'$.TRANSFER_TYPE')='LOADED'
+//          AND JSON_VALUE(data,'$.TRANSFER_TO_EXECUTIVE_ID')=@executiveId
+//          AND JSON_VALUE(data,'$.ADDED_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_DATE')<=@endDate`,
+//         { executiveId, startDate, endDate }
+//       ),
+//       querySubLatestParsed(
+//         "READ #1 UNLOADED (exec)", "STOCKS_TRANSFER_SUB_raw_changelog", stockDocId,
+//         `JSON_VALUE(data,'$.TRANSFER_STATUS')='Approved' AND JSON_VALUE(data,'$.TRANSFER_TYPE')='UNLOADED'
+//          AND JSON_VALUE(data,'$.TRANSFER_TO_EXECUTIVE_ID')=@executiveId
+//          AND JSON_VALUE(data,'$.ADDED_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_DATE')<=@endDate`,
+//         { executiveId, startDate, endDate }
+//       ),
+//       querySubLatestParsed(
+//         "READ #2 SENT (exec)", "STOCKS_TRANSFER_SUB_raw_changelog", stockDocId,
+//         `JSON_VALUE(data,'$.TRANSFER_STATUS')='Approved' AND JSON_VALUE(data,'$.TRANSFER_TYPE')='LOADED'
+//          AND JSON_VALUE(data,'$.ADDED_BY')=@executiveId
+//          AND JSON_VALUE(data,'$.ADDED_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_DATE')<=@endDate`,
+//         { executiveId, startDate, endDate }
+//       ),
+//       // NOTE: original filters MARK_DAMAGE by ADDED_BY == executiveId (NOT array-contains ROUTE_ID here)
+//       queryTopLevelLatestParsed(
+//         "READ #3 DAMAGE (exec)", "MARK_DAMAGE", "MARK_DAMAGE_raw_latest",
+//         `JSON_VALUE(data,'$.ADDED_BY')=@executiveId
+//          AND JSON_VALUE(data,'$.ADDED_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_DATE')<=@endDate`,
+//         { executiveId, startDate, endDate }
+//       ),
+//       // NOTE: original filters SALES by ADDED_BY_ID, and date field is ADDED_DATE (not ADDED_BY_DATE) here
+//       querySubLatestParsed(
+//         "READ #4 SALES (exec)", "STOCKS_TRANSFER_SUB_raw_changelog", stockDocId,
+//         `JSON_VALUE(data,'$.ADDED_BY_ID')=@executiveId
+//          AND JSON_VALUE(data,'$.ADDED_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_DATE')<=@endDate`,
+//         { executiveId, startDate, endDate }
+//       ),
+//       // NOTE: original FOC aggregate filters by ADDED_BY_ID, date field ADDED_DATE (not ADDED_BY_DATE)
+//       querySubLatestAggregateSum(
+//         "READ #FOC (exec)", "STOCKS_TRANSFER_SUB_raw_changelog", stockDocId, "EXTRA_APPROVED_FOC_COUNT",
+//         `JSON_VALUE(data,'$.ADDED_BY_ID')=@executiveId AND JSON_VALUE(data,'$.IS_EXTRA_APPROVED_FOC_BILL')='YES'
+//          AND JSON_VALUE(data,'$.ADDED_DATE')>=@startDate AND JSON_VALUE(data,'$.ADDED_DATE')<=@endDate`,
+//         { executiveId, startDate, endDate }
+//       ),
+//     ]);
+
+//     console.log(`TIME DIFF | decrementSenderStockExecutive reads = ${Date.now() - apiStartTime} ms`);
+//     console.log(`totalFocDeduction (EXTRA_APPROVED_FOC_COUNT): ${totalFocDeduction}`);
+
+//     for (const row of loadedRows) {
+//       const data = row.data;
+//       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentFilledBottleId !== "") {
+//         loadedStock[currentFilledBottleId] = (loadedStock[currentFilledBottleId] ?? 0) + filledQty;
+//         if (filledBottleId === null) filledBottleId = currentFilledBottleId;
+//       }
+//       const emptyQty = data["EMPTY_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentEmptyBottleId = data["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentEmptyBottleId !== "") {
+//         loadedStock[currentEmptyBottleId] = (loadedStock[currentEmptyBottleId] ?? 0) + emptyQty;
+//         if (emptyBottleId === null) emptyBottleId = currentEmptyBottleId;
+//       }
+//       const otherProducts = data["OTHER_PRODUCTS"];
+//       if (Array.isArray(otherProducts)) {
+//         for (const product of otherProducts) {
+//           const productId = product["productId"] ?? "";
+//           const quantity = product["quantity"] ?? 0;
+//           if (productId !== "") loadedStock[productId] = (loadedStock[productId] ?? 0) + quantity;
+//         }
+//       }
+//     }
+
+//     for (const row of unloadedRows) {
+//       const data = row.data;
+//       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentFilledBottleId !== "") {
+//         unloadedStock[currentFilledBottleId] = (unloadedStock[currentFilledBottleId] ?? 0) + filledQty;
+//         if (filledBottleId === null) filledBottleId = currentFilledBottleId;
+//       }
+//       const emptyQty = data["EMPTY_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentEmptyBottleId = data["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentEmptyBottleId !== "") {
+//         unloadedStock[currentEmptyBottleId] = (unloadedStock[currentEmptyBottleId] ?? 0) + emptyQty;
+//         if (emptyBottleId === null) emptyBottleId = currentEmptyBottleId;
+//       }
+//       const otherProducts = data["OTHER_PRODUCTS"];
+//       if (Array.isArray(otherProducts)) {
+//         for (const product of otherProducts) {
+//           const productId = product["productId"] ?? "";
+//           const quantity = product["quantity"] ?? 0;
+//           if (productId !== "") unloadedStock[productId] = (unloadedStock[productId] ?? 0) + quantity;
+//         }
+//       }
+//     }
+
+//     for (const row of sentRows) {
+//       const data = row.data;
+//       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentFilledBottleId !== "") {
+//         sentStock[currentFilledBottleId] = (sentStock[currentFilledBottleId] ?? 0) + filledQty;
+//         if (filledBottleId === null) filledBottleId = currentFilledBottleId;
+//       }
+//       const emptyQty = data["EMPTY_FIVE_GALLON_BOTTLE"] ?? 0;
+//       const currentEmptyBottleId = data["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (currentEmptyBottleId !== "") {
+//         sentStock[currentEmptyBottleId] = (sentStock[currentEmptyBottleId] ?? 0) + emptyQty;
+//         if (emptyBottleId === null) emptyBottleId = currentEmptyBottleId;
+//       }
+//       const otherProducts = data["OTHER_PRODUCTS"];
+//       if (Array.isArray(otherProducts)) {
+//         for (const product of otherProducts) {
+//           const productId = product["productId"] ?? "";
+//           const quantity = product["quantity"] ?? 0;
+//           if (productId !== "") sentStock[productId] = (sentStock[productId] ?? 0) + quantity;
+//         }
+//       }
+//     }
+
+//     let totalDamagedFilled = 0;
+//     let totalDamagedEmpty = 0;
+//     for (const row of damageRows) {
+//       const damageData = row.data;
+//       const damagedFilledQty = damageData["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       totalDamagedFilled += damagedFilledQty;
+//       const damagedEmptyQty = damageData["EMPTY_FIVE_GALLON_BOTTLE"] ?? 0;
+//       totalDamagedEmpty += damagedEmptyQty;
+//       const damageFilledId = damageData["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       const damageEmptyId = damageData["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//       if (damageFilledId !== "" && damagedFilledQty > 0) {
+//         damageStock[damageFilledId] = (damageStock[damageFilledId] ?? 0) + damagedFilledQty;
+//       }
+//       if (damageEmptyId !== "" && damagedEmptyQty > 0) {
+//         damageStock[damageEmptyId] = (damageStock[damageEmptyId] ?? 0) + damagedEmptyQty;
+//       }
+//     }
+//     console.log(`Damage calculation complete - Total damaged filled: ${totalDamagedFilled}, Total damaged empty: ${totalDamagedEmpty}`);
+
+//     const finalStock = {};
+//     const allIds = new Set([
+//       ...Object.keys(loadedStock),
+//       ...Object.keys(unloadedStock),
+//       ...Object.keys(sentStock),
+//       ...Object.keys(damageStock),
+//     ]);
+//     for (const productId of allIds) {
+//       const loaded = loadedStock[productId] ?? 0;
+//       const unloaded = unloadedStock[productId] ?? 0;
+//       const sent = sentStock[productId] ?? 0;
+//       const damaged = damageStock[productId] ?? 0;
+//       finalStock[productId] = loaded - (unloaded + sent + damaged);
+//     }
+
+//     let salesFilledBottles = 0;
+//     let salesReturnBottles = 0;
+//     let focBottles = 0;
+//     let mfocBottles = 0;
+//     const salesProducts = {};
+
+//     for (const row of salesRows) {
+//       const salesData = row.data;
+//       const filledQty = salesData["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//       salesFilledBottles += filledQty;
+//       const focQty = salesData["FOC_BOTTLES"] ?? 0;
+//       const mfocQty = salesData["M_FOC_BOTTLES"] ?? 0;
+//       focBottles += focQty;
+//       mfocBottles += mfocQty;
+//       const returnQty = salesData["RETURN_BOTTLES"] ?? 0;
+//       salesReturnBottles += returnQty;
+
+//       const products = salesData["PRODUCTS"];
+//       if (products) {
+//         for (const [productName, productData] of Object.entries(products)) {
+//           const productId = productData["PRODUCT_ID"] ?? "";
+//           const quantity = productData["QUANTITY"] ?? 0;
+//           const focCount = productData["FOC"] ?? 0;
+//           const totalQty = quantity + focCount;
+//           const agreementType = (productData["AGREEMENT_TYPE"] ?? "").toString();
+//           const returnProductId = productData["RETURN_PRODUCT_ID"] ?? "";
+//           if (productId !== "") {
+//             let targetProductId = productId;
+//             const agreementUpper = agreementType.toUpperCase();
+//             if ((agreementUpper === "RETURN" || agreementUpper === "CANCEL") && returnProductId !== "") {
+//               targetProductId = returnProductId;
+//             }
+//             switch (agreementUpper) {
+//               case "NEW":
+//               case "NIL":
+//               case "EXTRA":
+//                 salesProducts[targetProductId] = (salesProducts[targetProductId] ?? 0) - totalQty;
+//                 break;
+//               case "CANCEL":
+//               case "RETURN":
+//                 salesProducts[targetProductId] = (salesProducts[targetProductId] ?? 0) + totalQty;
+//                 break;
+//             }
+//           }
+//         }
+//       }
+
+//       const couponData = salesData["COUPON_DATA"];
+//       if (couponData) {
+//         for (const [couponName, couponInfo] of Object.entries(couponData)) {
+//           const couponQuantity = couponInfo["QUANTITY"] ?? 0;
+//           if (couponName.includes("28 Bottles + Cooler")) {
+//             const targetProductId = "1747819277742";
+//             salesProducts[targetProductId] = (salesProducts[targetProductId] ?? 0) - couponQuantity;
+//           }
+//         }
+//       }
+//     }
+
+//     if (filledBottleId !== null) {
+//       finalStock[filledBottleId] = (finalStock[filledBottleId] ?? 0) - (salesFilledBottles + focBottles + mfocBottles);
+//     }
+//     if (emptyBottleId !== null) {
+//       finalStock[emptyBottleId] = (finalStock[emptyBottleId] ?? 0) + salesReturnBottles - totalFocDeduction;
+//     }
+//     for (const [productId, calculatedQuantity] of Object.entries(salesProducts)) {
+//       finalStock[productId] = (finalStock[productId] ?? 0) + calculatedQuantity;
+//     }
+
+//     // WRITE — Firestore (unchanged)
+//     const batch = db.batch();
+//     const mainDocUpdate = {};
+//     if (filledBottleId !== null && filledBottleId in finalStock) {
+//       mainDocUpdate["FILLED_FIVE_GALLON_BOTTLE_STOCK"] = finalStock[filledBottleId];
+//     }
+//     if (emptyBottleId !== null && emptyBottleId in finalStock) {
+//       mainDocUpdate["EMPTY_FIVE_GALLON_BOTTLE_STOCK"] = finalStock[emptyBottleId];
+//     }
+//     if (Object.keys(mainDocUpdate).length > 0) {
+//       batch.update(db.collection("STOCKS").doc(stockDocId), mainDocUpdate);
+//     }
+
+//     const productDocIdMap = await buildProductDocIdMap("READ PRODUCTS map (exec)", stockDocId);
+//     for (const productId of Object.keys(finalStock)) {
+//       const productDocId = productDocIdMap[productId];
+//       if (productDocId) {
+//         batch.update(
+//           db.collection("STOCKS").doc(stockDocId).collection("PRODUCTS").doc(productDocId),
+//           { STOCK: finalStock[productId], LAST_UPDATE: Timestamp.now() }
+//         );
+//       }
+//     }
+
+//     await batch.commit();
+//     console.log("Sender stock (executive) calculated and updated successfully.");
+//   } catch (e) {
+//     console.log(`Error in decrementSenderStockExecutive: ${e}`);
+//   }
+// }
+
+// // ═══════════════════════════════════════════════════════════════════════
+// // 4) decrementSenderStockRegion
+// // ═══════════════════════════════════════════════════════════════════════
+// async function decrementSenderStockRegionTest(regionId) {
+//   try {
+//     console.log(`decrementSenderStockRegion called with regionId: ${regionId}`);
+//     const apiStartTime = Date.now();
+//     const { startDate, endDate } = getTodayRange();
+
+//     const inventoryInStock = {};
+//     const inventoryOutStock = {};
+//     const sentStock = {};
+//     const receivedStock = {};
+//     const loadedStock = {};
+//     const unloadedStock = {};
+//     const damageStock = {};
+//     let filledBottleId = null;
+//     let emptyBottleId = null;
+
+//     const [
+//       inventoryInRows,
+//       inventoryOutRows,
+//       sentRows,
+//       receivedRows,
+//       loadedRows,
+//       unloadedRows,
+//       damageRows,
+//     ] = await Promise.all([
+//       queryTopLevelLatestParsed(
+//         "READ inventoryIn (region)", "STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest",
+//         `JSON_VALUE(data,'$.REGION_ID')=@regionId AND JSON_VALUE(data,'$.INVENTORY_STATUS')='Inventory In'`,
+//         { regionId }
+//       ),
+//       queryTopLevelLatestParsed(
+//         "READ inventoryOut (region)", "STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest",
+//         `JSON_VALUE(data,'$.REGION_ID')=@regionId AND JSON_VALUE(data,'$.INVENTORY_STATUS')='OUT'`,
+//         { regionId }
+//       ),
+//       queryTopLevelLatestParsed(
+//         "READ sent (region)", "STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest",
+//         `JSON_VALUE(data,'$.REGION_ID')=@regionId AND JSON_VALUE(data,'$.TRANSFER_STATUS')='Approved'
+//          AND JSON_VALUE(data,'$.TRANSFER_TYPE')='LOADED' AND JSON_VALUE(data,'$.TYPE')='wareHouse'`,
+//         { regionId }
+//       ),
+//       queryTopLevelLatestParsed(
+//         "READ received (region)", "STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest",
+//         `JSON_VALUE(data,'$.TRANSFER_TO_ID')=@regionId AND JSON_VALUE(data,'$.TRANSFER_STATUS')='Approved'
+//          AND JSON_VALUE(data,'$.TRANSFER_TYPE')='LOADED' AND JSON_VALUE(data,'$.TYPE')='wareHouse'`,
+//         { regionId }
+//       ),
+//       queryTopLevelLatestParsed(
+//         "READ loaded (region)", "STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest",
+//         `JSON_VALUE(data,'$.TRANSFER_STATUS')='Approved' AND JSON_VALUE(data,'$.TRANSFER_TYPE')='LOADED'
+//          AND JSON_VALUE(data,'$.REGION_ID')=@regionId
+//          AND JSON_VALUE(data,'$.ADDED_BY_TYPE') IN ('Store Operator','Store Manager')
+//          AND JSON_VALUE(data,'$.TRANSFER_TO') IN ('Route','Sales Executive')`,
+//         { regionId }
+//       ),
+//       queryTopLevelLatestParsed(
+//         "READ unloaded (region)", "STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest",
+//         `JSON_VALUE(data,'$.TRANSFER_STATUS')='Approved' AND JSON_VALUE(data,'$.TRANSFER_TYPE')='UNLOADED'
+//          AND JSON_VALUE(data,'$.REGION_ID')=@regionId
+//          AND JSON_VALUE(data,'$.ADDED_BY_TYPE') IN ('Store Operator','Store Manager')
+//          AND JSON_VALUE(data,'$.TRANSFER_TO') IN ('Route','Sales Executive')`,
+//         { regionId }
+//       ),
+//       // NOTE: original DAMAGE read here is against STOCK_TRANSFER (TRANSFER_TYPE='DAMAGE'),
+//       // NOT the MARK_DAMAGE collection — kept exactly as in the original.
+//       queryTopLevelLatestParsed(
+//         "READ damage (region)", "STOCK_TRANSFER", "STOCK_TRANSFER_raw_latest",
+//         `JSON_VALUE(data,'$.REGION_ID')=@regionId AND JSON_VALUE(data,'$.TRANSFER_TYPE')='DAMAGE'`,
+//         { regionId }
+//       ),
+//     ]);
+
+//     console.log(`TIME DIFF | decrementSenderStockRegion reads = ${Date.now() - apiStartTime} ms`);
+//     console.log(`Damage Query Count: ${damageRows.length} | regionId: ${regionId}`);
+
+//     function processStock(rows, stockMap) {
+//       for (const row of rows) {
+//         const data = row.data;
+//         const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+//         const filledId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//         if (filledId !== "") {
+//           stockMap[filledId] = (stockMap[filledId] ?? 0) + filledQty;
+//           if (filledBottleId === null) filledBottleId = filledId;
+//         }
+//         const emptyQty = data["EMPTY_FIVE_GALLON_BOTTLE"] ?? 0;
+//         const emptyId = data["EMPTY_FIVE_GALLON_BOTTLE_ID"] ?? "";
+//         if (emptyId !== "") {
+//           stockMap[emptyId] = (stockMap[emptyId] ?? 0) + emptyQty;
+//           if (emptyBottleId === null) emptyBottleId = emptyId;
+//         }
+//         const otherProducts = data["OTHER_PRODUCTS"];
+//         if (Array.isArray(otherProducts)) {
+//           for (const p of otherProducts) {
+//             const productId = p["productId"] ?? "";
+//             const qty = p["quantity"] ?? 0;
+//             if (productId !== "") stockMap[productId] = (stockMap[productId] ?? 0) + qty;
+//           }
+//         }
+//       }
+//     }
+
+//     processStock(inventoryInRows, inventoryInStock);
+//     processStock(inventoryOutRows, inventoryOutStock);
+//     processStock(sentRows, sentStock);
+//     processStock(receivedRows, receivedStock);
+//     processStock(loadedRows, loadedStock);
+//     processStock(unloadedRows, unloadedStock);
+//     processStock(damageRows, damageStock);
+
+//     console.log(`Damage Stock Map: ${JSON.stringify(damageStock)}`);
+
+//     // ─── MAIN REGION STOCK DOC — BigQuery lookup, Firestore write ────
+//     const mainRegionRows = await queryTopLevelLatestParsed(
+//       "READ region main STOCKS doc", "STOCKS", "STOCKS_raw_latest",
+//       `JSON_VALUE(data,'$.TYPE_ID')=@regionId AND JSON_VALUE(data,'$.TYPE')='WAREHOUSE'`,
+//       { regionId }
+//     );
+
+//     if (mainRegionRows.length === 0) {
+//       console.log(`No main STOCK document found for region ${regionId}`);
+//       return;
+//     }
+
+//     const mainRegionStockDocId = mainRegionRows[0].documentId;
+//     const batch = db.batch();
+//     const mainDocUpdate = {};
+
+//     if (filledBottleId !== null) {
+//       const invIn = inventoryInStock[filledBottleId] ?? 0;
+//       const invOut = inventoryOutStock[filledBottleId] ?? 0;
+//       const received = receivedStock[filledBottleId] ?? 0;
+//       const sent = sentStock[filledBottleId] ?? 0;
+//       const loaded = loadedStock[filledBottleId] ?? 0;
+//       const unloaded = unloadedStock[filledBottleId] ?? 0;
+//       const newFilled = invIn + received + unloaded - (invOut + sent + loaded);
+//       mainDocUpdate["FILLED_FIVE_GALLON_BOTTLE_STOCK"] = newFilled;
+//       console.log(`Filled Stock Final: ${newFilled}`);
+//     }
+
+//     if (emptyBottleId !== null) {
+//       const invIn = inventoryInStock[emptyBottleId] ?? 0;
+//       const invOut = inventoryOutStock[emptyBottleId] ?? 0;
+//       const received = receivedStock[emptyBottleId] ?? 0;
+//       const sent = sentStock[emptyBottleId] ?? 0;
+//       const loaded = loadedStock[emptyBottleId] ?? 0;
+//       const unloaded = unloadedStock[emptyBottleId] ?? 0;
+//       const newEmpty = invIn + received + unloaded - (invOut + sent + loaded);
+//       mainDocUpdate["EMPTY_FIVE_GALLON_BOTTLE_STOCK"] = newEmpty;
+//       console.log(`Empty Stock Final: ${newEmpty}`);
+//     }
+
+//     mainDocUpdate["LAST_UPDATED"] = Timestamp.now();
+
+//     if (Object.keys(mainDocUpdate).length > 0) {
+//       batch.update(db.collection("STOCKS").doc(mainRegionStockDocId), mainDocUpdate);
+//     }
+
+//     // ─── OTHER PRODUCTS — ONE BigQuery query instead of N Firestore lookups ──
+//     const productDocIdMap = await buildProductDocIdMap("READ PRODUCTS map (region)", mainRegionStockDocId);
+
+//     const productIds = new Set([
+//       ...Object.keys(inventoryInStock),
+//       ...Object.keys(inventoryOutStock),
+//       ...Object.keys(receivedStock),
+//       ...Object.keys(sentStock),
+//       ...Object.keys(loadedStock),
+//       ...Object.keys(unloadedStock),
+//       ...Object.keys(damageStock),
+//     ]);
+
+//     for (const productId of productIds) {
+//       const productDocId = productDocIdMap[productId];
+//       if (!productDocId) continue;
+
+//       const damage = damageStock[productId] ?? 0;
+//       let newStock;
+
+//       if (damage > 0) {
+//         // keep current STOCK value for damaged products (matches original: read current, don't recompute)
+//         const currentRows = await querySubLatestParsed(
+//           "READ current product stock (region damage)",
+//           "STOCKS_PRODUCTS_SUB_raw_changelog",
+//           mainRegionStockDocId,
+//           `document_id = @productDocId`,
+//           { productDocId },
+//           { productDocId: "STRING" }
+//         );
+//         const currentStock = currentRows[0]?.data?.["STOCK"] ?? 0;
+//         newStock = currentStock;
+//         console.log(`Product ${productId} — damage product | keeping currentStock: ${currentStock}`);
+//       } else {
+//         const invIn = inventoryInStock[productId] ?? 0;
+//         const invOut = inventoryOutStock[productId] ?? 0;
+//         const received = receivedStock[productId] ?? 0;
+//         const sent = sentStock[productId] ?? 0;
+//         const loaded = loadedStock[productId] ?? 0;
+//         const unloaded = unloadedStock[productId] ?? 0;
+//         newStock = invIn + received + unloaded - (invOut + sent + loaded);
+//         console.log(`Product ${productId} — normal calc | newStock: ${newStock}`);
+//       }
+
+//       batch.update(
+//         db.collection("STOCKS").doc(mainRegionStockDocId).collection("PRODUCTS").doc(productDocId),
+//         { STOCK: newStock, LAST_UPDATE: Timestamp.now() }
+//       );
+//     }
+
+//     await batch.commit();
+//     console.log("Region stock calculated and updated successfully.");
+//   } catch (e) {
+//     console.log(`Error in decrementSenderStockRegion: ${e}`);
+//   }
+// }
+
+// module.exports = incrementReceiverStockDriverTest;

@@ -1,6 +1,23 @@
+const fetchReActiveReportBigQuery = require('./admin/fetchReActiveReportBigQuery');
+const { fetchRouteDetailsOverviewBigQuery } = require('./admin/fetchRouteDetailsOverviewBigQuery');
+const fetchDsrClearanceReportBigQuery = require('./admin/fetchDsrClearanceReportBigQuery');
+const fetchCancelledDsrReportBigQuery = require('./admin/fetchCancelledDsrReportBigQuery');
 const { fetchExistingCustomersBigQuery } = require("./admin/fetchExistingCustomersBigQuery");
+const { fetchFocRequestReportBigQuery } = require("./admin/fetchFocRequestReportBigQuery");
+const { fetchFocRequestReportBigQueryGM } = require("./general_manager/fetchFocRequestReportBigQueryGM");
+const { fetchFocRequestReportBigQueryBM } = require("./branch_manager/fetchFocRequestReportBigQueryBM");
+const { fetchPriceRequestReportBigQuery } = require("./admin/fetchPriceRequestReportBigQuery");
+const { fetchPriceRequestReportBigQueryGM } = require("./general_manager/fetchPriceRequestReportBigQueryGM");
+const { fetchPriceRequestReportBigQueryBM } = require("./branch_manager/fetchPriceRequestReportBigQueryBM");
 const ExcelJS = require('exceljs');
 const fetchCustomerConsumptionBigQuery = require('./admin/fetchCustomerConsumptionBigQuery');
+const fetchShiftedCustomersBigQuery = require('./admin/fetchShiftedCustomersBigQuery');
+const fetchNewEnquiriesBigQuery = require('./admin/fetchNewEnquiriesBigQuery');
+const fetchAllCustomersBigQuery = require('./admin/fetchAllCustomersBigQuery');
+const fetchDepositReportBigQuery = require('./admin/fetchDepositReportBigQuery');
+const { generateDepositReportExcel } = require('./admin/adminDepositReportExcel');
+const { searchCustomersBigQuery } = require('./admin/adminCustomerController');
+const { searchStaffBigQuery } = require('./admin/adminStaffController');
 const express = require("express");
 const path = require("path");
 require('dotenv').config({ path: path.join(__dirname, '.env') });
@@ -36,7 +53,6 @@ const depositReportExcel = require("./deposit-report-excel");
 const shiftedCustomerReportExcel = require("./shifted-customer-report-excel");
 const newEnquiriesReportExcel = require("./new-enquiries-report-excel");
 const couponCustomerReportExcel = require("./coupon-customer-report-excel");
-const allCustomersRouter = require('./all-customers-report');
 const fetchSeOrRouteSalesReportForCashier = require("./cashier_region_sale_report/fetchSeOrRouteSalesReportForCashier");
 const fetchSeOrRouteSalesReportForHeadCashier = require("./head_cashier_total_sales_report/fetchSeOrRouteSalesReportForHeadCashier");
 const fetchTotalProductsFromTotalSalesForHC = require("./head_cashier_total_sales_report/fetchTotalProductsFromTotalSalesForHC");
@@ -65,11 +81,15 @@ const customerComplaintsExcel = require("./customer-complaints-report-excel");
 const fetchRegionSalesCashSheetSummaryData = require("./cashier_region_report_excel_pdf/downloadRegionSalesReportCashSheetExcel");
 const fetchRegionSalesReportData = require("./cashier_region_report_excel_pdf/downloadRegionSalesReportExcel");
 const companyAdjustmentExcelReport = require("./company-adjustment-report-excel");
+const adminPriceRequestReportExcel = require("./admin/adminPriceRequestReportExcel");
+const adminFocRequestReportExcel = require("./admin/adminFocRequestReportExcel");
 const enquiryReportExcel = require("./new-enquiry-excel");
-const phoneOrderReportExcel = require("./phone-order-report-excel");
+const enquiryReportExcelBQ = require("./new-enquiry-excel-bq");
+const phoneOrderReportExcel = require("./phone-order-report-excel-bq");
 const sameCustomerReportExcel = require("./same-customer-report-excel");
 const fetchDeliveryOrderReport = require("./store_manager/fetchDeliveryOrderReport");
 const downloadDeliveryOrderReportExcel = require("./store_manager/downloadDeliveryOrderReportExcel");
+const downloadTransferReportExcel = require("./store_manager/downloadTransferReportExcel");
 const updateAgreementReportExcel = require("./update-agreement-report-excel");
 const dsrClearanceExcelAdmin = require("./dsr-clearance-excel");
 const customerCareActivitiesReportExcel = require("./customer-care-activities-report-excel");
@@ -125,7 +145,15 @@ const { fetchActivitiesBigQuery } = require("./admin/fetchActivitiesBigQuery");
 const { fetchPendingTasksBigQuery } = require("./admin/fetchPendingTasksBigQuery");
 const { fetchTicketCountsBigQuery } = require("./admin/fetchTicketCountsBigQuery");
 const fetchServiceAgreementsBigQuery = require("./admin/fetchServiceAgreementsBigQuery");
+const fetchServiceReportBigQuery = require("./admin/fetchServiceReportBigQuery");
+const fetchAdminRoutesBigQuery = require("./admin/fetchAdminRoutesBigQuery");
+const fetchComplaintReportBigQuery = require("./admin/fetchComplaintReportBigQuery");
+
+const fetchAllStaffBigQuery = require("./admin/fetchStaffReportFromBigQuery");
+const { generateStaffReportExcel } = require("./admin/adminstaffExcel");
 const fetchCompanyAdjustmentReportBigQuery = require("./admin/fetchCompanyAdjustmentReportBigQuery");
+const fetchLostAdjustmentReportBigQuery = require("./admin/fetchLostAdjustmentReportBigQuery");
+const fetchPerformanceReportBigQuery = require("./admin/fetchPerformanceReportBigQuery");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
 const incrementReceiverStockDriverTest = require("./Driver-StockUpdating-Testing/incrementReceiverStockDriver-Test");
@@ -139,9 +167,9 @@ const creditSettlementReportExcelBM = require("./branch_manager/credit_settlemen
 const settlementReportExcelHC = require("./head_cashier/settlement_report_excel_HC");
 const creditSettlementReportExcelHC = require("./head_cashier/credit_settlement_report_excel_HC");
 const fetchSalesReport = require("./salesMan/fetchSalesReport");
-const fetchCreditAmount = require("./salesMan/fetchCreditAmount"); 
-const getDriverStockHome = require("./salesMan/getDriverStockHome"); 
-const fetchServiceAgreementsForSalesMan = require("./salesMan/fetchServiceAgreementsForSalesMan"); 
+const fetchCreditAmount = require("./salesMan/fetchCreditAmount");
+const getDriverStockHome = require("./salesMan/getDriverStockHome");
+const fetchServiceAgreementsForSalesMan = require("./salesMan/fetchServiceAgreementsForSalesMan");
 
 
 console.log("fetchSalesReport:", typeof fetchSalesReport);
@@ -168,9 +196,9 @@ app.post("/api/fetch-credit-settlement-report", fetchCreditSettlementGm);
 app.post("/api/increment-receiver-stock-driver-test", incrementReceiverStockDriverTest);
 app.post("/api/increment-in-stock-executive-test", incrementInStockExecutiveTest);
 app.post("/api/fetch-sales-report", fetchSalesReport);
-app.post("/api/fetch-credit-amount", fetchCreditAmount); 
+app.post("/api/fetch-credit-amount", fetchCreditAmount);
 app.post("/api/get-driver-stock-home", getDriverStockHome);
-app.post("/api/fetch-service-agreements-salesman", fetchServiceAgreementsForSalesMan); 
+app.post("/api/fetch-service-agreements-salesman", fetchServiceAgreementsForSalesMan);
 
 
 app.use(compression({
@@ -182,7 +210,7 @@ app.use(compression({
 
 app.use(express.json(
 
-  
+
 ));
 
 app.get("/api/today-delivery-overview", async (req, res) => {
@@ -279,6 +307,7 @@ app.use("/api/lost-adjustment/report", lostAdjustmentReportExcel);
 app.use("/api/company-adjustment/report", companyAdjustmentExcelReport);
 app.use("/api/customer-complaints/report", customerComplaintsExcel);
 app.use("/api/enquiries/report", enquiryReportExcel);
+app.use("/api/enquiries-bq/report", enquiryReportExcelBQ);
 app.use("/api/phone-orders/report", phoneOrderReportExcel);
 app.use("/api/same-customers/report", sameCustomerReportExcel);
 app.use("/api/update-agreement/report", updateAgreementReportExcel);
@@ -289,9 +318,9 @@ app.use("/api/activities/report", customerCareActivitiesReportExcel);
 app.use("/api/price-foc", priceFocExcel);
 app.use("/api/price-foc-gm", priceFocExcelGM);//sreerag
 app.use("/api/price-foc-admin", priceFocExcelAdmin);
+app.use("/api/admin/price-request-report", adminPriceRequestReportExcel);
+app.use("/api/admin/foc-request-report", adminFocRequestReportExcel);
 
-// Mount under /api/admin
-app.use('/api/admin', allCustomersRouter);
 app.use("/api/settlement-report", settlementReportExcelGM);
 app.use("/api/general-manager/settlement-report", settlementReportExcelGM);
 app.use("/api/branch-manager/settlement-report", settlementReportExcelBM);
@@ -305,13 +334,30 @@ app.post("/api/increment-receiver-stock-driver", (req, res) => incrementReceiver
 app.post("/api/approve-executive-coupon-transfer", (req, res) => couponStockTransfer.approveExecutiveCouponTransfer(req, res));
 app.post("/api/approve-driver-coupon-transfer", (req, res) => couponStockTransfer.approveDriverCouponTransfer(req, res));
 app.post("/api/approve-salesman-coupon-transfer", (req, res) => couponStockTransfer.approveSalesmanCouponTransfer(req, res));
+app.get("/count-stocks", async (req, res) => {
+  try {
+    const result = await countStocksAndSubs();
+
+    res.json({
+      success: true,
+      result: result,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message,
+    });
+  }
+});
 app.post("/api/increment-in-stock-executive", async (req, res) => {
   try {
-    await incrementInStockExecutive(req.body);
-    return res.status(200).json({ message: "Stock updated successfully." });
+    await incrementInStockExecutive(req, res);
+
   } catch (e) {
     console.log(`Error in increment-in-stock-executive route: ${e}`);
-    return res.status(500).json({ message: e.message || "Internal server error." });
+    if (!res.headersSent) {
+      return res.status(500).json({ message: e.message || "Internal server error." });
+    }
   }
 });
 app.get("/api/delivery-order-report/data", async (req, res) => {
@@ -348,6 +394,8 @@ app.get("/api/delivery-order-report/data", async (req, res) => {
   }
 });
 app.get("/api/delivery-order-report/excel-direct", downloadDeliveryOrderReportExcel);
+app.get("/api/store-manager/transfer-report/excel-direct", downloadTransferReportExcel);
+app.get("/api/transfer-report/excel-direct", downloadTransferReportExcel);
 
 
 
@@ -2176,350 +2224,1102 @@ app.post("/api/admin/fetch-pending-tasks-bigquery", fetchPendingTasksBigQuery);
 app.get("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
 app.post("/api/admin/fetch-ticket-counts-bigquery", fetchTicketCountsBigQuery);
 
-app.get("/api/admin/company-adjustment-report-bigquery", async (req, res) => {
-    try {
-        const result = await fetchCompanyAdjustmentReportBigQuery({
-            ...req.query,
-            ...req.body,
-        });
-        res.status(200).json(result);
-    } catch (error) {
-        console.error("Error in company adjustment report BigQuery:", error);
-        if (!res.headersSent) {
-            res.status(500).json({ success: false, message: error.message });
-        }
+app.get("/api/admin/staff-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchAllStaffBigQuery(req.query);
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in staff report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
     }
+  }
+});
+app.post("/api/admin/staff-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchAllStaffBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in staff report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.all("/api/admin/staff-report-bigquery/excel", generateStaffReportExcel);
+
+app.get("/api/admin/company-adjustment-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchCompanyAdjustmentReportBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in company adjustment report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
 });
 app.post("/api/admin/company-adjustment-report-bigquery", async (req, res) => {
-    try {
-        const result = await fetchCompanyAdjustmentReportBigQuery({
-            ...req.query,
-            ...req.body,
-        });
-        res.status(200).json(result);
-    } catch (error) {
-        console.error("Error in company adjustment report BigQuery:", error);
-        if (!res.headersSent) {
-            res.status(500).json({ success: false, message: error.message });
-        }
+  try {
+    const result = await fetchCompanyAdjustmentReportBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in company adjustment report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
     }
+  }
+});
+
+app.get("/api/admin/lost-adjustment-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchLostAdjustmentReportBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in lost adjustment report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/admin/lost-adjustment-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchLostAdjustmentReportBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in lost adjustment report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.all("/api/admin/lost-adjustment-report-bigquery/excel", async (req, res) => {
+  try {
+    const params = { ...(req.query || {}), ...(req.body || {}) };
+    const result = await fetchLostAdjustmentReportBigQuery({
+      ...params,
+      isExport: true,
+    });
+
+    const excelDataList = result.data || [];
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Lost Adjustment Report");
+
+    const pick = (obj, keys) => {
+      for (const k of keys) {
+        if (obj && obj[k] !== undefined && obj[k] !== null && obj[k] !== "") {
+          return obj[k];
+        }
+      }
+      return undefined;
+    };
+
+    const pickStr = (obj, keys) => {
+      const v = pick(obj, keys);
+      return v === undefined ? "-" : String(v).trim();
+    };
+
+    const fmtDate = (dLike) => {
+      if (!dLike) return "-";
+      let d;
+      if (typeof dLike === "object") {
+        if (typeof dLike.toDate === "function") {
+          d = dLike.toDate();
+        } else if (dLike._seconds !== undefined) {
+          d = new Date(Number(dLike._seconds) * 1000);
+        } else if (dLike.seconds !== undefined) {
+          d = new Date(Number(dLike.seconds) * 1000);
+        } else if (dLike._nanoseconds !== undefined && dLike._seconds === undefined) {
+          d = new Date(Math.floor(Number(dLike._nanoseconds) / 1000000));
+        }
+      }
+      if (!d) {
+        if (typeof dLike === "number" || (typeof dLike === "string" && /^\d+$/.test(dLike))) {
+          const num = Number(dLike);
+          d = new Date(num < 10000000000 ? num * 1000 : num);
+        } else {
+          d = new Date(dLike);
+        }
+      }
+      if (!d || isNaN(d.getTime())) return "-";
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const yyyy = d.getFullYear();
+      let hours = d.getHours();
+      const minutes = String(d.getMinutes()).padStart(2, "0");
+      const ampm = hours >= 12 ? "PM" : "AM";
+      hours = hours % 12;
+      if (hours === 0) hours = 12;
+      return `${dd}-${mm}-${yyyy} ${String(hours).padStart(2, "0")}:${minutes} ${ampm}`;
+    };
+
+    sheet.columns = [
+      { header: "SL", key: "sl", width: 8 },
+      { header: "Date & Time", key: "dateTime", width: 22 },
+      { header: "Region", key: "region", width: 18 },
+      { header: "Route", key: "route", width: 14 },
+      { header: "Staff Type", key: "staffType", width: 18 },
+      { header: "Staff Name", key: "staffName", width: 22 },
+      { header: "Customer Type", key: "customerType", width: 20 },
+      { header: "Customer Name", key: "customerName", width: 24 },
+      { header: "Customer Code/ID", key: "customerId", width: 18 },
+      { header: "Phone Number", key: "phone", width: 18 },
+      { header: "Service Day", key: "serviceDay", width: 18 },
+      { header: "Product", key: "product", width: 24 },
+      { header: "Quantity", key: "quantity", width: 14 },
+    ];
+
+    sheet.getRow(1).eachCell((cell) => {
+      cell.font = { bold: true };
+      cell.alignment = { vertical: "middle", horizontal: "center" };
+    });
+
+    let slCount = 1;
+    excelDataList.forEach((doc) => {
+      const serviceDayRaw = pick(doc, ["DELIVERY_DAY", "DELIVERY_DAYS", "SERVICE_DAY", "SERVICE_DAYS", "serviceDay"]);
+      let serviceDayStr = "-";
+      if (Array.isArray(serviceDayRaw)) {
+        serviceDayStr = serviceDayRaw.filter(Boolean).join(", ");
+      } else if (serviceDayRaw) {
+        if (typeof serviceDayRaw === "string" && serviceDayRaw.startsWith("[")) {
+          try {
+            const parsed = JSON.parse(serviceDayRaw);
+            if (Array.isArray(parsed)) serviceDayStr = parsed.join(", ");
+            else serviceDayStr = String(serviceDayRaw);
+          } catch (e) {
+            serviceDayStr = String(serviceDayRaw);
+          }
+        } else {
+          serviceDayStr = String(serviceDayRaw);
+        }
+      }
+
+      const dateTimeStr = fmtDate(pick(doc, ["CREATED_AT", "CREATED_AT_MILLIS", "TIME_MILLIS", "ADDED_DATE", "ADDED_DATE_MILLIS", "DATE"]));
+
+      const rawProducts = doc.LOST_PRODUCTS_NOT_GIVEN || doc.LOST_PRODUCTS || doc.PRODUCTS;
+      let productList = [];
+      if (rawProducts && typeof rawProducts === "object") {
+        if (Array.isArray(rawProducts)) {
+          productList = rawProducts;
+        } else {
+          productList = Object.entries(rawProducts).map(([key, val]) => ({
+            PRODUCT_ID: key,
+            ...(typeof val === "object" ? val : { PRODUCT_NAME: key, QUANTITY: val }),
+          }));
+        }
+      }
+
+      const custCode = pick(doc, ["CUSTOMER_CODE", "customerCode"]);
+      const custId = pick(doc, ["CUSTOMER_ID", "customerId"]);
+      const customerCodeOrId = (custCode && String(custCode).trim() !== "" && String(custCode).trim() !== "-")
+        ? String(custCode).trim()
+        : (custId && String(custId).trim() !== "" && String(custId).trim() !== "-" ? String(custId).trim() : "-");
+
+      if (productList.length === 0) {
+        sheet.addRow({
+          sl: slCount++,
+          dateTime: dateTimeStr,
+          region: pickStr(doc, ["REGION", "region"]),
+          route: pickStr(doc, ["ROUTE_NUMBER", "ROUTE", "route"]),
+          staffType: pickStr(doc, ["ADDED_ADMIN_TYPE", "STAFF_TYPE", "staffType", "staff"]),
+          staffName: pickStr(doc, ["ADDED_BY_NAME", "SALES_EXECUTIVE", "STAFF_NAME", "staffName"]),
+          customerType: pickStr(doc, ["CUSTOMER_CATEGORY", "CUSTOMER_TYPE", "customerType"]),
+          customerName: pickStr(doc, ["CUSTOMER_NAME", "customerName"]),
+          customerId: customerCodeOrId,
+          phone: pickStr(doc, ["CUSTOMER_PHONE", "PHONE_NUMBER", "phoneNumber"]),
+          serviceDay: serviceDayStr,
+          product: "-",
+          quantity: "-",
+        });
+      } else {
+        productList.forEach((prod, pIdx) => {
+          sheet.addRow({
+            sl: pIdx === 0 ? slCount++ : "",
+            dateTime: pIdx === 0 ? dateTimeStr : "",
+            region: pIdx === 0 ? pickStr(doc, ["REGION", "region"]) : "",
+            route: pIdx === 0 ? pickStr(doc, ["ROUTE_NUMBER", "ROUTE", "route"]) : "",
+            staffType: pIdx === 0 ? pickStr(doc, ["ADDED_ADMIN_TYPE", "STAFF_TYPE", "staffType", "staff"]) : "",
+            staffName: pIdx === 0 ? pickStr(doc, ["ADDED_BY_NAME", "SALES_EXECUTIVE", "STAFF_NAME", "staffName"]) : "",
+            customerType: pIdx === 0 ? pickStr(doc, ["CUSTOMER_CATEGORY", "CUSTOMER_TYPE", "customerType"]) : "",
+            customerName: pIdx === 0 ? pickStr(doc, ["CUSTOMER_NAME", "customerName"]) : "",
+            customerId: pIdx === 0 ? customerCodeOrId : "",
+            phone: pIdx === 0 ? pickStr(doc, ["CUSTOMER_PHONE", "PHONE_NUMBER", "phoneNumber"]) : "",
+            serviceDay: pIdx === 0 ? serviceDayStr : "",
+            product: pickStr(prod, ["PRODUCT_NAME", "productName", "PRODUCT_ID", "name"]),
+            quantity: Number(pick(prod, ["QUANTITY", "quantity", "NOT_GIVEN_QUANTITY"])) || 0,
+          });
+        });
+      }
+    });
+
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      "attachment; filename=" + "Lost_Adjustment_Report.xlsx"
+    );
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in lost adjustment report BigQuery Excel export:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+
+// ================= PERFORMANCE REPORT BIGQUERY =================
+app.get("/api/admin/performance-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPerformanceReportBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in performance report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/admin/performance-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPerformanceReportBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in performance report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.all("/api/admin/performance-report-bigquery/excel", async (req, res) => {
+  try {
+    const params = { ...(req.query || {}), ...(req.body || {}) };
+    const result = await fetchPerformanceReportBigQuery({
+      ...params,
+      isExport: true,
+    });
+
+    const data = result.data || [];
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Performance Report");
+
+    // Collect all distinct product names and coupon categories
+    const uniquePetSet = new Set();
+    const uniqueOneTimeSet = new Set();
+    const uniqueCouponSet = new Set();
+    const uniqueAccessorySet = new Set();
+
+    data.forEach((item) => {
+      if (item.petProducts) Object.keys(item.petProducts).forEach((k) => uniquePetSet.add(k));
+      if (item.oneTimeSaleProducts) Object.keys(item.oneTimeSaleProducts).forEach((k) => uniqueOneTimeSet.add(k));
+      if (item.couponCategories) Object.keys(item.couponCategories).forEach((k) => uniqueCouponSet.add(k));
+      if (item.accessoriesProducts) Object.keys(item.accessoriesProducts).forEach((k) => uniqueAccessorySet.add(k));
+    });
+
+    const petCols = uniquePetSet.size > 0 ? Array.from(uniquePetSet).sort() : ["Product"];
+    const oneTimeCols = uniqueOneTimeSet.size > 0 ? Array.from(uniqueOneTimeSet).sort() : ["Product"];
+    const couponCols = uniqueCouponSet.size > 0 ? Array.from(uniqueCouponSet).sort() : ["Coupon Category"];
+    const accessoryCols = uniqueAccessorySet.size > 0 ? Array.from(uniqueAccessorySet).sort() : ["Product"];
+
+    const petStart = 6;
+    const petEnd = petStart + petCols.length - 1;
+    const oneTimeStart = petEnd + 1;
+    const oneTimeEnd = oneTimeStart + oneTimeCols.length - 1;
+    const couponStart = oneTimeEnd + 1;
+    const couponEnd = couponStart + couponCols.length - 1;
+    const accStart = couponEnd + 1;
+    const accEnd = accStart + accessoryCols.length - 1;
+    const totalCols = accEnd;
+
+    // 1. TITLE ROW
+    sheet.mergeCells(1, 1, 1, totalCols);
+    const titleCell = sheet.getCell(1, 1);
+    titleCell.value = "Performance Report (Detailed)";
+    titleCell.font = { bold: true, size: 14 };
+    titleCell.alignment = { horizontal: "center", vertical: "middle" };
+
+    // 2. TOP HEADER ROW
+    sheet.mergeCells(2, 1, 3, 1);
+    sheet.getCell(2, 1).value = "DATE";
+    sheet.mergeCells(2, 2, 3, 2);
+    sheet.getCell(2, 2).value = "Staff Type";
+    sheet.mergeCells(2, 3, 3, 3);
+    sheet.getCell(2, 3).value = "Staff Name";
+    sheet.mergeCells(2, 4, 2, 5);
+    sheet.getCell(2, 4).value = "Total New Customer Count";
+
+    if (petEnd >= petStart) {
+      sheet.mergeCells(2, petStart, 2, petEnd);
+      sheet.getCell(2, petStart).value = "PET";
+    }
+    if (oneTimeEnd >= oneTimeStart) {
+      sheet.mergeCells(2, oneTimeStart, 2, oneTimeEnd);
+      sheet.getCell(2, oneTimeStart).value = "One Time Sale";
+    }
+    if (couponEnd >= couponStart) {
+      sheet.mergeCells(2, couponStart, 2, couponEnd);
+      sheet.getCell(2, couponStart).value = "Coupons";
+    }
+    if (accEnd >= accStart) {
+      sheet.mergeCells(2, accStart, 2, accEnd);
+      sheet.getCell(2, accStart).value = "Accessories";
+    }
+
+    // 3. SUB-HEADER ROW
+    sheet.getCell(3, 4).value = "5 Gallon Facility";
+    sheet.getCell(3, 5).value = "5 Gallon Deposit";
+
+    petCols.forEach((colName, i) => {
+      sheet.getCell(3, petStart + i).value = colName;
+    });
+    oneTimeCols.forEach((colName, i) => {
+      sheet.getCell(3, oneTimeStart + i).value = colName;
+    });
+    couponCols.forEach((colName, i) => {
+      sheet.getCell(3, couponStart + i).value = colName;
+    });
+    accessoryCols.forEach((colName, i) => {
+      sheet.getCell(3, accStart + i).value = colName;
+    });
+
+    [2, 3].forEach((rowNum) => {
+      const row = sheet.getRow(rowNum);
+      row.font = { bold: true };
+      row.alignment = { horizontal: "center", vertical: "middle" };
+    });
+
+    // 4. DATA ROWS
+    data.forEach((item, rIdx) => {
+      const rowNum = rIdx + 4;
+      let dateStr = "-";
+      if (item.dateString) {
+        const parts = item.dateString.split("-");
+        if (parts.length === 3) {
+          dateStr = `${parts[2]}/${parts[1]}/${parts[0]}`;
+        } else {
+          dateStr = item.dateString;
+        }
+      } else if (item.date) {
+        const d = new Date(item.date);
+        if (!isNaN(d.getTime())) {
+          dateStr = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+        }
+      }
+
+      sheet.getCell(rowNum, 1).value = dateStr;
+      sheet.getCell(rowNum, 2).value = item.staffType || "-";
+      sheet.getCell(rowNum, 3).value = item.staffName || "-";
+      sheet.getCell(rowNum, 4).value = Number(item.fiveGallonFacilityCount) || 0;
+      sheet.getCell(rowNum, 5).value = Number(item.fiveGallonDepositCount) || 0;
+
+      petCols.forEach((colName, i) => {
+        sheet.getCell(rowNum, petStart + i).value = Number(item.petProducts?.[colName]) || 0;
+      });
+      oneTimeCols.forEach((colName, i) => {
+        sheet.getCell(rowNum, oneTimeStart + i).value = Number(item.oneTimeSaleProducts?.[colName]) || 0;
+      });
+      couponCols.forEach((colName, i) => {
+        sheet.getCell(rowNum, couponStart + i).value = Number(item.couponCategories?.[colName]) || 0;
+      });
+      accessoryCols.forEach((colName, i) => {
+        sheet.getCell(rowNum, accStart + i).value = Number(item.accessoriesProducts?.[colName]) || 0;
+      });
+
+      const row = sheet.getRow(rowNum);
+      row.alignment = { horizontal: "center", vertical: "middle" };
+    });
+
+    sheet.getColumn(1).width = 16;
+    sheet.getColumn(2).width = 20;
+    sheet.getColumn(3).width = 24;
+    sheet.getColumn(4).width = 18;
+    sheet.getColumn(5).width = 16;
+    for (let c = 6; c <= totalCols; c++) {
+      sheet.getColumn(c).width = 20;
+    }
+
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      "attachment; filename=Performance_Report_Detailed.xlsx"
+    );
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in performance report BigQuery Excel export:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+
+app.get("/api/admin/foc-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchFocRequestReportBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in FOC request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/admin/foc-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchFocRequestReportBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in FOC request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/admin/foc-request-report-bigquery/excel", (req, res) => adminFocRequestReportExcel.generateFocRequestReportExcel(req, res));
+app.get("/api/admin/foc-request-report/excel", (req, res) => adminFocRequestReportExcel.generateFocRequestReportExcel(req, res));
+app.get("/api/general-manager/foc-request-report-bigquery/excel", (req, res) => adminFocRequestReportExcel.generateFocRequestReportExcel(req, res));
+app.get("/api/gm/foc-request-report-bigquery/excel", (req, res) => adminFocRequestReportExcel.generateFocRequestReportExcel(req, res));
+app.get("/api/branch-manager/foc-request-report-bigquery/excel", (req, res) => adminFocRequestReportExcel.generateFocRequestReportExcel(req, res));
+app.get("/api/bm/foc-request-report-bigquery/excel", (req, res) => adminFocRequestReportExcel.generateFocRequestReportExcel(req, res));
+
+app.get("/api/branch-manager/foc-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchFocRequestReportBigQueryBM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in BM FOC request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/branch-manager/foc-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchFocRequestReportBigQueryBM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in BM FOC request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/bm/foc-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchFocRequestReportBigQueryBM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in BM FOC request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/bm/foc-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchFocRequestReportBigQueryBM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in BM FOC request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/general-manager/foc-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchFocRequestReportBigQueryGM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in GM FOC request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/general-manager/foc-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchFocRequestReportBigQueryGM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in GM FOC request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/gm/foc-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchFocRequestReportBigQueryGM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in GM FOC request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/gm/foc-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchFocRequestReportBigQueryGM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in GM FOC request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/admin/price-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPriceRequestReportBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in Price request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/admin/price-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPriceRequestReportBigQuery({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in Price request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/admin/price-request-report-bigquery/excel", (req, res) => adminPriceRequestReportExcel.generatePriceRequestReportExcel(req, res));
+app.get("/api/admin/price-request-report/excel", (req, res) => adminPriceRequestReportExcel.generatePriceRequestReportExcel(req, res));
+app.get("/api/general-manager/price-request-report-bigquery/excel", (req, res) => adminPriceRequestReportExcel.generatePriceRequestReportExcel(req, res));
+app.get("/api/gm/price-request-report-bigquery/excel", (req, res) => adminPriceRequestReportExcel.generatePriceRequestReportExcel(req, res));
+app.get("/api/branch-manager/price-request-report-bigquery/excel", (req, res) => adminPriceRequestReportExcel.generatePriceRequestReportExcel(req, res));
+app.get("/api/bm/price-request-report-bigquery/excel", (req, res) => adminPriceRequestReportExcel.generatePriceRequestReportExcel(req, res));
+
+app.get("/api/branch-manager/price-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPriceRequestReportBigQueryBM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in BM Price request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/branch-manager/price-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPriceRequestReportBigQueryBM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in BM Price request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/bm/price-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPriceRequestReportBigQueryBM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in BM Price request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/bm/price-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPriceRequestReportBigQueryBM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in BM Price request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/general-manager/price-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPriceRequestReportBigQueryGM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in GM Price request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/general-manager/price-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPriceRequestReportBigQueryGM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in GM Price request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/gm/price-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPriceRequestReportBigQueryGM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in GM Price request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.post("/api/gm/price-request-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchPriceRequestReportBigQueryGM({
+      ...req.query,
+      ...req.body,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in GM Price request report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
 });
 
 app.get("/api/admin/service-agreements-report-bigquery", async (req, res) => {
-    try {
-        const {
-            startDate,
-            endDate,
-            regionQuery,
-            salesManQuery,
-            customerTypeQuery,
-            serviceDayQuery,
-            routeNumber,
-            productName,
-            staffType,
-            serviceAgreementType,
-            searchText,
-            page,
-            pageSize,
-        } = req.query;
+  try {
+    const {
+      startDate,
+      endDate,
+      regionQuery,
+      salesManQuery,
+      customerTypeQuery,
+      serviceDayQuery,
+      routeNumber,
+      productName,
+      staffType,
+      serviceAgreementType,
+      searchText,
+      page,
+      pageSize,
+    } = req.query;
 
-        const result = await fetchServiceAgreementsBigQuery({
-            startDate,
-            endDate,
-            regionQuery,
-            salesManQuery,
-            customerTypeQuery,
-            serviceDayQuery,
-            routeNumber,
-            productName,
-            staffType,
-            serviceAgreementType,
-            searchText,
-            page,
-            pageSize,
-        });
+    const result = await fetchServiceAgreementsBigQuery({
+      startDate,
+      endDate,
+      regionQuery,
+      salesManQuery,
+      customerTypeQuery,
+      serviceDayQuery,
+      routeNumber,
+      productName,
+      staffType,
+      serviceAgreementType,
+      searchText,
+      page,
+      pageSize,
+    });
 
-        res.status(200).json({
-            success: true,
-            data: result.data,
-            totalCount: result.totalCount,
-            totalPages: result.totalPages,
-            currentPage: result.currentPage,
-            pageSize: result.pageSize,
-        });
-    } catch (error) {
-        console.error("Error in service agreements report BigQuery:", error);
-        if (!res.headersSent) {
-            res.status(500).json({ success: false, message: error.message });
-        }
+    res.status(200).json({
+      success: true,
+      data: result.data,
+      totalCount: result.totalCount,
+      totalPages: result.totalPages,
+      currentPage: result.currentPage,
+      pageSize: result.pageSize,
+    });
+  } catch (error) {
+    console.error("Error in service agreements report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
     }
+  }
 });
 
 const PORT = process.env.PORT || 8080;
 
-const server = 
-// =========================================================================
-// SERVICE AGREEMENTS BIGQUERY EXCEL EXPORT (Direct Binary Stream)
-// =========================================================================
-app.get("/api/admin/service-agreements-report-bigquery/excel", async (req, res) => {
+const server =
+  // =========================================================================
+  // SERVICE AGREEMENTS BIGQUERY EXCEL EXPORT (Direct Binary Stream)
+  // =========================================================================
+  app.get("/api/admin/service-agreements-report-bigquery/excel", async (req, res) => {
     try {
-        const {
-            startDate,
-            endDate,
-            regionQuery,
-            salesManQuery,
-            customerTypeQuery,
-            serviceDayQuery,
-            routeNumber,
-            productName,
-            staffType,
-            serviceAgreementType,
-            searchText,
-        } = req.query;
+      const {
+        startDate,
+        endDate,
+        regionQuery,
+        salesManQuery,
+        customerTypeQuery,
+        serviceDayQuery,
+        routeNumber,
+        productName,
+        staffType,
+        serviceAgreementType,
+        searchText,
+      } = req.query;
 
-        const result = await fetchServiceAgreementsBigQuery({
-            startDate,
-            endDate,
-            regionQuery,
-            salesManQuery,
-            customerTypeQuery,
-            serviceDayQuery,
-            routeNumber,
-            productName,
-            staffType,
-            serviceAgreementType,
-            searchText,
-            isExport: true,
-        });
+      const result = await fetchServiceAgreementsBigQuery({
+        startDate,
+        endDate,
+        regionQuery,
+        salesManQuery,
+        customerTypeQuery,
+        serviceDayQuery,
+        routeNumber,
+        productName,
+        staffType,
+        serviceAgreementType,
+        searchText,
+        isExport: true,
+      });
 
-        const exportData = result.data || [];
+      const exportData = result.data || [];
 
-        const workbook = new ExcelJS.Workbook();
-        const sheet = workbook.addWorksheet("Service Agreements Report");
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet("Service Agreements Report");
 
-        // Helper pick functions
-        const pickStr = (obj, keys) => {
-            for (const k of keys) {
-                if (obj && obj[k] !== undefined && obj[k] !== null) return String(obj[k]).trim();
-            }
-            return "";
-        };
-
-        const pickNum = (obj, keys) => {
-            for (const k of keys) {
-                if (obj && obj[k] !== undefined && obj[k] !== null) {
-                    const n = Number(obj[k]);
-                    if (Number.isFinite(n)) return n;
-                }
-            }
-            return 0;
-        };
-
-        const fmtDate = (dLike) => {
-            if (!dLike) return "";
-            const d = dLike && typeof dLike.toDate === "function" ? dLike.toDate() : new Date(dLike);
-            if (isNaN(d.getTime())) return String(dLike || "");
-            const dd = String(d.getDate()).padStart(2, "0");
-            const mm = String(d.getMonth() + 1).padStart(2, "0");
-            const yyyy = d.getFullYear();
-            const hh = String(d.getHours()).padStart(2, "0");
-            const min = String(d.getMinutes()).padStart(2, "0");
-            return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
-        };
-
-        function getExcelColName(idx) {
-            let name = "";
-            let n = idx;
-            while (n > 0) {
-                const rem = (n - 1) % 26;
-                name = String.fromCharCode(65 + rem) + name;
-                n = Math.floor((n - 1) / 26);
-            }
-            return name;
+      // Helper pick functions
+      const pickStr = (obj, keys) => {
+        for (const k of keys) {
+          if (obj && obj[k] !== undefined && obj[k] !== null) return String(obj[k]).trim();
         }
+        return "";
+      };
 
-        // Collect Unique Products
-        const productNamesSet = new Set();
-        for (const item of exportData) {
-            const fiveGallon = item.FIVE_GALLON_BOTTLE || item.fiveGallonBottle || {};
-            if (Number(fiveGallon.DEPOSIT || 0) > 0) productNamesSet.add("Five Gallon - Deposit");
-            if (Number(fiveGallon.FACILITY || 0) > 0) productNamesSet.add("Five Gallon - Facility");
-
-
-
-            const rawProds = item.PRODUCTS || item.products;
-            if (rawProds) {
-                if (Array.isArray(rawProds)) {
-                    for (const p of rawProds) {
-                        if (!p) continue;
-                        const name = String(p.NAME || p.name || p.PRODUCT_NAME || "").trim();
-                        if (name) productNamesSet.add(name);
-                    }
-                } else if (typeof rawProds === "object") {
-                    for (const key of Object.keys(rawProds)) {
-                        const p = rawProds[key];
-                        if (!p) continue;
-                        const name = String(p.NAME || p.name || p.PRODUCT_NAME || key || "").trim();
-                        if (name) productNamesSet.add(name);
-                    }
-                }
-            }
+      const pickNum = (obj, keys) => {
+        for (const k of keys) {
+          if (obj && obj[k] !== undefined && obj[k] !== null) {
+            const n = Number(obj[k]);
+            if (Number.isFinite(n)) return n;
+          }
         }
+        return 0;
+      };
 
-        const dynamicProductColumns = Array.from(productNamesSet).sort();
+      const fmtDate = (dLike) => {
+        if (!dLike) return "";
+        const d = dLike && typeof dLike.toDate === "function" ? dLike.toDate() : new Date(dLike);
+        if (isNaN(d.getTime())) return String(dLike || "");
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const yyyy = d.getFullYear();
+        const hh = String(d.getHours()).padStart(2, "0");
+        const min = String(d.getMinutes()).padStart(2, "0");
+        return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
+      };
 
-        // Fixed Headers
-        const headers = [
-            "Sl",
-            "Region",
-            "Route",
-            "Agreement Type",
-            "Date & Time",
-            "Remarks",
-            "Staff",
-            "Staff Type",
-            "Customer Type",
-            "Customer Name",
-            "Customer ID",
-            "Phone Number",
-            "Email",
-            "Service Day",
-            "DSR Bottles",
-            "Address",
-            "Building Name",
-            "Building Number",
-            "Floor",
-            "Room Number",
+      function getExcelColName(idx) {
+        let name = "";
+        let n = idx;
+        while (n > 0) {
+          const rem = (n - 1) % 26;
+          name = String.fromCharCode(65 + rem) + name;
+          n = Math.floor((n - 1) / 26);
+        }
+        return name;
+      }
+
+      // Collect Unique Products
+      const productNamesSet = new Set();
+      for (const item of exportData) {
+        const fiveGallon = item.FIVE_GALLON_BOTTLE || item.fiveGallonBottle || {};
+        if (Number(fiveGallon.DEPOSIT || 0) > 0) productNamesSet.add("Five Gallon - Deposit");
+        if (Number(fiveGallon.FACILITY || 0) > 0) productNamesSet.add("Five Gallon - Facility");
+
+
+
+        const rawProds = item.PRODUCTS || item.products;
+        if (rawProds) {
+          if (Array.isArray(rawProds)) {
+            for (const p of rawProds) {
+              if (!p) continue;
+              const name = String(p.NAME || p.name || p.PRODUCT_NAME || "").trim();
+              if (name) productNamesSet.add(name);
+            }
+          } else if (typeof rawProds === "object") {
+            for (const key of Object.keys(rawProds)) {
+              const p = rawProds[key];
+              if (!p) continue;
+              const name = String(p.NAME || p.name || p.PRODUCT_NAME || key || "").trim();
+              if (name) productNamesSet.add(name);
+            }
+          }
+        }
+      }
+
+      const dynamicProductColumns = Array.from(productNamesSet).sort();
+
+      const agrTypeUpper = String(serviceAgreementType || "").trim().toUpperCase();
+      const isLostOrCancel = agrTypeUpper === "LOST" || agrTypeUpper === "CANCEL" || agrTypeUpper === "CANCELLED";
+
+      // Fixed Headers
+      const headers = [
+        "Sl",
+        "Region",
+        "Route",
+        "Agreement Type",
+        "Date & Time",
+        ...(isLostOrCancel ? ["Remarks"] : []),
+        "Staff",
+        "Staff Type",
+        "Customer Type",
+        "Customer Name",
+        "Customer ID",
+        "Phone Number",
+        "Email",
+        "Service Day",
+        "DSR Bottles",
+        "Address",
+        "Building Name",
+        "Building Number",
+        "Floor",
+        "Room Number",
+      ];
+
+      const totalCols = headers.length + dynamicProductColumns.length;
+      const lastColumn = getExcelColName(totalCols);
+
+      // Title Block
+      sheet.mergeCells(`A1:${lastColumn}1`);
+      sheet.getCell("A1").value = "Service Agreements Report";
+      sheet.getCell("A1").font = { bold: true, size: 14 };
+
+      // Header Row (Row 3)
+      const headerRow = sheet.getRow(3);
+      headers.forEach((h, i) => {
+        const cell = headerRow.getCell(i + 1);
+        cell.value = h;
+        cell.font = { bold: true };
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
+      });
+
+      // Dynamic Product Header Columns
+      const dynamicStartCol = headers.length + 1;
+      dynamicProductColumns.forEach((name, i) => {
+        const cell = headerRow.getCell(dynamicStartCol + i);
+        cell.value = name;
+        cell.font = { bold: true };
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
+      });
+
+      // Data Rows
+      const rows = exportData.map((item, idx) => {
+        const rawDate = pickStr(item, ["ADDED_BY_DATE", "addedByDate"]) || item["ADDED_BY_DATE_MILLIS"] || (item["ADDED_BY_DATE"] && item["ADDED_BY_DATE"]["_seconds"] ? item["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
+
+        const rowData = [
+          String(idx + 1),
+          pickStr(item, ["REGION", "region"]),
+          pickStr(item, ["ROUTE_NUMBER", "route"]),
+          pickStr(item, ["AGREEMENT_TYPE", "agreementType"]),
+          fmtDate(rawDate),
+          ...(isLostOrCancel ? [pickStr(item, ["remark", "REMARKS", "remarks", "CANCELLED_REMARKS"])] : []),
+          pickStr(item, ["ADDED_BY_NAME", "addedByName", "salesManName"]),
+          pickStr(item, ["ADDED_ADMIN_TYPE", "addedByType", "staffType"]),
+          pickStr(item, ["CUSTOMER_CATEGORY", "customerType"]),
+          pickStr(item, ["CUSTOMER_NAME", "customerName"]),
+          pickStr(item, ["CUSTOMER_ID", "customerId", "objectID"]),
+          pickStr(item, ["CUSTOMER_PHONE", "customerPhone"]),
+          pickStr(item, ["EMAIL_ID", "customerEmail"]),
+          Array.isArray(item["DELIVERY_DAY"]) ? item["DELIVERY_DAY"].join(", ") : pickStr(item, ["DELIVERY_DAY", "serviceDay"]),
+          String(pickNum(item, ["DSR_BOTTLES", "dsrBottle", "dsrBottles"])),
+          pickStr(item, ["ADDRESS", "streetName"]),
+          pickStr(item, ["BUILDING_NAME", "buildingName"]),
+          pickStr(item, ["BUILDING_NUMBER", "buildingNumber"]),
+          pickStr(item, ["FLOOR", "floor"]),
+          pickStr(item, ["ROOM_NUMBER", "roomNumber"]),
         ];
 
-        const totalCols = headers.length + dynamicProductColumns.length;
-        const lastColumn = getExcelColName(totalCols);
-
-        // Title Block
-        sheet.mergeCells(`A1:${lastColumn}1`);
-        sheet.getCell("A1").value = "Service Agreements Report";
-        sheet.getCell("A1").font = { bold: true, size: 14 };
-
-        // Header Row (Row 3)
-        const headerRow = sheet.getRow(3);
-        headers.forEach((h, i) => {
-            const cell = headerRow.getCell(i + 1);
-            cell.value = h;
-            cell.font = { bold: true };
-            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
-        });
-
-        // Dynamic Product Header Columns
-        const dynamicStartCol = headers.length + 1;
-        dynamicProductColumns.forEach((name, i) => {
-            const cell = headerRow.getCell(dynamicStartCol + i);
-            cell.value = name;
-            cell.font = { bold: true };
-            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
-        });
-
-        // Data Rows
-        const rows = exportData.map((item, idx) => {
-            const rawDate = pickStr(item, ["ADDED_BY_DATE", "addedByDate"]) || item["ADDED_BY_DATE_MILLIS"] || (item["ADDED_BY_DATE"] && item["ADDED_BY_DATE"]["_seconds"] ? item["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
-
-            const rowData = [
-                String(idx + 1),
-                pickStr(item, ["REGION", "region"]),
-                pickStr(item, ["ROUTE_NUMBER", "route"]),
-                pickStr(item, ["AGREEMENT_TYPE", "agreementType"]),
-                fmtDate(rawDate),
-                pickStr(item, ["REMARKS", "remarks"]),
-                pickStr(item, ["ADDED_BY_NAME", "addedByName", "salesManName"]),
-                pickStr(item, ["ADDED_ADMIN_TYPE", "addedByType", "staffType"]),
-                pickStr(item, ["CUSTOMER_CATEGORY", "customerType"]),
-                pickStr(item, ["CUSTOMER_NAME", "customerName"]),
-                pickStr(item, ["CUSTOMER_ID", "customerId", "objectID"]),
-                pickStr(item, ["CUSTOMER_PHONE", "customerPhone"]),
-                pickStr(item, ["EMAIL_ID", "customerEmail"]),
-                Array.isArray(item["DELIVERY_DAY"]) ? item["DELIVERY_DAY"].join(", ") : pickStr(item, ["DELIVERY_DAY", "serviceDay"]),
-                String(pickNum(item, ["DSR_BOTTLES", "dsrBottle", "dsrBottles"])),
-                pickStr(item, ["ADDRESS", "streetName"]),
-                pickStr(item, ["BUILDING_NAME", "buildingName"]),
-                pickStr(item, ["BUILDING_NUMBER", "buildingNumber"]),
-                pickStr(item, ["FLOOR", "floor"]),
-                pickStr(item, ["ROOM_NUMBER", "roomNumber"]),
-            ];
-
-            const productQtyMap = {};
-            const fiveGallon = item.FIVE_GALLON_BOTTLE || item.fiveGallonBottle || {};
-            if (Number(fiveGallon.DEPOSIT || 0) > 0) {
-                productQtyMap["Five Gallon - Deposit"] = String(fiveGallon.DEPOSIT);
-            }
-            if (Number(fiveGallon.FACILITY || 0) > 0) {
-                productQtyMap["Five Gallon - Facility"] = String(fiveGallon.FACILITY);
-            }
-
-
-            const rawProds = item.PRODUCTS || item.products;
-            if (rawProds) {
-                if (Array.isArray(rawProds)) {
-                    for (const p of rawProds) {
-                        if (!p) continue;
-                        const name = String(p.NAME || p.name || p.PRODUCT_NAME || "").trim();
-                        const qty = Number(p.QUANTITY || p.quantity || p.COUNT || 0);
-                        if (name && qty > 0) productQtyMap[name] = String(qty);
-                    }
-                } else if (typeof rawProds === "object") {
-                    for (const key of Object.keys(rawProds)) {
-                        const p = rawProds[key];
-                        if (!p) continue;
-                        const name = String(p.NAME || p.name || p.PRODUCT_NAME || key || "").trim();
-                        const qty = Number(p.QUANTITY || p.quantity || p.COUNT || 0);
-                        if (name && qty > 0) productQtyMap[name] = String(qty);
-                    }
-                }
-            }
-
-            const productCells = dynamicProductColumns.map((name) => productQtyMap[name] ?? "");
-            return [...rowData, ...productCells];
-        });
-
-        sheet.addRows(rows, "i");
-
-        const dataStartRow = 4;
-        const dataEndRow = dataStartRow + rows.length - 1;
-        for (let r = dataStartRow; r <= dataEndRow; r++) {
-            const row = sheet.getRow(r);
-            for (let col = 1; col <= totalCols; col++) {
-                row.getCell(col).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFFF" } };
-            }
+        const productQtyMap = {};
+        const fiveGallon = item.FIVE_GALLON_BOTTLE || item.fiveGallonBottle || {};
+        if (Number(fiveGallon.DEPOSIT || 0) > 0) {
+          productQtyMap["Five Gallon - Deposit"] = String(fiveGallon.DEPOSIT);
+        }
+        if (Number(fiveGallon.FACILITY || 0) > 0) {
+          productQtyMap["Five Gallon - Facility"] = String(fiveGallon.FACILITY);
         }
 
-        const allHeaderLabels = [...headers, ...dynamicProductColumns];
-        const colWidths = allHeaderLabels.map((label, colIdx) => {
-            let maxLen = String(label || "").length;
-            for (const row of rows) {
-                const val = row[colIdx];
-                const len = val ? String(val).length : 0;
-                if (len > maxLen) maxLen = len;
+
+        const rawProds = item.PRODUCTS || item.products;
+        if (rawProds) {
+          if (Array.isArray(rawProds)) {
+            for (const p of rawProds) {
+              if (!p) continue;
+              const name = String(p.NAME || p.name || p.PRODUCT_NAME || "").trim();
+              const qty = Number(p.QUANTITY || p.quantity || p.COUNT || 0);
+              if (name && qty > 0) productQtyMap[name] = String(qty);
             }
-            return Math.max(maxLen + 2, 12);
-        });
+          } else if (typeof rawProds === "object") {
+            for (const key of Object.keys(rawProds)) {
+              const p = rawProds[key];
+              if (!p) continue;
+              const name = String(p.NAME || p.name || p.PRODUCT_NAME || key || "").trim();
+              const qty = Number(p.QUANTITY || p.quantity || p.COUNT || 0);
+              if (name && qty > 0) productQtyMap[name] = String(qty);
+            }
+          }
+        }
 
-        allHeaderLabels.forEach((_, i) => {
-            sheet.getColumn(i + 1).width = colWidths[i];
-        });
+        const productCells = dynamicProductColumns.map((name) => productQtyMap[name] ?? "");
+        return [...rowData, ...productCells];
+      });
 
-        const todayStr = fmtDate(new Date()).split(" ")[0].replace(/\//g, "-");
-        const fileName = `service_agreements_report_${todayStr}.xlsx`;
+      sheet.addRows(rows, "i");
 
-        res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+      const dataStartRow = 4;
+      const dataEndRow = dataStartRow + rows.length - 1;
+      for (let r = dataStartRow; r <= dataEndRow; r++) {
+        const row = sheet.getRow(r);
+        for (let col = 1; col <= totalCols; col++) {
+          row.getCell(col).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFFF" } };
+        }
+      }
 
-        await workbook.xlsx.write(res);
-        res.end();
+      const allHeaderLabels = [...headers, ...dynamicProductColumns];
+      const colWidths = allHeaderLabels.map((label, colIdx) => {
+        let maxLen = String(label || "").length;
+        for (const row of rows) {
+          const val = row[colIdx];
+          const len = val ? String(val).length : 0;
+          if (len > maxLen) maxLen = len;
+        }
+        return Math.max(maxLen + 2, 12);
+      });
+
+      allHeaderLabels.forEach((_, i) => {
+        sheet.getColumn(i + 1).width = colWidths[i];
+      });
+
+      const todayStr = fmtDate(new Date()).split(" ")[0].replace(/\//g, "-");
+      const fileName = `service_agreements_report_${todayStr}.xlsx`;
+
+      res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+
+      await workbook.xlsx.write(res);
+      res.end();
     } catch (error) {
-        console.error("Error in service agreements BigQuery Excel export:", error);
-        if (!res.headersSent) {
-            res.status(500).json({ success: false, message: error.message });
-        }
+      console.error("Error in service agreements BigQuery Excel export:", error);
+      if (!res.headersSent) {
+        res.status(500).json({ success: false, message: error.message });
+      }
     }
-});
+  });
 
 
 
@@ -2527,796 +3327,3182 @@ server.timeout = 10 * 60 * 1000;
 server.keepAliveTimeout = 10 * 60 * 1000;
 
 
-app.get("/api/admin/existing-customers-bigquery", async (req, res) => {
-    try {
-        const {
-            startDate,
-            endDate,
-            regionQuery,
-            routeQuery,
-            customerTypeQuery,
-            serviceDay,
-            staffType,
-            staffName,
-            salesExecutiveQuery,
-            dsrBottles,
-            price,
-            fromPetBottle,
-            fromPetBottleFoc,
-            petBottleFocQty,
-            foc,
-            focQty,
-            mFoc,
-            mFocQty,
-            productQuery,
-            location,
-            buildingName,
-            buildingNumber,
-            statusQuery,
-            queryText,
-            page = 0,
-            pageSize = 50,
-        } = req.query;
 
-        const result = await fetchExistingCustomersBigQuery({
-            startDate,
-            endDate,
-            regionQuery,
-            routeQuery,
-            customerTypeQuery,
-            serviceDay,
-            staffType,
-            staffName,
-            salesExecutiveQuery,
-            dsrBottles,
-            price,
-            fromPetBottle,
-            fromPetBottleFoc,
-            petBottleFocQty,
-            foc,
-            focQty,
-            mFoc,
-            mFocQty,
-            productQuery,
-            location,
-            buildingName,
-            buildingNumber,
-            statusQuery,
-            queryText,
-            page: parseInt(page, 10) || 0,
-            pageSize: parseInt(pageSize, 10) || 50,
-            isExport: false,
-        });
+app.get("/api/admin/service-report-bigquery", async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      staffType,
+      staffName,
+      technicianName,
+      complaintType,
+      serviceStatus,
+      coolerCategory,
+      standbyStatus,
+      productName,
+      productCategory,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      page,
+      pageSize,
+      isExport,
+      isIndividual,
+      exactMatch,
+    } = req.query;
 
-        return res.json(result);
-    } catch (error) {
-        console.error("Error in /api/admin/existing-customers-bigquery:", error);
-        return res.status(500).json({ success: false, message: error.message });
+    const result = await fetchServiceReportBigQuery({
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      staffType,
+      staffName,
+      technicianName,
+      complaintType,
+      serviceStatus,
+      coolerCategory,
+      standbyStatus,
+      productName,
+      productCategory,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      page,
+      pageSize,
+      isExport: isExport === "true" || isExport === true,
+      isIndividual: isIndividual === "true" || isIndividual === true,
+      exactMatch: exactMatch === "true" || exactMatch === true,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: result.data,
+      totalCount: result.totalCount,
+      totalPages: result.totalPages,
+      currentPage: result.currentPage,
+      pageSize: result.pageSize,
+    });
+  } catch (error) {
+    console.error("Error in service report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
     }
+  }
+});
+
+app.get("/api/admin/service-report-bigquery/excel", async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      staffType,
+      staffName,
+      technicianName,
+      complaintType,
+      serviceStatus,
+      coolerCategory,
+      standbyStatus,
+      productName,
+      productCategory,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      isIndividual,
+      exactMatch,
+    } = req.query;
+
+    const result = await fetchServiceReportBigQuery({
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      staffType,
+      staffName,
+      technicianName,
+      complaintType,
+      serviceStatus,
+      coolerCategory,
+      standbyStatus,
+      productName,
+      productCategory,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      isExport: true,
+      isIndividual: isIndividual === "true" || isIndividual === true,
+      exactMatch: exactMatch === "true" || exactMatch === true,
+    });
+
+    const exportData = result.data || [];
+
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Service Report");
+
+    const fmtDate = (dLike) => {
+      if (!dLike) return "-";
+      if (typeof dLike === "object" && dLike._seconds !== undefined) {
+        const d = new Date(dLike._seconds * 1000);
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const yyyy = d.getFullYear();
+        return `${dd}/${mm}/${yyyy}`;
+      }
+      if (typeof dLike === "number") {
+        const d = new Date(dLike > 1e11 ? dLike : dLike * 1000);
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const yyyy = d.getFullYear();
+        return `${dd}/${mm}/${yyyy}`;
+      }
+      const d = dLike && typeof dLike.toDate === "function" ? dLike.toDate() : new Date(dLike);
+      if (isNaN(d.getTime())) return String(dLike || "-");
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const yyyy = d.getFullYear();
+      return `${dd}/${mm}/${yyyy}`;
+    };
+
+    const headers = [
+      "SL",
+      "Product",
+      "Serial No",
+      "Product Type",
+      "Complaint",
+      "Complaint Brief",
+      "Customer Name",
+      "Customer ID",
+      "Region",
+      "Route",
+      "Salesman",
+      "Technician",
+      "Pickup Date",
+      "Pending Date",
+      "Postponed Date",
+      "Returned Date",
+      "Serviced Date",
+      "Damage Date",
+      "Damage Reason",
+      "Spare Parts",
+      "Service Amount",
+    ];
+
+    const headerRow = sheet.addRow(headers);
+    headerRow.height = 26;
+    headerRow.eachCell((cell) => {
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FF304BA5" },
+      };
+      cell.font = {
+        name: "Calibri",
+        size: 11,
+        bold: true,
+        color: { argb: "FFFFFFFF" },
+      };
+      cell.alignment = {
+        vertical: "middle",
+        horizontal: "center",
+      };
+      cell.border = {
+        top: { style: "thin", color: { argb: "FFCCCCCC" } },
+        bottom: { style: "thin", color: { argb: "FFCCCCCC" } },
+        left: { style: "thin", color: { argb: "FFCCCCCC" } },
+        right: { style: "thin", color: { argb: "FFCCCCCC" } },
+      };
+    });
+
+    exportData.forEach((item, index) => {
+      const sparePartsList = item.SPARE_PARTS_LIST;
+      let sparePartsStr = "-";
+      if (Array.isArray(sparePartsList) && sparePartsList.length > 0) {
+        sparePartsStr = sparePartsList
+          .map((p) => {
+            const name = p.PRODUCT_NAME || p.productName || "";
+            const qty = p.REQUESTED_QUANTITY || p.requestedQuantity || "";
+            return qty ? `${name} x${qty}` : name;
+          })
+          .filter(Boolean)
+          .join(", ");
+      }
+
+      const productsObj = item.PRODUCTS || item.products || {};
+      const prodName = productsObj.PRODUCT_NAME || productsObj.productName || item.PRODUCT_NAME || "-";
+      const serialNo = item.SERIAL_NUMBER || item.productSerialNumber || productsObj.SERIAL_NUMBER || "-";
+      const prodType = productsObj.SALE_TYPE || productsObj.saleType || item.SALE_TYPE || "-";
+
+      const rowValues = [
+        index + 1,
+        prodName,
+        serialNo,
+        prodType,
+        item.MAIN_ISSUE || item.COMPLAINT_TITLE || item.complaint || "-",
+        item.COMPLAINT_BRIEF || item.COMPLAINT_DETAILS || item.complaintBrief || "-",
+        item.CUSTOMER_NAME || item.customerName || "-",
+        item.CUSTOMER_ID || item.CUSTOMER_CODE || item.customerId || "-",
+        item.REGION || item.CUSTOMER_REGION || item.region || "-",
+        item.ROUTE_NUMBER || item.ROUTE || item.route || "-",
+        item.PICKED_UP_BY || item.ADDED_ADMIN_NAME || item.SALES_MAN || item.salesMan || "-",
+        item.SERVICED_USER_NAME || item.IN_PROGRESS_USER_NAME || item.technicianName || "-",
+        fmtDate(item.PICKED_UP_TIMESTAMP || item.PICKED_UP_DATE || item.pickupDate),
+        fmtDate(item.PENDING_TIMESTAMP || item.pendingDate),
+        fmtDate(item.POSTPONED_DATE_TIME || item.POSTPONED_TIME || item.postponedDate),
+        fmtDate(item.RETURNED_TIME || item.RETURNED_TIMESTAMP || item.returnedDate),
+        fmtDate(item.SERVICE_TIME || item.SERVICED_TIMESTAMP || item.servicedDate),
+        fmtDate(item.DAMAGE_DATE || item.DAMAGE_TIMESTAMP || item.damageDate),
+        item.DAMAGE_REASON || item.damageReason || "-",
+        sparePartsStr,
+        item.SERVICE_AMOUNT || item.serviceAmount || "-",
+      ];
+
+      const row = sheet.addRow(rowValues);
+      row.height = 22;
+      const isEven = index % 2 === 1;
+      row.eachCell((cell, colNumber) => {
+        cell.fill = {
+          type: "pattern",
+          pattern: "solid",
+          fgColor: { argb: isEven ? "FFF9FAFB" : "FFFFFFFF" },
+        };
+        cell.font = {
+          name: "Calibri",
+          size: 10,
+          color: { argb: "FF333333" },
+        };
+        cell.alignment = {
+          vertical: "middle",
+          horizontal: colNumber === 1 ? "center" : "left",
+        };
+        cell.border = {
+          top: { style: "thin", color: { argb: "FFE5E7EB" } },
+          bottom: { style: "thin", color: { argb: "FFE5E7EB" } },
+          left: { style: "thin", color: { argb: "FFE5E7EB" } },
+          right: { style: "thin", color: { argb: "FFE5E7EB" } },
+        };
+      });
+    });
+
+    sheet.columns.forEach((column) => {
+      let maxLength = 0;
+      column.eachCell({ includeEmpty: true }, (cell) => {
+        const columnLength = cell.value ? String(cell.value).length : 0;
+        if (columnLength > maxLength) {
+          maxLength = columnLength;
+        }
+      });
+      column.width = Math.max(maxLength + 4, 12);
+    });
+
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const todayStr = `${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}`;
+    const fileName = `service_report_${todayStr}.xlsx`;
+
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${fileName}"`
+    );
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in service report BigQuery Excel export:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+
+app.get("/api/admin/existing-customers-bigquery", async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      serviceDay,
+      staffType,
+      staffName,
+      salesExecutiveQuery,
+      dsrBottles,
+      price,
+      fromPetBottle,
+      fromPetBottleFoc,
+      petBottleFocQty,
+      foc,
+      focQty,
+      mFoc,
+      mFocQty,
+      productQuery,
+      location,
+      buildingName,
+      buildingNumber,
+      statusQuery,
+      queryText,
+      page = 0,
+      pageSize = 50,
+    } = req.query;
+
+    const result = await fetchExistingCustomersBigQuery({
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      serviceDay,
+      staffType,
+      staffName,
+      salesExecutiveQuery,
+      dsrBottles,
+      price,
+      fromPetBottle,
+      fromPetBottleFoc,
+      petBottleFocQty,
+      foc,
+      focQty,
+      mFoc,
+      mFocQty,
+      productQuery,
+      location,
+      buildingName,
+      buildingNumber,
+      statusQuery,
+      queryText,
+      page: parseInt(page, 10) || 0,
+      pageSize: parseInt(pageSize, 10) || 50,
+      isExport: false,
+    });
+
+    return res.json(result);
+  } catch (error) {
+    console.error("Error in /api/admin/existing-customers-bigquery:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
 });
 
 app.get("/api/admin/customer-consumption-report-bigquery", async (req, res) => {
-    try {
-        const {
-            startDate,
-            endDate,
-            createdStartDate,
-            createdEndDate,
-            purchaseStartDate,
-            purchaseEndDate,
-            regionQuery,
-            routeQuery,
-            customerTypeQuery,
-            serviceDay,
-            staffType,
-            staffName,
-            consumptionStatus,
-            consumptionBottle,
-            dsrBottles,
-            price,
-            fromPetBottle,
-            fromPetBottleFoc,
-            petBottleFocQty,
-            foc,
-            focQty,
-            mFoc,
-            mFocQty,
-            productCategory,
-            productName,
-            location,
-            buildingName,
-            buildingNumber,
-            queryText,
-            page,
-            pageSize,
-            isExport,
-            isIndividual,
-            exactMatch,
-        } = req.query;
+  try {
+    const {
+      startDate,
+      endDate,
+      createdStartDate,
+      createdEndDate,
+      purchaseStartDate,
+      purchaseEndDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      serviceDay,
+      staffType,
+      staffName,
+      consumptionStatus,
+      consumptionBottle,
+      dsrBottles,
+      price,
+      fromPetBottle,
+      fromPetBottleFoc,
+      petBottleFocQty,
+      foc,
+      focQty,
+      mFoc,
+      mFocQty,
+      productCategory,
+      productName,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      page,
+      pageSize,
+      isExport,
+      isIndividual,
+      exactMatch,
+    } = req.query;
 
-        const result = await fetchCustomerConsumptionBigQuery({
-            startDate,
-            endDate,
-            createdStartDate,
-            createdEndDate,
-            purchaseStartDate,
-            purchaseEndDate,
-            regionQuery,
-            routeQuery,
-            customerTypeQuery,
-            serviceDay,
-            staffType,
-            staffName,
-            consumptionStatus,
-            consumptionBottle,
-            dsrBottles,
-            price,
-            fromPetBottle,
-            fromPetBottleFoc,
-            petBottleFocQty,
-            foc,
-            focQty,
-            mFoc,
-            mFocQty,
-            productCategory,
-            productName,
-            location,
-            buildingName,
-            buildingNumber,
-            queryText,
-            page,
-            pageSize,
-            isExport: isExport === "true" || isExport === true,
-            isIndividual: isIndividual === "true" || isIndividual === true,
-            exactMatch: exactMatch === "true" || exactMatch === true,
-        });
+    const result = await fetchCustomerConsumptionBigQuery({
+      startDate,
+      endDate,
+      createdStartDate,
+      createdEndDate,
+      purchaseStartDate,
+      purchaseEndDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      serviceDay,
+      staffType,
+      staffName,
+      consumptionStatus,
+      consumptionBottle,
+      dsrBottles,
+      price,
+      fromPetBottle,
+      fromPetBottleFoc,
+      petBottleFocQty,
+      foc,
+      focQty,
+      mFoc,
+      mFocQty,
+      productCategory,
+      productName,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      page,
+      pageSize,
+      isExport: isExport === "true" || isExport === true,
+      isIndividual: isIndividual === "true" || isIndividual === true,
+      exactMatch: exactMatch === "true" || exactMatch === true,
+    });
 
-        res.status(200).json({
-            success: true,
-            data: result.data,
-            totalCount: result.totalCount,
-            totalPages: result.totalPages,
-            currentPage: result.currentPage,
-            pageSize: result.pageSize,
-        });
-    } catch (error) {
-        console.error("Error in customer consumption report BigQuery:", error);
-        if (!res.headersSent) {
-            res.status(500).json({ success: false, message: error.message });
-        }
+    res.status(200).json({
+      success: true,
+      data: result.data,
+      totalCount: result.totalCount,
+      totalPages: result.totalPages,
+      currentPage: result.currentPage,
+      pageSize: result.pageSize,
+    });
+  } catch (error) {
+    console.error("Error in customer consumption report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
     }
+  }
 });
+
+app.get("/api/admin/deposit-report-bigquery", async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      serviceDay,
+      staffType,
+      staffName,
+      buildingName,
+      buildingNumber,
+      location,
+      queryText,
+      page,
+      pageSize,
+      isExport,
+    } = req.query;
+
+    const result = await fetchDepositReportBigQuery({
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      serviceDay,
+      staffType,
+      staffName,
+      buildingName,
+      buildingNumber,
+      location,
+      queryText,
+      page,
+      pageSize,
+      isExport: isExport === "true" || isExport === true,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: result.data,
+      totalCount: result.totalCount,
+      totalPages: result.totalPages,
+      currentPage: result.currentPage,
+      pageSize: result.pageSize,
+    });
+  } catch (error) {
+    console.error("Error in deposit report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/admin/deposit-report-bigquery/excel", (req, res) => {
+  return generateDepositReportExcel(req, res);
+});
+
 
 
 app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res) => {
-    try {
-        const {
-            startDate,
-            endDate,
-            createdStartDate,
-            createdEndDate,
-            purchaseStartDate,
-            purchaseEndDate,
-            regionQuery,
-            routeQuery,
-            customerTypeQuery,
-            serviceDay,
-            staffType,
-            staffName,
-            consumptionStatus,
-            consumptionBottle,
-            dsrBottles,
-            price,
-            fromPetBottle,
-            fromPetBottleFoc,
-            petBottleFocQty,
-            foc,
-            focQty,
-            mFoc,
-            mFocQty,
-            productCategory,
-            productName,
-            location,
-            buildingName,
-            buildingNumber,
-            queryText,
-            isIndividual,
-            exactMatch,
-        } = req.query;
+  try {
+    const {
+      startDate,
+      endDate,
+      createdStartDate,
+      createdEndDate,
+      purchaseStartDate,
+      purchaseEndDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      serviceDay,
+      staffType,
+      staffName,
+      consumptionStatus,
+      consumptionBottle,
+      dsrBottles,
+      price,
+      fromPetBottle,
+      fromPetBottleFoc,
+      petBottleFocQty,
+      foc,
+      focQty,
+      mFoc,
+      mFocQty,
+      productCategory,
+      productName,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      isIndividual,
+      exactMatch,
+    } = req.query;
 
-        const result = await fetchCustomerConsumptionBigQuery({
-            startDate,
-            endDate,
-            createdStartDate,
-            createdEndDate,
-            purchaseStartDate,
-            purchaseEndDate,
-            regionQuery,
-            routeQuery,
-            customerTypeQuery,
-            serviceDay,
-            staffType,
-            staffName,
-            consumptionStatus,
-            consumptionBottle,
-            dsrBottles,
-            price,
-            fromPetBottle,
-            fromPetBottleFoc,
-            petBottleFocQty,
-            foc,
-            focQty,
-            mFoc,
-            mFocQty,
-            productCategory,
-            productName,
-            location,
-            buildingName,
-            buildingNumber,
-            queryText,
-            isExport: true,
-            isIndividual: isIndividual === "true" || isIndividual === true,
-            exactMatch: exactMatch === "true" || exactMatch === true,
-        });
+    const result = await fetchCustomerConsumptionBigQuery({
+      startDate,
+      endDate,
+      createdStartDate,
+      createdEndDate,
+      purchaseStartDate,
+      purchaseEndDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      serviceDay,
+      staffType,
+      staffName,
+      consumptionStatus,
+      consumptionBottle,
+      dsrBottles,
+      price,
+      fromPetBottle,
+      fromPetBottleFoc,
+      petBottleFocQty,
+      foc,
+      focQty,
+      mFoc,
+      mFocQty,
+      productCategory,
+      productName,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      isExport: true,
+      isIndividual: isIndividual === "true" || isIndividual === true,
+      exactMatch: exactMatch === "true" || exactMatch === true,
+    });
 
-        const excelDataList = result.data || [];
+    const excelDataList = result.data || [];
 
-        const workbook = new ExcelJS.Workbook();
-        const sheet = workbook.addWorksheet("Customer Consumption Report");
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Customer Consumption Report");
 
-        // Helper pick functions
-        const pickStr = (obj, keys) => {
-            for (const k of keys) {
-                if (obj && obj[k] !== undefined && obj[k] !== null) return String(obj[k]).trim();
-            }
-            return "";
-        };
+    // Helper pick functions
+    const pickStr = (obj, keys) => {
+      for (const k of keys) {
+        if (obj && obj[k] !== undefined && obj[k] !== null) return String(obj[k]).trim();
+      }
+      return "";
+    };
 
-        const pickNum = (obj, keys) => {
-            for (const k of keys) {
-                if (obj && obj[k] !== undefined && obj[k] !== null) {
-                    const n = Number(obj[k]);
-                    if (Number.isFinite(n)) return n;
-                }
-            }
-            return 0;
-        };
-
-        const pickProductList = (obj) => {
-            if (!obj) return [];
-            const result = [];
-            const rawProds = obj.PRODUCTS || obj.products;
-            if (rawProds) {
-                if (Array.isArray(rawProds)) {
-                    for (const p of rawProds) {
-                        if (!p) continue;
-                        result.push({
-                            name: String(p.NAME || p.name || p.PRODUCT_NAME || "").trim(),
-                            quantity: Number(p.QUANTITY || p.quantity || p.COUNT || 0),
-                            foc: Number(p.FOC || p.foc || p.FOC_COUNT || 0),
-                        });
-                    }
-                } else if (typeof rawProds === "object") {
-                    for (const key of Object.keys(rawProds)) {
-                        const p = rawProds[key];
-                        if (!p) continue;
-                        result.push({
-                            name: String(p.NAME || p.name || p.PRODUCT_NAME || key || "").trim(),
-                            quantity: Number(p.QUANTITY || p.quantity || p.COUNT || 0),
-                            foc: Number(p.FOC || p.foc || p.FOC_COUNT || 0),
-                        });
-                    }
-                }
-            }
-            return result;
-        };
-
-        const pickCouponList = (obj) => {
-            if (!obj) return [];
-            const result = [];
-            const rawCoupons = obj.COUPONS || obj.coupons || obj.COUPON_DATA || obj.couponData;
-            if (rawCoupons) {
-                if (Array.isArray(rawCoupons)) {
-                    for (const c of rawCoupons) {
-                        if (!c) continue;
-                        result.push({
-                            name: String(c.NAME || c.name || c.COUPON_NAME || "").trim(),
-                            quantity: Number(c.QUANTITY || c.quantity || c.COUNT || 0),
-                        });
-                    }
-                } else if (typeof rawCoupons === "object") {
-                    for (const key of Object.keys(rawCoupons)) {
-                        const c = rawCoupons[key];
-                        if (!c) continue;
-                        result.push({
-                            name: String(c.NAME || c.name || c.COUPON_NAME || key || "").trim(),
-                            quantity: Number(c.QUANTITY || c.quantity || c.COUNT || 0),
-                        });
-                    }
-                }
-            }
-            return result;
-        };
-
-        const fmtDate = (dLike) => {
-            if (!dLike) return "";
-            let d;
-            if (typeof dLike === "object") {
-                if (typeof dLike.toDate === "function") {
-                    d = dLike.toDate();
-                } else if (dLike._seconds !== undefined) {
-                    d = new Date(Number(dLike._seconds) * 1000);
-                } else if (dLike.seconds !== undefined) {
-                    d = new Date(Number(dLike.seconds) * 1000);
-                } else if (dLike._nanoseconds !== undefined && dLike._seconds === undefined) {
-                    d = new Date(Math.floor(Number(dLike._nanoseconds) / 1000000));
-                }
-            }
-            if (!d) {
-                if (typeof dLike === "number" || (typeof dLike === "string" && /^\d+$/.test(dLike))) {
-                    const num = Number(dLike);
-                    d = new Date(num < 10000000000 ? num * 1000 : num);
-                } else {
-                    d = new Date(dLike);
-                }
-            }
-            if (!d || isNaN(d.getTime())) return "";
-            const dd = String(d.getDate()).padStart(2, "0");
-            const mm = String(d.getMonth() + 1).padStart(2, "0");
-            const yyyy = d.getFullYear();
-            return `${dd}/${mm}/${yyyy}`;
-        };
-
-        function getExcelColName(idx) {
-            let name = "";
-            let n = idx;
-            while (n > 0) {
-                const rem = (n - 1) % 26;
-                name = String.fromCharCode(65 + rem) + name;
-                n = Math.floor((n - 1) / 26);
-            }
-            return name;
+    const pickNum = (obj, keys) => {
+      for (const k of keys) {
+        if (obj && obj[k] !== undefined && obj[k] !== null) {
+          const n = Number(obj[k]);
+          if (Number.isFinite(n)) return n;
         }
+      }
+      return 0;
+    };
 
-        // Collect Unique Products (Five Gallon, FOC, M FOC, and other products / coupons)
-        const allProductNames = new Set();
-        let hasFoc = false;
-        let hasMFoc = false;
-
-        for (const c of excelDataList) {
-            const focBottles = pickNum(c, ["FOC_BOTTLES", "focBottles"]);
-            const mFocBottles = pickNum(c, ["M_FOC_BOTTLES", "mFocBottles"]);
-
-            if (focBottles > 0) hasFoc = true;
-            if (mFocBottles > 0) hasMFoc = true;
-
-            const products = pickProductList(c);
-            for (const p of products) {
-                if (!p || !p.name) continue;
-                const isFoc = Number(p.foc || 0) > 0;
-                allProductNames.add(isFoc ? `${p.name} (FOC)` : p.name);
-            }
-
-            const coupons = pickCouponList(c);
-            for (const cp of coupons) {
-                if (!cp || !cp.name) continue;
-                allProductNames.add(cp.name);
-            }
+    const pickProductList = (obj) => {
+      if (!obj) return [];
+      const result = [];
+      const rawProds = obj.PRODUCTS || obj.products;
+      if (rawProds) {
+        if (Array.isArray(rawProds)) {
+          for (const p of rawProds) {
+            if (!p) continue;
+            result.push({
+              name: String(p.NAME || p.name || p.PRODUCT_NAME || "").trim(),
+              quantity: Number(p.QUANTITY || p.quantity || p.COUNT || 0),
+              foc: Number(p.FOC || p.foc || p.FOC_COUNT || 0),
+            });
+          }
+        } else if (typeof rawProds === "object") {
+          for (const key of Object.keys(rawProds)) {
+            const p = rawProds[key];
+            if (!p) continue;
+            result.push({
+              name: String(p.NAME || p.name || p.PRODUCT_NAME || key || "").trim(),
+              quantity: Number(p.QUANTITY || p.quantity || p.COUNT || 0),
+              foc: Number(p.FOC || p.foc || p.FOC_COUNT || 0),
+            });
+          }
         }
+      }
+      return result;
+    };
 
-        const productColumns = ["Five Gallon"];
-        if (hasFoc) productColumns.push("FOC");
-        if (hasMFoc) productColumns.push("M FOC");
-        productColumns.push(...Array.from(allProductNames));
-
-        // Fixed Headers
-        const headers = [
-            "Sl",
-            "Date",
-            "Region",
-            "Route",
-            "Total Consumption",
-            "Customer Joined Date",
-            "Customer Type",
-            "Customer Name",
-            "Customer Code",
-            "Phone Number",
-            "Service Day",
-            "Customer Price",
-            "DSR Bottles",
-            "Building Name",
-            "Building Number",
-            "Floor",
-            "Room Number",
-        ];
-
-        const totalCols = headers.length + productColumns.length;
-        const lastColumn = getExcelColName(totalCols);
-
-        // Title
-        sheet.mergeCells(`A1:${lastColumn}1`);
-        sheet.getCell("A1").value = "Customer Consumption Report";
-        sheet.getCell("A1").font = { bold: true, size: 14 };
-
-        // Fixed Header Row
-        const headerRow = sheet.getRow(3);
-        headers.forEach((h, i) => {
-            const cell = headerRow.getCell(i + 1);
-            cell.value = h;
-            cell.font = { bold: true };
-            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
-        });
-
-        // Product Header Row
-        const dynamicStartCol = headers.length + 1;
-        productColumns.forEach((name, i) => {
-            const cell = headerRow.getCell(dynamicStartCol + i);
-            cell.value = name;
-            cell.font = { bold: true };
-            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
-        });
-
-        // Data Rows
-        const rows = excelDataList.map((c, idx) => {
-            const fiveGallonCount = pickNum(c, ["FIVE_GALLON_TOTAL_COUNT", "fiveGallonTotalCount"]);
-            const totalConsumption = pickNum(c, ["FILLED_FIVE_GALLON_BOTTLE", "totalConsumption"]);
-            const displayValue = fiveGallonCount > 0 ? fiveGallonCount : totalConsumption;
-            const agreementType = pickStr(c, ["AGREEMENT_TYPE", "agreementType"]);
-            const focBottles = pickNum(c, ["FOC_BOTTLES", "focBottles"]);
-            const mFocBottles = pickNum(c, ["M_FOC_BOTTLES", "mFocBottles"]);
-            const products = pickProductList(c);
-            const coupons = pickCouponList(c);
-            const activeDateRaw = pickStr(c, ["ADDED_BY_DATE", "activeDate"]) || c["ADDED_BY_DATE_MILLIS"] || (c["ADDED_BY_DATE"] && c["ADDED_BY_DATE"]["_seconds"] ? c["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
-            const customerJoinedDateRaw = c.CUSTOMER_CREATED_DATE || c.customerCreatedDate || c.CUSTOMER_CREATED_DATE_MILLIS || c.CREATED_DATE || c.createdDate || c.CREATED_DATE_MILLIS || c.CREATED_AT || c.CREATED_AT_MILLIS || c.CUSTOMER_JOINED_DATE || c.JOINED_DATE || "";
-
-            const formatServiceDay = (day) => {
-                if (!day || !String(day).trim()) return "-";
-                const parts = String(day).split(",").map(e => e.trim()).filter(Boolean);
-                return parts.map(d => (d.length <= 3 ? d : d.substring(0, 3))).join(", ");
-            };
-
-            const customerCodeVal = pickStr(c, ["CUSTOMER_CODE", "customerCode"]);
-            const customerIdVal = pickStr(c, ["CUSTOMER_ID", "customerID", "objectID"]);
-            const displayCustomerCode = customerCodeVal || customerIdVal || "-";
-
-            const rowData = [
-                String(idx + 1),
-                fmtDate(activeDateRaw),
-                pickStr(c, ["REGION", "region"]),
-                pickStr(c, ["ROUTE_NUMBER", "route"]),
-                totalConsumption ? String(totalConsumption) : "0",
-                fmtDate(customerJoinedDateRaw),
-                pickStr(c, ["CUSTOMER_CATEGORY", "customerType"]),
-                pickStr(c, ["CUSTOMER_NAME", "customerName"]),
-                displayCustomerCode,
-                pickStr(c, ["CUSTOMER_PHONE", "customerPhone"]),
-                formatServiceDay(pickStr(c, ["DELIVERY_DAY", "serviceDay"])),
-                pickNum(c, ["CUSTOMER_PRICE", "customerPrice"]).toFixed(2),
-                String(pickNum(c, ["DSR_BOTTLES", "dsrBottles"])),
-                pickStr(c, ["BUILDING_NAME", "buildingName"]),
-                pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]),
-                pickStr(c, ["FLOOR", "floor"]),
-                pickStr(c, ["ROOM_NUMBER", "roomNumber"]),
-            ];
-
-            const productQtyMap = {};
-            if (displayValue > 0) {
-                productQtyMap["Five Gallon"] = String(displayValue);
-            }
-            if (focBottles > 0) productQtyMap["FOC"] = String(focBottles);
-            if (mFocBottles > 0) productQtyMap["M FOC"] = String(mFocBottles);
-
-            for (const p of products) {
-                if (!p) continue;
-                const name = String(p.name || "").trim();
-                const isFoc = Number(p.foc || 0) > 0;
-                if (isFoc) {
-                    productQtyMap[`${name} (FOC)`] = String(p.foc || "");
-                } else {
-                    productQtyMap[name] = String(p.quantity || "");
-                }
-            }
-
-            for (const cp of coupons) {
-                if (!cp) continue;
-                const name = String(cp.name || "").trim();
-                productQtyMap[name] = String(cp.quantity || "");
-            }
-
-            const productCells = productColumns.map((name) => productQtyMap[name] ?? "");
-
-            return [...rowData, ...productCells];
-        });
-
-        sheet.addRows(rows, "i");
-
-        const dataStartRow = 4;
-        const dataEndRow = dataStartRow + rows.length - 1;
-        for (let r = dataStartRow; r <= dataEndRow; r++) {
-            const row = sheet.getRow(r);
-            for (let col = 1; col <= totalCols; col++) {
-                row.getCell(col).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFFF" } };
-            }
+    const pickCouponList = (obj) => {
+      if (!obj) return [];
+      const result = [];
+      const rawCoupons = obj.COUPONS || obj.coupons || obj.COUPON_DATA || obj.couponData;
+      if (rawCoupons) {
+        if (Array.isArray(rawCoupons)) {
+          for (const c of rawCoupons) {
+            if (!c) continue;
+            result.push({
+              name: String(c.NAME || c.name || c.COUPON_NAME || "").trim(),
+              quantity: Number(c.QUANTITY || c.quantity || c.COUNT || 0),
+            });
+          }
+        } else if (typeof rawCoupons === "object") {
+          for (const key of Object.keys(rawCoupons)) {
+            const c = rawCoupons[key];
+            if (!c) continue;
+            result.push({
+              name: String(c.NAME || c.name || c.COUPON_NAME || key || "").trim(),
+              quantity: Number(c.QUANTITY || c.quantity || c.COUNT || 0),
+            });
+          }
         }
+      }
+      return result;
+    };
 
-        const allHeaderLabels = [...headers, ...productColumns];
-        const colWidths = allHeaderLabels.map((label, colIdx) => {
-            let maxLen = String(label || "").length;
-            for (const row of rows) {
-                const val = row[colIdx];
-                const len = val ? String(val).length : 0;
-                if (len > maxLen) maxLen = len;
-            }
-            return Math.max(maxLen + 2, 10);
-        });
-
-        allHeaderLabels.forEach((_, i) => {
-            sheet.getColumn(i + 1).width = colWidths[i];
-        });
-
-        const todayStr = fmtDate(new Date()).replace(/\//g, "-");
-        const fileName = `customer_consumption_report_${todayStr}.xlsx`;
-
-        res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
-
-        await workbook.xlsx.write(res);
-        res.end();
-    } catch (error) {
-        console.error("Error in customer consumption BigQuery Excel export:", error);
-        if (!res.headersSent) {
-            res.status(500).json({ success: false, message: error.message });
+    const fmtDate = (dLike) => {
+      if (!dLike) return "";
+      let d;
+      if (typeof dLike === "object") {
+        if (typeof dLike.toDate === "function") {
+          d = dLike.toDate();
+        } else if (dLike._seconds !== undefined) {
+          d = new Date(Number(dLike._seconds) * 1000);
+        } else if (dLike.seconds !== undefined) {
+          d = new Date(Number(dLike.seconds) * 1000);
+        } else if (dLike._nanoseconds !== undefined && dLike._seconds === undefined) {
+          d = new Date(Math.floor(Number(dLike._nanoseconds) / 1000000));
         }
+      }
+      if (!d) {
+        if (typeof dLike === "number" || (typeof dLike === "string" && /^\d+$/.test(dLike))) {
+          const num = Number(dLike);
+          d = new Date(num < 10000000000 ? num * 1000 : num);
+        } else {
+          d = new Date(dLike);
+        }
+      }
+      if (!d || isNaN(d.getTime())) return "";
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const yyyy = d.getFullYear();
+      return `${dd}/${mm}/${yyyy}`;
+    };
+
+    function getExcelColName(idx) {
+      let name = "";
+      let n = idx;
+      while (n > 0) {
+        const rem = (n - 1) % 26;
+        name = String.fromCharCode(65 + rem) + name;
+        n = Math.floor((n - 1) / 26);
+      }
+      return name;
     }
+
+    // Collect Unique Products (Five Gallon, FOC, M FOC, and other products / coupons)
+    const allProductNames = new Set();
+    let hasFoc = false;
+    let hasMFoc = false;
+
+    for (const c of excelDataList) {
+      const focBottles = pickNum(c, ["FOC_BOTTLES", "focBottles"]);
+      const mFocBottles = pickNum(c, ["M_FOC_BOTTLES", "mFocBottles"]);
+
+      if (focBottles > 0) hasFoc = true;
+      if (mFocBottles > 0) hasMFoc = true;
+
+      const products = pickProductList(c);
+      for (const p of products) {
+        if (!p || !p.name) continue;
+        const isFoc = Number(p.foc || 0) > 0;
+        allProductNames.add(isFoc ? `${p.name} (FOC)` : p.name);
+      }
+
+      const coupons = pickCouponList(c);
+      for (const cp of coupons) {
+        if (!cp || !cp.name) continue;
+        allProductNames.add(cp.name);
+      }
+    }
+
+    const productColumns = ["Five Gallon"];
+    if (hasFoc) productColumns.push("FOC");
+    if (hasMFoc) productColumns.push("M FOC");
+    productColumns.push(...Array.from(allProductNames));
+
+    // Fixed Headers
+    const headers = [
+      "Sl",
+      "Date",
+      "Region",
+      "Route",
+      "Staff Type",
+      "Staff Name",
+      "Total Consumption",
+      "Customer Joined Date",
+      "Customer Type",
+      "Customer Name",
+      "Customer Code",
+      "Phone Number",
+      "Service Day",
+      "Customer Price",
+      "DSR Bottles",
+      "Building Name",
+      "Building Number",
+      "Floor",
+      "Room Number",
+    ];
+
+    const totalCols = headers.length + productColumns.length;
+    const lastColumn = getExcelColName(totalCols);
+
+    // Title
+    sheet.mergeCells(`A1:${lastColumn}1`);
+    sheet.getCell("A1").value = "Customer Consumption Report";
+    sheet.getCell("A1").font = { bold: true, size: 14 };
+
+    // Fixed Header Row
+    const headerRow = sheet.getRow(3);
+    headers.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
+    });
+
+    // Product Header Row
+    const dynamicStartCol = headers.length + 1;
+    productColumns.forEach((name, i) => {
+      const cell = headerRow.getCell(dynamicStartCol + i);
+      cell.value = name;
+      cell.font = { bold: true };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
+    });
+
+    // Data Rows
+    const rows = excelDataList.map((c, idx) => {
+      const fiveGallonCount = pickNum(c, ["FIVE_GALLON_TOTAL_COUNT", "fiveGallonTotalCount"]);
+      const totalConsumption = pickNum(c, ["FILLED_FIVE_GALLON_BOTTLE", "totalConsumption"]);
+      const displayValue = fiveGallonCount > 0 ? fiveGallonCount : totalConsumption;
+      const agreementType = pickStr(c, ["AGREEMENT_TYPE", "agreementType"]);
+      const focBottles = pickNum(c, ["FOC_BOTTLES", "focBottles"]);
+      const mFocBottles = pickNum(c, ["M_FOC_BOTTLES", "mFocBottles"]);
+      const products = pickProductList(c);
+      const coupons = pickCouponList(c);
+      const activeDateRaw = pickStr(c, ["ADDED_BY_DATE", "activeDate"]) || c["ADDED_BY_DATE_MILLIS"] || (c["ADDED_BY_DATE"] && c["ADDED_BY_DATE"]["_seconds"] ? c["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
+      const customerJoinedDateRaw = c.JOINED_DATE || c.CUSTOMER_JOINED_DATE;
+
+      const formatServiceDay = (day) => {
+        if (!day || !String(day).trim()) return "-";
+        const parts = String(day).split(",").map(e => e.trim()).filter(Boolean);
+        return parts.map(d => (d.length <= 3 ? d : d.substring(0, 3))).join(", ");
+      };
+
+      const customerCodeVal = pickStr(c, ["CUSTOMER_CODE", "customerCode"]);
+      const customerIdVal = pickStr(c, ["CUSTOMER_ID", "customerID", "objectID"]);
+      const displayCustomerCode = customerCodeVal || customerIdVal || "-";
+
+      const staffTypeVal = pickStr(c, ["ADDED_BY_DESIGNATION"]);
+      const staffNameVal = pickStr(c, ["ADDED_BY_NAME"]);
+
+      const rowData = [
+        String(idx + 1),
+        fmtDate(activeDateRaw),
+        pickStr(c, ["REGION", "region"]),
+        pickStr(c, ["ROUTE_NUMBER", "route"]),
+        staffTypeVal,
+        staffNameVal,
+        totalConsumption ? String(totalConsumption) : "0",
+        fmtDate(customerJoinedDateRaw),
+        pickStr(c, ["CUSTOMER_CATEGORY", "customerType"]),
+        pickStr(c, ["CUSTOMER_NAME", "customerName"]),
+        displayCustomerCode,
+        pickStr(c, ["CUSTOMER_PHONE", "customerPhone"]),
+        formatServiceDay(pickStr(c, ["DELIVERY_DAY", "serviceDay"])),
+        pickNum(c, ["CUSTOMER_PRICE", "customerPrice"]).toFixed(2),
+        String(pickNum(c, ["DSR_BOTTLES", "dsrBottles"])),
+        pickStr(c, ["BUILDING_NAME", "buildingName"]),
+        pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]),
+        pickStr(c, ["FLOOR", "floor"]),
+        pickStr(c, ["ROOM_NUMBER", "roomNumber"]),
+      ];
+
+      const productQtyMap = {};
+      if (displayValue > 0) {
+        productQtyMap["Five Gallon"] = String(displayValue);
+      }
+      if (focBottles > 0) productQtyMap["FOC"] = String(focBottles);
+      if (mFocBottles > 0) productQtyMap["M FOC"] = String(mFocBottles);
+
+      for (const p of products) {
+        if (!p) continue;
+        const name = String(p.name || "").trim();
+        const isFoc = Number(p.foc || 0) > 0;
+        if (isFoc) {
+          productQtyMap[`${name} (FOC)`] = String(p.foc || "");
+        } else {
+          productQtyMap[name] = String(p.quantity || "");
+        }
+      }
+
+      for (const cp of coupons) {
+        if (!cp) continue;
+        const name = String(cp.name || "").trim();
+        productQtyMap[name] = String(cp.quantity || "");
+      }
+
+      const productCells = productColumns.map((name) => productQtyMap[name] ?? "");
+
+      return [...rowData, ...productCells];
+    });
+
+    sheet.addRows(rows, "i");
+
+    const dataStartRow = 4;
+    const dataEndRow = dataStartRow + rows.length - 1;
+    for (let r = dataStartRow; r <= dataEndRow; r++) {
+      const row = sheet.getRow(r);
+      for (let col = 1; col <= totalCols; col++) {
+        row.getCell(col).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFFF" } };
+      }
+    }
+
+    const allHeaderLabels = [...headers, ...productColumns];
+    const colWidths = allHeaderLabels.map((label, colIdx) => {
+      let maxLen = String(label || "").length;
+      for (const row of rows) {
+        const val = row[colIdx];
+        const len = val ? String(val).length : 0;
+        if (len > maxLen) maxLen = len;
+      }
+      return Math.max(maxLen + 2, 10);
+    });
+
+    allHeaderLabels.forEach((_, i) => {
+      sheet.getColumn(i + 1).width = colWidths[i];
+    });
+
+    const todayStr = fmtDate(new Date()).replace(/\//g, "-");
+    const fileName = `customer_consumption_report_${todayStr}.xlsx`;
+
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in customer consumption BigQuery Excel export:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
 });
 
+
+// ==================== SEARCH CUSTOMERS (BIGQUERY VIEW) ====================
+app.post("/api/admin/search-customers-bigquery", (req, res) => searchCustomersBigQuery(req, res));
+
+// ==================== SEARCH STAFF (BIGQUERY VIEW) ====================
+app.post("/api/admin/search-staff-bigquery", (req, res) => searchStaffBigQuery(req, res));
+
+// ==================== ALL CUSTOMERS REPORT (BIGQUERY) ====================
+app.get("/api/admin/all-customers-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchAllCustomersBigQuery(req.query);
+
+    res.status(200).json({
+      success: true,
+      data: result.data,
+      totalCount: result.totalCount,
+      totalPages: result.totalPages,
+      currentPage: result.currentPage,
+      pageSize: result.pageSize,
+    });
+  } catch (error) {
+    console.error("Error in all customers report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
+  try {
+    const params = { ...req.query, isExport: true };
+    const result = await fetchAllCustomersBigQuery(params);
+    const excelDataList = result.data || [];
+
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("All Customers Report");
+
+    const headers = [
+      "Sl",
+      "Added Date",
+      "Region",
+      "Route",
+      "Customer Type",
+      "Customer Name",
+      "Customer ID",
+      "Mobile Number",
+      "Service Day",
+      "DSR Bottles",
+      "Foc",
+      "M-Foc",
+      "Address",
+      "Building Name",
+      "Building Number",
+      "Floor",
+      "Room Number",
+      "Sales Executive",
+      "Active Date",
+      "Products",
+    ];
+
+    const totalCols = headers.length;
+    const getColName = (idx) => {
+      let name = "";
+      let n = idx;
+      while (n > 0) {
+        const rem = (n - 1) % 26;
+        name = String.fromCharCode(65 + rem) + name;
+        n = Math.floor((n - 1) / 26);
+      }
+      return name;
+    };
+    const lastCol = getColName(totalCols);
+
+    sheet.views = [{ showGridLines: true }];
+
+    const thinBorder = {
+      top: { style: "thin", color: { argb: "FFD3D3D3" } },
+      left: { style: "thin", color: { argb: "FFD3D3D3" } },
+      bottom: { style: "thin", color: { argb: "FFD3D3D3" } },
+      right: { style: "thin", color: { argb: "FFD3D3D3" } },
+    };
+
+    const headerBorder = {
+      top: { style: "thin", color: { argb: "FF999999" } },
+      left: { style: "thin", color: { argb: "FF999999" } },
+      bottom: { style: "medium", color: { argb: "FF666666" } },
+      right: { style: "thin", color: { argb: "FF999999" } },
+    };
+
+    sheet.mergeCells("A1:" + lastCol + "1");
+    const titleCell = sheet.getCell("A1");
+    titleCell.value = "All Customers Report";
+    titleCell.font = { bold: true, size: 14 };
+    titleCell.alignment = { vertical: "middle" };
+
+    const headerRow = sheet.getRow(3);
+    headerRow.height = 24;
+    headers.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true, color: { argb: "FF000000" } };
+      cell.border = headerBorder;
+      cell.alignment = { vertical: "middle", horizontal: "center" };
+    });
+
+    const pickStrVal = (obj, keys) => {
+      if (!obj) return "";
+      for (const k of keys) {
+        if (obj[k] !== undefined && obj[k] !== null && obj[k] !== "") return String(obj[k]).trim();
+      }
+      return "";
+    };
+
+    const fmtDateVal = (dateLike) => {
+      if (!dateLike) return "";
+      const val = dateLike && dateLike.value ? dateLike.value : dateLike;
+      if (val && typeof val === "object" && val._seconds !== undefined) {
+        const d = new Date(val._seconds * 1000);
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const yyyy = d.getFullYear();
+        return dd + "/" + mm + "/" + yyyy;
+      }
+      const d = typeof val === "object" && typeof val.toDate === "function"
+        ? val.toDate()
+        : (typeof val === "number" ? new Date(val < 10000000000 ? val * 1000 : val) : new Date(val));
+      if (Number.isNaN(d.getTime())) return "";
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const yyyy = d.getFullYear();
+      return dd + "/" + mm + "/" + yyyy;
+    };
+
+    const formatProducts = (row) => {
+      const items = [];
+      const rawProducts = row.PRODUCTS || row.products;
+      if (rawProducts) {
+        let pObj = rawProducts;
+        if (typeof rawProducts === "string") {
+          try { pObj = JSON.parse(rawProducts); } catch (e) { }
+        }
+        if (typeof pObj === "object" && pObj !== null) {
+          Object.values(pObj).forEach((item) => {
+            if (item && typeof item === "object") {
+              const name = item.NAME || item.name || "";
+              const qty = item.QUANTITY || item.quantity || 0;
+              if (name && qty) items.push(name + "(" + qty + ")");
+            }
+          });
+        }
+      }
+      const rawCoupons = row.COUPON_DATA || row.couponData || row.COUPONS || row.coupons;
+      if (rawCoupons) {
+        let cObj = rawCoupons;
+        if (typeof rawCoupons === "string") {
+          try { cObj = JSON.parse(rawCoupons); } catch (e) { }
+        }
+        if (typeof cObj === "object" && cObj !== null) {
+          Object.values(cObj).forEach((item) => {
+            if (item && typeof item === "object") {
+              const name = item.NAME || item.name || "";
+              const qty = item.QUANTITY || item.quantity || 0;
+              if (name && qty) items.push(name + "(" + qty + ")");
+            }
+          });
+        }
+      }
+      return items.length > 0 ? items.join(", ") : "-";
+    };
+
+    const rows = excelDataList.map((c, idx) => {
+      const addedDateRaw = c.ADDED_DATE || c.enquiryDate || c.addedDate || c.ADDED_DATE_MILLIS || c.ADDED_BY_DATE_MILLIS;
+      const activeDateRaw = c.FOLLOW_UP_DATE || c.ACTIVE_DATE || c.activeDate || c.ADDED_BY_DATE;
+      const serviceDayRaw = c.DELIVERY_DAY || c.serviceDay;
+      const serviceDayStr = Array.isArray(serviceDayRaw)
+        ? serviceDayRaw.join(", ")
+        : (serviceDayRaw ? String(serviceDayRaw) : "-");
+
+      return [
+        String(idx + 1),
+        fmtDateVal(addedDateRaw),
+        pickStrVal(c, ["REGION", "region"]),
+        pickStrVal(c, ["ROUTE_NUMBER", "ROUTE", "route"]),
+        pickStrVal(c, ["CUSTOMER_CATEGORY", "customerCategory", "customerType"]),
+        pickStrVal(c, ["CUSTOMER_NAME", "customerName"]),
+        pickStrVal(c, ["CUSTOMER_ID", "customerId"]),
+        pickStrVal(c, ["CUSTOMER_PHONE", "customerPhone", "phoneNumber"]),
+        serviceDayStr,
+        pickStrVal(c, ["DSR_BOTTLES", "dsrBottles"]),
+        pickStrVal(c, ["APPROVED_FOC_BOTTLES", "EXTRA_APPROVED_FOC_COUNT", "foc"]),
+        pickStrVal(c, ["APPROVED_MARKETING_FOC_BOTTLES", "NUMBER_OF_MARKETING_FOC_BOTTLES", "mFoc"]),
+        pickStrVal(c, ["LOCATION", "STREET_NAME", "location", "address"]),
+        pickStrVal(c, ["BUILDING_NAME", "buildingName"]),
+        pickStrVal(c, ["BUILDING_NUMBER", "buildingNumber"]),
+        pickStrVal(c, ["FLOOR", "floor"]),
+        pickStrVal(c, ["ROOM_NUMBER", "roomNumber"]),
+        pickStrVal(c, ["ADDED_BY_NAME", "SALES_EXECUTIVE", "salesexecutive", "salesExecutive"]),
+        fmtDateVal(activeDateRaw),
+        formatProducts(c),
+      ];
+    });
+
+    sheet.addRows(rows, "i");
+
+    const dataStartRow = 4;
+    const dataEndRow = dataStartRow + rows.length - 1;
+    for (let r = dataStartRow; r <= dataEndRow; r++) {
+      const row = sheet.getRow(r);
+      row.height = 20;
+      for (let col = 1; col <= totalCols; col++) {
+        const cell = row.getCell(col);
+        cell.border = thinBorder;
+        cell.alignment = { vertical: "middle", horizontal: col === 1 ? "center" : "left" };
+      }
+    }
+
+    const colWidths = headers.map((label, colIdx) => {
+      let maxLen = String(label || "").length;
+      for (const row of rows) {
+        const val = row[colIdx];
+        const len = val ? String(val).length : 0;
+        if (len > maxLen) maxLen = len;
+      }
+      return Math.max(maxLen + 3, 12);
+    });
+
+    headers.forEach((_, i) => {
+      sheet.getColumn(i + 1).width = colWidths[i];
+    });
+
+    const today = new Date();
+    const dd = String(today.getDate()).padStart(2, "0");
+    const mm = String(today.getMonth() + 1).padStart(2, "0");
+    const yyyy = today.getFullYear();
+    const fileName = "all_customers_report_" + dd + "-" + mm + "-" + yyyy + ".xlsx";
+
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in all customers report BigQuery Excel export:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+
+
+
+app.get("/api/admin/shifted-customers-bigquery", async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      regionQuery,
+      shiftedRegionQuery,
+      routeQuery,
+      shiftedRouteQuery,
+      customerTypeQuery,
+      staffType,
+      staffName,
+      queryText,
+      page,
+      pageSize,
+      isExport,
+    } = req.query;
+
+    const result = await fetchShiftedCustomersBigQuery({
+      startDate,
+      endDate,
+      regionQuery,
+      shiftedRegionQuery,
+      routeQuery,
+      shiftedRouteQuery,
+      customerTypeQuery,
+      staffType,
+      staffName,
+      queryText,
+      page,
+      pageSize,
+      isExport: isExport === "true" || isExport === true,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: result.data,
+      totalCount: result.totalCount,
+      totalPages: result.totalPages,
+      currentPage: result.currentPage,
+      pageSize: result.pageSize,
+    });
+  } catch (error) {
+    console.error("Error in shifted customers BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/admin/shifted-customers-bigquery/excel", async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      regionQuery,
+      shiftedRegionQuery,
+      routeQuery,
+      shiftedRouteQuery,
+      customerTypeQuery,
+      staffType,
+      staffName,
+      queryText,
+    } = req.query;
+
+    const result = await fetchShiftedCustomersBigQuery({
+      startDate,
+      endDate,
+      regionQuery,
+      shiftedRegionQuery,
+      routeQuery,
+      shiftedRouteQuery,
+      customerTypeQuery,
+      staffType,
+      staffName,
+      queryText,
+      isExport: true,
+    });
+
+    const excelDataList = result.data || [];
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Shifted Customer Report");
+
+    const pick = (obj, keys) => {
+      for (const k of keys) {
+        if (obj && obj[k] !== undefined && obj[k] !== null && obj[k] !== "") {
+          return obj[k];
+        }
+      }
+      return undefined;
+    };
+
+    const pickStr = (obj, keys) => {
+      const v = pick(obj, keys);
+      return v === undefined ? "-" : String(v).trim();
+    };
+
+    const fmtDate = (dLike) => {
+      if (!dLike) return "-";
+      let d;
+      if (typeof dLike === "object") {
+        if (typeof dLike.toDate === "function") {
+          d = dLike.toDate();
+        } else if (dLike._seconds !== undefined) {
+          d = new Date(Number(dLike._seconds) * 1000);
+        } else if (dLike.seconds !== undefined) {
+          d = new Date(Number(dLike.seconds) * 1000);
+        } else if (dLike._nanoseconds !== undefined && dLike._seconds === undefined) {
+          d = new Date(Math.floor(Number(dLike._nanoseconds) / 1000000));
+        }
+      }
+      if (!d) {
+        if (typeof dLike === "number" || (typeof dLike === "string" && /^\d+$/.test(dLike))) {
+          const num = Number(dLike);
+          d = new Date(num < 10000000000 ? num * 1000 : num);
+        } else {
+          d = new Date(dLike);
+        }
+      }
+      if (!d || isNaN(d.getTime())) return "-";
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const yyyy = d.getFullYear();
+      let hours = d.getHours();
+      const minutes = String(d.getMinutes()).padStart(2, "0");
+      const ampm = hours >= 12 ? "PM" : "AM";
+      hours = hours % 12;
+      if (hours === 0) hours = 12;
+      return `${dd}-${mm}-${yyyy} ${String(hours).padStart(2, "0")}:${minutes} ${ampm}`;
+    };
+
+    const formatServiceDay = (val) => {
+      if (!val) return "-";
+      if (Array.isArray(val)) return val.join(", ");
+      return String(val);
+    };
+
+    const dateRange = startDate && endDate ? `${startDate} - ${endDate}` : "-";
+
+    const headers = [
+      "SL",
+      "Previous Region",
+      "Previous Route",
+      "Date&Time",
+      "Staff Type",
+      "Staff Name",
+      "Previous Customer Type",
+      "Customer Name",
+      "Customer ID",
+      "Phone Number",
+      "Service Day",
+      "DSR Bottles",
+      "Building Name",
+      "Floor",
+      "Room Number",
+      "Shifted Region",
+      "Shifted Route",
+      "Shifted Address",
+      "Shifted Building Name",
+      "Shifted Building Number",
+      "Shifted Floor",
+      "Shifted Room Number",
+    ];
+
+    // Title (B1)
+    sheet.getCell("B1").value = "Shifted Customer Report";
+    sheet.getCell("B1").font = { bold: true, size: 14 };
+
+    // Date range (B2)
+    sheet.getCell("B2").value = `Date Range: ${dateRange}`;
+    sheet.getCell("B2").font = { bold: true };
+
+    const borderStyle = {
+      top: { style: "thin", color: { argb: "FFD3D3D3" } },
+      left: { style: "thin", color: { argb: "FFD3D3D3" } },
+      bottom: { style: "thin", color: { argb: "FFD3D3D3" } },
+      right: { style: "thin", color: { argb: "FFD3D3D3" } },
+    };
+
+    const headerBorderStyle = {
+      top: { style: "thin", color: { argb: "FF999999" } },
+      left: { style: "thin", color: { argb: "FF999999" } },
+      bottom: { style: "thin", color: { argb: "FF999999" } },
+      right: { style: "thin", color: { argb: "FF999999" } },
+    };
+
+    // Header row (row 4)
+    const headerRow = sheet.getRow(4);
+    headers.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true };
+      cell.alignment = { horizontal: "center", vertical: "middle" };
+      cell.border = headerBorderStyle;
+    });
+
+    // Data rows
+    const rows = excelDataList.map((c, idx) => {
+      const dateTimeRaw = pick(c, ["CREATED_AT", "dateTime", "DATE_TIME", "createdAt", "TIME_MILLIS", "CREATED_AT_MILLIS"]);
+      const staffTypeVal = Array.isArray(c.ADDED_ADMIN_TYPE) ? c.ADDED_ADMIN_TYPE.join(", ") : pickStr(c, ["ADDED_ADMIN_TYPE", "staff", "STAFF", "staffType"]);
+
+      return [
+        String(idx + 1),
+        pickStr(c, ["REGION", "region"]),
+        pickStr(c, ["ROUTE", "route"]),
+        fmtDate(dateTimeRaw),
+        staffTypeVal,
+        pickStr(c, ["ADDED_BY_NAME", "salesExecutive", "salesexecutive"]),
+        pickStr(c, ["CUSTOMER_CATEGORY", "customerType"]),
+        pickStr(c, ["CUSTOMER_NAME", "customerName"]),
+        pickStr(c, ["CUSTOMER_ID", "customerId", "objectID", "id"]),
+        pickStr(c, ["CUSTOMER_PHONE", "phoneNumber"]),
+        formatServiceDay(pick(c, ["DELIVERY_DAY", "serviceDay"])),
+        pickStr(c, ["DSR_BOTTLES", "dsrBottles"]),
+        pickStr(c, ["BUILDING_NAME", "buildingName"]),
+        pickStr(c, ["FLOOR", "floor"]),
+        pickStr(c, ["ROOM_NUMBER", "roomNumber"]),
+        pickStr(c, ["SHIFTED_REGION", "shiftedRegion"]),
+        pickStr(c, ["SHIFTED_ROUTE", "shiftedRoute"]),
+        pickStr(c, ["SHIFTING_LOCATION", "shiftedAddress"]),
+        pickStr(c, ["SHIFTED_BUILDING_NAME", "shiftedBuildingName"]),
+        pickStr(c, ["SHIFTED_BUILDING_NUMBER", "shiftedBuildingNumber"]),
+        pickStr(c, ["SHIFTED_FLOOR", "shiftedFloor"]),
+        pickStr(c, ["SHIFTED_ROOM_NUMBER", "shiftedRoomNumber"]),
+      ];
+    });
+
+    sheet.addRows(rows);
+
+    const dataStartRow = 5;
+    const dataEndRow = dataStartRow + rows.length - 1;
+    for (let r = dataStartRow; r <= dataEndRow; r++) {
+      const row = sheet.getRow(r);
+      for (let c = 1; c <= headers.length; c++) {
+        const cell = row.getCell(c);
+        cell.border = borderStyle;
+      }
+    }
+
+    sheet.views = [{ showGridLines: true }];
+
+    sheet.columns.forEach((col) => {
+      let maxLen = 10;
+      col.eachCell({ includeEmpty: true }, (cell) => {
+        const len = cell.value ? String(cell.value).length : 0;
+        if (len > maxLen) maxLen = len;
+      });
+      col.width = maxLen + 2;
+    });
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const fileName = `shifted_customer_report_${todayStr}.xlsx`;
+
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in shifted customers BigQuery Excel export:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+
+
+
+app.all("/api/admin/new-enquiries-bigquery", async (req, res) => {
+  try {
+    const params = { ...(req.query || {}), ...(req.body || {}) };
+    const {
+      startDate,
+      endDate,
+      fromDate,
+      toDate,
+      regionQuery,
+      region,
+      routeQuery,
+      routeNumber,
+      rQuery,
+      route,
+      customerTypeQuery,
+      customerType,
+      staffType,
+      staffName,
+      sName,
+      salesExecutiveQuery,
+      locationQuery,
+      location,
+      customerName,
+      customerNameQuery,
+      buildingName,
+      buildingNumber,
+      enquiryStatus,
+      status,
+      oneTimeCustomer,
+      fromPetBottle,
+      isPetBottleCustomer,
+      fromPetBottleFoc,
+      isPetBottleFoc,
+      petBottleFocQty,
+      foc,
+      mFoc,
+      queryText,
+      page,
+      currentPage,
+      limit,
+      pageSize,
+      isExport,
+    } = params;
+
+    const result = await fetchNewEnquiriesBigQuery({
+      fromDate: fromDate || startDate,
+      toDate: toDate || endDate,
+      regionQuery: regionQuery || region,
+      rQuery: rQuery || routeQuery || routeNumber || route,
+      customerTypeQuery: customerTypeQuery || customerType,
+      staffType,
+      sName: sName || staffName || salesExecutiveQuery,
+      locationQuery: locationQuery || location,
+      customerName: customerName || customerNameQuery,
+      buildingName,
+      buildingNumber,
+      enquiryStatus: enquiryStatus || status,
+      oneTimeCustomer,
+      fromPetBottle: fromPetBottle || isPetBottleCustomer,
+      fromPetBottleFoc: fromPetBottleFoc || isPetBottleFoc,
+      petBottleFocQty,
+      foc,
+      mFoc,
+      queryText,
+      currentPage: Number(currentPage || page) || 1,
+      limit: Number(limit || pageSize) || 50,
+      isExport: isExport === "true" || isExport === true,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: result.data,
+      totalCount: result.totalCount,
+      totalPages: result.totalPages,
+      currentPage: result.currentPage,
+      pageSize: result.pageSize,
+    });
+  } catch (error) {
+    console.error("Error in new enquiries BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.all("/api/admin/new-enquiries-bigquery/excel", async (req, res) => {
+  try {
+    const params = { ...(req.query || {}), ...(req.body || {}) };
+    const {
+      startDate,
+      endDate,
+      fromDate,
+      toDate,
+      regionQuery,
+      region,
+      routeQuery,
+      routeNumber,
+      rQuery,
+      route,
+      customerTypeQuery,
+      customerType,
+      staffType,
+      staffName,
+      sName,
+      salesExecutiveQuery,
+      locationQuery,
+      location,
+      customerName,
+      customerNameQuery,
+      buildingName,
+      buildingNumber,
+      enquiryStatus,
+      status,
+      oneTimeCustomer,
+      fromPetBottle,
+      isPetBottleCustomer,
+      fromPetBottleFoc,
+      isPetBottleFoc,
+      petBottleFocQty,
+      foc,
+      mFoc,
+      queryText,
+    } = params;
+
+    const result = await fetchNewEnquiriesBigQuery({
+      fromDate: fromDate || startDate,
+      toDate: toDate || endDate,
+      regionQuery: regionQuery || region,
+      rQuery: rQuery || routeQuery || routeNumber || route,
+      customerTypeQuery: customerTypeQuery || customerType,
+      staffType,
+      sName: sName || staffName || salesExecutiveQuery,
+      locationQuery: locationQuery || location,
+      customerName: customerName || customerNameQuery,
+      buildingName,
+      buildingNumber,
+      enquiryStatus: enquiryStatus || status,
+      oneTimeCustomer,
+      fromPetBottle: fromPetBottle || isPetBottleCustomer,
+      fromPetBottleFoc: fromPetBottleFoc || isPetBottleFoc,
+      petBottleFocQty,
+      foc,
+      mFoc,
+      queryText,
+      isExport: true,
+    });
+
+    const excelDataList = result.data || [];
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("New Enquiries Report");
+
+    const pick = (obj, keys) => {
+      for (const k of keys) {
+        if (obj && obj[k] !== undefined && obj[k] !== null && obj[k] !== "") {
+          return obj[k];
+        }
+      }
+      return undefined;
+    };
+
+    const pickStr = (obj, keys) => {
+      const v = pick(obj, keys);
+      return v === undefined ? "-" : String(v).trim();
+    };
+
+    const parseYesNo = (val) => {
+      if (!val) return "No";
+      const s = String(val).trim().toUpperCase();
+      return (s === "YES" || s === "TRUE" || s === "1") ? "Yes" : "No";
+    };
+
+    const calcPetBottleFoc = (doc) => {
+      if (doc.PET_BOTTLE_FOC_COUNT !== undefined && Number(doc.PET_BOTTLE_FOC_COUNT) > 0) {
+        return Number(doc.PET_BOTTLE_FOC_COUNT);
+      }
+      if (doc.PRODUCTS && typeof doc.PRODUCTS === "object") {
+        let total = 0;
+        const items = Array.isArray(doc.PRODUCTS) ? doc.PRODUCTS : Object.values(doc.PRODUCTS);
+        for (const item of items) {
+          if (item && item.CATEGORY && String(item.CATEGORY).toLowerCase().includes("pet bottle")) {
+            total += Number(item.FOC_QUANTITY || 0);
+          }
+        }
+        return total;
+      }
+      return 0;
+    };
+
+    const fmtDate = (dLike) => {
+      if (!dLike) return "-";
+      let d;
+      if (typeof dLike === "object") {
+        if (typeof dLike.toDate === "function") {
+          d = dLike.toDate();
+        } else if (dLike._seconds !== undefined) {
+          d = new Date(Number(dLike._seconds) * 1000);
+        } else if (dLike.seconds !== undefined) {
+          d = new Date(Number(dLike.seconds) * 1000);
+        } else if (dLike._nanoseconds !== undefined && dLike._seconds === undefined) {
+          d = new Date(Math.floor(Number(dLike._nanoseconds) / 1000000));
+        }
+      }
+      if (!d) {
+        if (typeof dLike === "number" || (typeof dLike === "string" && /^\d+$/.test(dLike))) {
+          const num = Number(dLike);
+          d = new Date(num < 10000000000 ? num * 1000 : num);
+        } else {
+          d = new Date(dLike);
+        }
+      }
+      if (!d || isNaN(d.getTime())) return "-";
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const yyyy = d.getFullYear();
+      let hours = d.getHours();
+      const minutes = String(d.getMinutes()).padStart(2, "0");
+      const ampm = hours >= 12 ? "PM" : "AM";
+      hours = hours % 12;
+      if (hours === 0) hours = 12;
+      return `${dd}-${mm}-${yyyy} ${String(hours).padStart(2, "0")}:${minutes} ${ampm}`;
+    };
+
+    sheet.columns = [
+      { header: "SL", key: "sl", width: 8 },
+      { header: "Region", key: "region", width: 18 },
+      { header: "Route", key: "route", width: 14 },
+      { header: "Date & Time", key: "dateTime", width: 22 },
+      { header: "Staff Type", key: "staffType", width: 18 },
+      { header: "Staff Name", key: "staffName", width: 22 },
+      { header: "Customer Type", key: "customerType", width: 20 },
+      { header: "Customer Name", key: "customerName", width: 24 },
+      { header: "Customer ID", key: "customerId", width: 18 },
+      { header: "Phone Number", key: "phone", width: 18 },
+      { header: "Service Day", key: "serviceDay", width: 18 },
+      { header: "DSR Bottles", key: "dsrBottles", width: 14 },
+      { header: "FOC", key: "foc", width: 12 },
+      { header: "M-FOC", key: "mFoc", width: 12 },
+      { header: "Location", key: "location", width: 22 },
+      { header: "Building Name", key: "buildingName", width: 22 },
+      { header: "Building Number", key: "buildingNumber", width: 18 },
+      { header: "Floor", key: "floor", width: 12 },
+      { header: "Room Number", key: "roomNumber", width: 14 },
+      { header: "Enquiry Status", key: "enquiryStatus", width: 18 },
+      { header: "One Time Customer", key: "oneTimeCustomer", width: 18 },
+      { header: "Pet Bottle Customer", key: "petBottleCustomer", width: 18 },
+      { header: "Pet Bottle FOC", key: "petBottleFoc", width: 16 },
+    ];
+
+    sheet.getRow(1).eachCell((cell) => {
+      cell.font = { bold: true };
+      cell.alignment = { vertical: "middle", horizontal: "center" };
+    });
+
+    excelDataList.forEach((doc, idx) => {
+      const serviceDayRaw = pick(doc, ["DELIVERY_DAY", "serviceDay"]);
+      let serviceDayStr = "-";
+      if (Array.isArray(serviceDayRaw)) {
+        serviceDayStr = serviceDayRaw.join(", ");
+      } else if (serviceDayRaw) {
+        serviceDayStr = String(serviceDayRaw);
+      }
+
+      sheet.addRow({
+        sl: idx + 1,
+        region: pickStr(doc, ["REGION", "region"]),
+        route: pickStr(doc, ["ROUTE_NUMBER", "ROUTE", "route"]),
+        dateTime: fmtDate(pick(doc, ["ENQUIRY_DATE", "CREATED_AT", "ENQUIRY_DATE_MILLIS", "ADDED_BY_DATE_MILLIS"])),
+        staffType: pickStr(doc, ["ADDED_ADMIN_TYPE", "staff"]),
+        staffName: pickStr(doc, ["ADDED_BY_NAME", "salesExecutive", "STAFF_NAME", "staffName"]),
+        customerType: pickStr(doc, ["CUSTOMER_CATEGORY", "customerType"]),
+        customerName: pickStr(doc, ["CUSTOMER_NAME", "customerName"]),
+        customerId: pickStr(doc, ["CUSTOMER_ID", "ENQUIRY_ID", "customerId"]),
+        phone: pickStr(doc, ["CUSTOMER_PHONE", "phoneNumber"]),
+        serviceDay: serviceDayStr,
+        dsrBottles: Number(pick(doc, ["DSR_BOTTLES", "dsrBottles"])) || 0,
+        foc: Number(pick(doc, ["EXTRA_APPROVED_FOC_COUNT", "foc"])) || 0,
+        mFoc: Number(pick(doc, ["NUMBER_OF_MARKETING_FOC_BOTTLES", "mFoc"])) || 0,
+        location: pickStr(doc, ["LOCATION", "location", "BUILDING_LOCATION"]),
+        buildingName: pickStr(doc, ["BUILDING_NAME", "buildingName"]),
+        buildingNumber: pickStr(doc, ["BUILDING_NUMBER", "buildingNumber"]),
+        floor: pickStr(doc, ["FLOOR", "floor"]),
+        roomNumber: pickStr(doc, ["ROOM_NUMBER", "roomNumber"]),
+        enquiryStatus: pickStr(doc, ["ENQUIRY_STATUS", "status"]),
+        oneTimeCustomer: parseYesNo(pick(doc, ["ONE_TIME_CUSTOMER"])),
+        petBottleCustomer: parseYesNo(pick(doc, ["PET_BOTTLE_CUSTOMER"])),
+        petBottleFoc: calcPetBottleFoc(doc),
+      });
+    });
+
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      "attachment; filename=" + "New_Enquiries_Report.xlsx"
+    );
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in new enquiries BigQuery Excel export:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+// END NEW ENQUIRIES BIGQUERY
+
+app.get("/api/admin/new-enquiries-bigquery/excel", async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      fromDate,
+      toDate,
+      regionQuery,
+      routeQuery,
+      routeNumber,
+      customerTypeQuery,
+      staffType,
+      staffName,
+      salesExecutiveQuery,
+      locationQuery,
+      foc,
+      mFoc,
+      fromPetBottle,
+      fromPetBottleFoc,
+      queryText,
+    } = req.query;
+
+    const result = await fetchNewEnquiriesBigQuery({
+      startDate,
+      endDate,
+      fromDate,
+      toDate,
+      regionQuery,
+      routeQuery,
+      routeNumber,
+      customerTypeQuery,
+      staffType,
+      staffName,
+      salesExecutiveQuery,
+      locationQuery,
+      foc,
+      mFoc,
+      fromPetBottle,
+      fromPetBottleFoc,
+      queryText,
+      isExport: true,
+    });
+
+    const excelDataList = result.data || [];
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("New Enquiries Report");
+
+    const pick = (obj, keys) => {
+      for (const k of keys) {
+        if (obj && obj[k] !== undefined && obj[k] !== null && obj[k] !== "") {
+          return obj[k];
+        }
+      }
+      return undefined;
+    };
+
+    const pickStr = (obj, keys) => {
+      const v = pick(obj, keys);
+      return v === undefined ? "-" : String(v).trim();
+    };
+
+    const fmtDate = (dLike) => {
+      if (!dLike) return "-";
+      let d;
+      if (typeof dLike === "object") {
+        if (typeof dLike.toDate === "function") {
+          d = dLike.toDate();
+        } else if (dLike._seconds !== undefined) {
+          d = new Date(Number(dLike._seconds) * 1000);
+        } else if (dLike.seconds !== undefined) {
+          d = new Date(Number(dLike.seconds) * 1000);
+        } else if (dLike._nanoseconds !== undefined && dLike._seconds === undefined) {
+          d = new Date(Math.floor(Number(dLike._nanoseconds) / 1000000));
+        }
+      }
+      if (!d) {
+        if (typeof dLike === "number" || (typeof dLike === "string" && /^\d+$/.test(dLike))) {
+          const num = Number(dLike);
+          d = new Date(num < 10000000000 ? num * 1000 : num);
+        } else {
+          d = new Date(dLike);
+        }
+      }
+      if (!d || isNaN(d.getTime())) return "-";
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const yyyy = d.getFullYear();
+      let hours = d.getHours();
+      const minutes = String(d.getMinutes()).padStart(2, "0");
+      const ampm = hours >= 12 ? "PM" : "AM";
+      hours = hours % 12;
+      if (hours === 0) hours = 12;
+      return `${dd}-${mm}-${yyyy} ${String(hours).padStart(2, "0")}:${minutes} ${ampm}`;
+    };
+
+    const formatServiceDay = (val) => {
+      if (!val) return "-";
+      if (Array.isArray(val)) return val.join(", ");
+      return String(val);
+    };
+
+    const sDate = startDate || fromDate;
+    const eDate = endDate || toDate;
+    const dateRange = sDate && eDate ? `${sDate} - ${eDate}` : "-";
+
+    const headers = [
+      "SL",
+      "Region",
+      "Route",
+      "Date&Time",
+      "Staff Type",
+      "Staff Name",
+      "Customer Type",
+      "Customer Name",
+      "Customer ID",
+      "Phone Number",
+      "Service Day",
+      "DSR Bottles",
+      "Foc",
+      "M-Foc",
+      "Address",
+      "Building Name",
+      "Building Number",
+      "Floor",
+      "Room Number",
+    ];
+
+    // Title (B1)
+    sheet.getCell("B1").value = "New Enquiries Report";
+    sheet.getCell("B1").font = { bold: true, size: 14 };
+
+    // Date range (B2)
+    sheet.getCell("B2").value = `Date Range: ${dateRange}`;
+    sheet.getCell("B2").font = { bold: true };
+
+    const borderStyle = {
+      top: { style: "thin", color: { argb: "FFD3D3D3" } },
+      left: { style: "thin", color: { argb: "FFD3D3D3" } },
+      bottom: { style: "thin", color: { argb: "FFD3D3D3" } },
+      right: { style: "thin", color: { argb: "FFD3D3D3" } },
+    };
+
+    const headerBorderStyle = {
+      top: { style: "thin", color: { argb: "FF999999" } },
+      left: { style: "thin", color: { argb: "FF999999" } },
+      bottom: { style: "thin", color: { argb: "FF999999" } },
+      right: { style: "thin", color: { argb: "FF999999" } },
+    };
+
+    // Header row (row 4)
+    const headerRow = sheet.getRow(4);
+    headers.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true };
+      cell.alignment = { horizontal: "center", vertical: "middle" };
+      cell.border = headerBorderStyle;
+    });
+
+    // Data rows
+    const rows = excelDataList.map((c, idx) => {
+      const dateTimeRaw = pick(c, ["ENQUIRY_DATE", "CREATED_AT", "ADDED_DATE", "ADDED_BY_DATE_MILLIS", "ENQUIRY_DATE_MILLIS"]);
+      const staffTypeVal = Array.isArray(c.ADDED_ADMIN_TYPE) ? c.ADDED_ADMIN_TYPE.join(", ") : pickStr(c, ["ADDED_ADMIN_TYPE", "staff", "STAFF", "staffType"]);
+
+      return [
+        String(idx + 1),
+        pickStr(c, ["REGION", "region"]),
+        pickStr(c, ["ROUTE_NUMBER", "ROUTE", "route"]),
+        fmtDate(dateTimeRaw),
+        staffTypeVal,
+        pickStr(c, ["ADDED_BY_NAME", "salesExecutive", "STAFF_NAME", "staffName"]),
+        pickStr(c, ["CUSTOMER_CATEGORY", "customerType"]),
+        pickStr(c, ["CUSTOMER_NAME", "customerName"]),
+        pickStr(c, ["CUSTOMER_ID", "CUSTOMER_CODE", "ENQUIRY_ID", "DOC_ID", "customerId"]),
+        pickStr(c, ["CUSTOMER_PHONE", "phoneNumber"]),
+        formatServiceDay(pick(c, ["DELIVERY_DAY", "DELIVERY_DAYS", "serviceDay"])),
+        pickStr(c, ["DSR_BOTTLES", "REQUIRED_BOTTLES", "dsrBottles"]),
+        pickStr(c, ["EXTRA_APPROVED_FOC_COUNT", "foc"]),
+        pickStr(c, ["NUMBER_OF_MARKETING_FOC_BOTTLES", "mFoc"]),
+        pickStr(c, ["BUILDING_LOCATION", "ADDRESS", "address"]),
+        pickStr(c, ["BUILDING_NAME", "buildingName"]),
+        pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]),
+        pickStr(c, ["FLOOR", "floor"]),
+        pickStr(c, ["ROOM_NUMBER", "roomNumber"]),
+      ];
+    });
+
+    sheet.addRows(rows);
+
+    const dataStartRow = 5;
+    const dataEndRow = dataStartRow + rows.length - 1;
+    for (let r = dataStartRow; r <= dataEndRow; r++) {
+      const row = sheet.getRow(r);
+      for (let c = 1; c <= headers.length; c++) {
+        const cell = row.getCell(c);
+        cell.border = borderStyle;
+      }
+    }
+
+    sheet.views = [{ showGridLines: true }];
+
+    sheet.columns.forEach((col) => {
+      let maxLen = 10;
+      col.eachCell({ includeEmpty: true }, (cell) => {
+        const len = cell.value ? String(cell.value).length : 0;
+        if (len > maxLen) maxLen = len;
+      });
+      col.width = maxLen + 2;
+    });
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const fileName = `new_enquiries_report_${todayStr}.xlsx`;
+
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in new enquiries BigQuery Excel export:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
 
 
 app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
-    try {
-        const {
-            startDate,
-            endDate,
-            regionQuery,
-            routeQuery,
-            customerTypeQuery,
-            serviceDay,
-            staffType,
-            staffName,
-            salesExecutiveQuery,
-            dsrBottles,
-            price,
-            fromPetBottle,
-            fromPetBottleFoc,
-            petBottleFocQty,
-            foc,
-            focQty,
-            mFoc,
-            mFocQty,
-            productQuery,
-            location,
-            buildingName,
-            buildingNumber,
-            statusQuery,
-            queryText,
-        } = req.query;
+  try {
+    const {
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      serviceDay,
+      staffType,
+      staffName,
+      salesExecutiveQuery,
+      dsrBottles,
+      price,
+      fromPetBottle,
+      fromPetBottleFoc,
+      petBottleFocQty,
+      foc,
+      focQty,
+      mFoc,
+      mFocQty,
+      productQuery,
+      location,
+      buildingName,
+      buildingNumber,
+      statusQuery,
+      queryText,
+    } = req.query;
 
-        const result = await fetchExistingCustomersBigQuery({
-            startDate,
-            endDate,
-            regionQuery,
-            routeQuery,
-            customerTypeQuery,
-            serviceDay,
-            staffType,
-            staffName,
-            salesExecutiveQuery,
-            dsrBottles,
-            price,
-            fromPetBottle,
-            fromPetBottleFoc,
-            petBottleFocQty,
-            foc,
-            focQty,
-            mFoc,
-            mFocQty,
-            productQuery,
-            location,
-            buildingName,
-            buildingNumber,
-            statusQuery,
-            queryText,
-            isExport: true,
-        });
+    const result = await fetchExistingCustomersBigQuery({
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      serviceDay,
+      staffType,
+      staffName,
+      salesExecutiveQuery,
+      dsrBottles,
+      price,
+      fromPetBottle,
+      fromPetBottleFoc,
+      petBottleFocQty,
+      foc,
+      focQty,
+      mFoc,
+      mFocQty,
+      productQuery,
+      location,
+      buildingName,
+      buildingNumber,
+      statusQuery,
+      queryText,
+      isExport: true,
+    });
 
-        const excelDataList = result.data || [];
+    const excelDataList = result.data || [];
 
-        const workbook = new ExcelJS.Workbook();
-        const sheet = workbook.addWorksheet("Existing Customers Report");
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Existing Customers Report");
 
-        // Defensive field helpers
-        const pickStr = (obj, keys) => {
-            for (const k of keys) {
-                if (obj && obj[k] !== undefined && obj[k] !== null && String(obj[k]).trim() !== "") {
-                    return String(obj[k]).trim();
-                }
-            }
-            return "";
-        };
-
-        const pickNum = (obj, keys) => {
-            for (const k of keys) {
-                if (obj && obj[k] !== undefined && obj[k] !== null) {
-                    const n = Number(obj[k]);
-                    if (Number.isFinite(n)) return n;
-                }
-            }
-            return 0;
-        };
-
-        const fmtDate = (dateLike) => {
-            if (!dateLike) return "-";
-            let d = null;
-            if (dateLike instanceof Date) d = dateLike;
-            else if (dateLike && typeof dateLike.toDate === "function") d = dateLike.toDate();
-            else if (dateLike && typeof dateLike === "object" && dateLike._seconds) {
-                d = new Date(dateLike._seconds * 1000);
-            } else if (typeof dateLike === "number" || (!isNaN(Number(dateLike)) && String(dateLike).length >= 10)) {
-                const num = Number(dateLike);
-                d = num < 10000000000 ? new Date(num * 1000) : new Date(num);
-            } else {
-                d = new Date(dateLike);
-            }
-            if (!d || isNaN(d.getTime())) return "-";
-            const dd = String(d.getDate()).padStart(2, "0");
-            const mm = String(d.getMonth() + 1).padStart(2, "0");
-            const yyyy = d.getFullYear();
-            return `${dd}/${mm}/${yyyy}`;
-        };
-
-        const formatServiceDay = (day) => {
-            if (!day) return "-";
-            if (Array.isArray(day)) {
-                return day.map(d => (d.length <= 3 ? d : d.substring(0, 3))).join(", ");
-            }
-            const parts = String(day).split(",").map(e => e.trim()).filter(Boolean);
-            return parts.map(d => (d.length <= 3 ? d : d.substring(0, 3))).join(", ");
-        };
-
-        const getExcelColName = (index) => {
-            let name = "";
-            let n = index;
-            while (n > 0) {
-                const rem = (n - 1) % 26;
-                name = String.fromCharCode(65 + rem) + name;
-                n = Math.floor((n - 1) / 26);
-            }
-            return name;
-        };
-
-        const headers = [
-            "SL",
-            "Region",
-            "Route",
-            "Customer Type",
-            "Customer Name",
-            "Customer Code",
-            "Phone Number",
-            "Service Day",
-            "DSR Bottles",
-            "Foc",
-            "M-Foc",
-            "Address",
-            "Building Name",
-            "Building Number",
-            "Floor",
-            "Room Number",
-            "Sales Executive",
-            "Active Date",
-            "Deposit Gallon Bottle",
-            "Facility Gallon Bottle",
-            "Facility Hot & Cool Dispenser",
-        ];
-
-        const lastColumn = getExcelColName(headers.length);
-
-        // Title
-        sheet.mergeCells(`A1:${lastColumn}1`);
-        sheet.getCell("A1").value = "Existing Customers Report";
-        sheet.getCell("A1").font = { bold: true, size: 14 };
-
-        // Fixed Header Row
-        const headerRow = sheet.getRow(3);
-        headers.forEach((h, i) => {
-            const cell = headerRow.getCell(i + 1);
-            cell.value = h;
-            cell.font = { bold: true };
-            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
-        });
-
-        // Rows
-        const rows = excelDataList.map((c, idx) => {
-            const code = pickStr(c, ["CUSTOMER_CODE", "customerCode"]);
-            const id = pickStr(c, ["CUSTOMER_ID", "customerId", "id", "objectID"]);
-            const displayCode = code || id || "-";
-
-            const fiveGallon = c.FIVE_GALLON_BOTTLE || {};
-            const depositCount = pickNum(c, ["DEPOSIT_COUNT", "depositCount"]) || pickNum(fiveGallon, ["DEPOSIT", "deposit"]);
-            const facilityCount = pickNum(c, ["FACILITY_COUNT", "facilityCount"]) || pickNum(fiveGallon, ["FACILITY", "facility"]);
-            const hotCoolCount = pickNum(c, ["HOT_AND_COOL_DISPENSER_COUNT", "hotAndCoolDispenserCount"]) || pickNum(fiveGallon, ["HOT_AND_COOL_DISPENSOR", "HOT_AND_COOL_DISPENSER"]);
-
-            const activeDateRaw = c.ADDED_DATE || c.ADDED_BY_DATE || c.ADDED_DATE_MILLIS || c.ADDED_BY_DATE_MILLIS;
-            const staff = pickStr(c, ["SALES_EXECUTIVE", "salesExecutive", "salesexecutive", "ADDED_BY_NAME", "addedByName", "SALESMAN", "salesman"]);
-
-            const address = pickStr(c, ["LOCATION", "location", "ADDRESS", "address", "STREET_NAME", "street"]);
-
-            return [
-                String(idx + 1),
-                pickStr(c, ["REGION", "region"]),
-                pickStr(c, ["ROUTE_NUMBER", "ROUTE", "route", "routeNumber"]),
-                pickStr(c, ["CUSTOMER_CATEGORY", "customerType", "customerCategory"]),
-                pickStr(c, ["CUSTOMER_NAME", "customerName", "name"]),
-                displayCode,
-                pickStr(c, ["CUSTOMER_PHONE", "customerPhone", "phone", "PHONE_NUMBER"]),
-                formatServiceDay(c.DELIVERY_DAY || c.serviceDay || c.deliveryDay),
-                String(pickNum(c, ["DSR_BOTTLES", "dsrBottles", "REQUIRED_BOTTLES"])),
-                String(pickNum(c, ["FOC_BOTTLES", "EXTRA_APPROVED_FOC_COUNT", "FOC", "foc"])),
-                String(pickNum(c, ["M_FOC_BOTTLES", "NUMBER_OF_MARKETING_FOC_BOTTLES", "M_FOC", "mFoc"])),
-                address,
-                pickStr(c, ["BUILDING_NAME", "buildingName"]),
-                pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]),
-                pickStr(c, ["FLOOR", "floor"]),
-                pickStr(c, ["ROOM_NUMBER", "roomNumber", "room"]),
-                staff,
-                fmtDate(activeDateRaw),
-                String(depositCount),
-                String(facilityCount),
-                String(hotCoolCount),
-            ];
-        });
-
-        sheet.addRows(rows, "i");
-
-        const dataStartRow = 4;
-        const dataEndRow = dataStartRow + rows.length - 1;
-        for (let r = dataStartRow; r <= dataEndRow; r++) {
-            const row = sheet.getRow(r);
-            for (let col = 1; col <= headers.length; col++) {
-                row.getCell(col).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFFF" } };
-            }
+    // Defensive field helpers
+    const pickStr = (obj, keys) => {
+      for (const k of keys) {
+        if (obj && obj[k] !== undefined && obj[k] !== null && String(obj[k]).trim() !== "") {
+          return String(obj[k]).trim();
         }
+      }
+      return "";
+    };
 
-        const colWidths = headers.map((label, colIdx) => {
-            let maxLen = String(label || "").length;
-            for (const row of rows) {
-                const val = row[colIdx];
-                const len = val ? String(val).length : 0;
-                if (len > maxLen) maxLen = len;
-            }
-            return Math.max(maxLen + 2, 10);
-        });
-
-        headers.forEach((_, i) => {
-            sheet.getColumn(i + 1).width = colWidths[i];
-        });
-
-        const todayStr = fmtDate(new Date()).replace(/\//g, "-");
-        const fileName = `existing_customers_report_${todayStr}.xlsx`;
-
-        res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
-
-        await workbook.xlsx.write(res);
-        res.end();
-    } catch (error) {
-        console.error("Error in existing customers BigQuery Excel export:", error);
-        if (!res.headersSent) {
-            res.status(500).json({ success: false, message: error.message });
+    const pickNum = (obj, keys) => {
+      for (const k of keys) {
+        if (obj && obj[k] !== undefined && obj[k] !== null) {
+          const n = Number(obj[k]);
+          if (Number.isFinite(n)) return n;
         }
+      }
+      return 0;
+    };
+
+    const fmtDate = (dateLike) => {
+      if (!dateLike) return "-";
+      let d = null;
+      if (dateLike instanceof Date) d = dateLike;
+      else if (dateLike && typeof dateLike.toDate === "function") d = dateLike.toDate();
+      else if (dateLike && typeof dateLike === "object" && dateLike._seconds) {
+        d = new Date(dateLike._seconds * 1000);
+      } else if (typeof dateLike === "number" || (!isNaN(Number(dateLike)) && String(dateLike).length >= 10)) {
+        const num = Number(dateLike);
+        d = num < 10000000000 ? new Date(num * 1000) : new Date(num);
+      } else {
+        d = new Date(dateLike);
+      }
+      if (!d || isNaN(d.getTime())) return "-";
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const yyyy = d.getFullYear();
+      return `${dd}/${mm}/${yyyy}`;
+    };
+
+    const formatServiceDay = (day) => {
+      if (!day) return "-";
+      if (Array.isArray(day)) {
+        return day.map(d => (d.length <= 3 ? d : d.substring(0, 3))).join(", ");
+      }
+      const parts = String(day).split(",").map(e => e.trim()).filter(Boolean);
+      return parts.map(d => (d.length <= 3 ? d : d.substring(0, 3))).join(", ");
+    };
+
+    const getExcelColName = (index) => {
+      let name = "";
+      let n = index;
+      while (n > 0) {
+        const rem = (n - 1) % 26;
+        name = String.fromCharCode(65 + rem) + name;
+        n = Math.floor((n - 1) / 26);
+      }
+      return name;
+    };
+
+    const headers = [
+      "SL",
+      "Region",
+      "Route",
+      "Customer Type",
+      "Customer Name",
+      "Customer Code",
+      "Phone Number",
+      "Service Day",
+      "DSR Bottles",
+      "Foc",
+      "M-Foc",
+      "Address",
+      "Building Name",
+      "Building Number",
+      "Floor",
+      "Room Number",
+      "Sales Executive",
+      "Active Date",
+      "Deposit Gallon Bottle",
+      "Facility Gallon Bottle",
+      "Facility Hot & Cool Dispenser",
+    ];
+
+    const lastColumn = getExcelColName(headers.length);
+
+    // Title
+    sheet.mergeCells(`A1:${lastColumn}1`);
+    sheet.getCell("A1").value = "Existing Customers Report";
+    sheet.getCell("A1").font = { bold: true, size: 14 };
+
+    // Fixed Header Row
+    const headerRow = sheet.getRow(3);
+    headers.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
+    });
+
+    // Rows
+    const rows = excelDataList.map((c, idx) => {
+      const code = pickStr(c, ["CUSTOMER_CODE", "customerCode"]);
+      const id = pickStr(c, ["CUSTOMER_ID", "customerId", "id", "objectID"]);
+      const displayCode = code || id || "-";
+
+      const fiveGallon = c.FIVE_GALLON_BOTTLE || {};
+      const depositCount = pickNum(c, ["DEPOSIT_COUNT", "depositCount"]) || pickNum(fiveGallon, ["DEPOSIT", "deposit"]);
+      const facilityCount = pickNum(c, ["FACILITY_COUNT", "facilityCount"]) || pickNum(fiveGallon, ["FACILITY", "facility"]);
+      const hotCoolCount = pickNum(c, ["HOT_AND_COOL_DISPENSER_COUNT", "hotAndCoolDispenserCount"]) || pickNum(fiveGallon, ["HOT_AND_COOL_DISPENSOR", "HOT_AND_COOL_DISPENSER"]);
+
+      const activeDateRaw = c.ADDED_DATE || c.ADDED_BY_DATE || c.ADDED_DATE_MILLIS || c.ADDED_BY_DATE_MILLIS;
+      const staff = pickStr(c, ["SALES_EXECUTIVE", "salesExecutive", "salesexecutive", "ADDED_BY_NAME", "addedByName", "SALESMAN", "salesman"]);
+
+      const address = pickStr(c, ["LOCATION", "location", "ADDRESS", "address", "STREET_NAME", "street"]);
+
+      return [
+        String(idx + 1),
+        pickStr(c, ["REGION", "region"]),
+        pickStr(c, ["ROUTE_NUMBER", "ROUTE", "route", "routeNumber"]),
+        pickStr(c, ["CUSTOMER_CATEGORY", "customerType", "customerCategory"]),
+        pickStr(c, ["CUSTOMER_NAME", "customerName", "name"]),
+        displayCode,
+        pickStr(c, ["CUSTOMER_PHONE", "customerPhone", "phone", "PHONE_NUMBER"]),
+        formatServiceDay(c.DELIVERY_DAY || c.serviceDay || c.deliveryDay),
+        String(pickNum(c, ["DSR_BOTTLES", "dsrBottles", "REQUIRED_BOTTLES"])),
+        String(pickNum(c, ["FOC_BOTTLES", "EXTRA_APPROVED_FOC_COUNT", "FOC", "foc"])),
+        String(pickNum(c, ["M_FOC_BOTTLES", "NUMBER_OF_MARKETING_FOC_BOTTLES", "M_FOC", "mFoc"])),
+        address,
+        pickStr(c, ["BUILDING_NAME", "buildingName"]),
+        pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]),
+        pickStr(c, ["FLOOR", "floor"]),
+        pickStr(c, ["ROOM_NUMBER", "roomNumber", "room"]),
+        staff,
+        fmtDate(activeDateRaw),
+        String(depositCount),
+        String(facilityCount),
+        String(hotCoolCount),
+      ];
+    });
+
+    sheet.addRows(rows, "i");
+
+    const dataStartRow = 4;
+    const dataEndRow = dataStartRow + rows.length - 1;
+    for (let r = dataStartRow; r <= dataEndRow; r++) {
+      const row = sheet.getRow(r);
+      for (let col = 1; col <= headers.length; col++) {
+        row.getCell(col).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFFF" } };
+      }
     }
+
+    const colWidths = headers.map((label, colIdx) => {
+      let maxLen = String(label || "").length;
+      for (const row of rows) {
+        const val = row[colIdx];
+        const len = val ? String(val).length : 0;
+        if (len > maxLen) maxLen = len;
+      }
+      return Math.max(maxLen + 2, 10);
+    });
+
+    headers.forEach((_, i) => {
+      sheet.getColumn(i + 1).width = colWidths[i];
+    });
+
+    const todayStr = fmtDate(new Date()).replace(/\//g, "-");
+    const fileName = `existing_customers_report_${todayStr}.xlsx`;
+
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in existing customers BigQuery Excel export:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+// CANCELLED DSR REPORT BIGQUERY
+
+app.all("/api/admin/cancelled-dsr-report-bigquery", async (req, res) => {
+  try {
+    const params = { ...(req.query || {}), ...(req.body || {}) };
+    const {
+      startDate,
+      endDate,
+      fromDate,
+      toDate,
+      regionQuery,
+      region,
+      routeQuery,
+      route,
+      customerTypeQuery,
+      customerType,
+      customerCategory,
+      serviceDayQuery,
+      serviceDay,
+      staffType,
+      staffTypeQuery,
+      staff,
+      staffName,
+      cancelType,
+      cancelReason,
+      cancelledReason,
+      queryText,
+      page,
+      currentPage,
+      limit,
+      pageSize,
+      isExport,
+    } = params;
+
+    const result = await fetchCancelledDsrReportBigQuery({
+      fromDate: fromDate || startDate,
+      toDate: toDate || endDate,
+      regionQuery: regionQuery || region,
+      routeQuery: routeQuery || route,
+      customerTypeQuery: customerTypeQuery || customerType || customerCategory,
+      serviceDayQuery: serviceDayQuery || serviceDay,
+      staffType: staffType || staffTypeQuery,
+      staff: staff || staffName,
+      cancelType: cancelType || cancelReason || cancelledReason || params.CANCELLED_REASON || params.cancelled_reason,
+      queryText,
+      page: page !== undefined ? page : (currentPage ? Number(currentPage) - 1 : 0),
+      pageSize: Number(pageSize || limit) || 50,
+      isExport: isExport === "true" || isExport === true,
+    });
+
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in Cancelled DSR report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.all("/api/admin/cancelled-dsr-report-bigquery/excel", async (req, res) => {
+  try {
+    const params = { ...(req.query || {}), ...(req.body || {}) };
+    const {
+      startDate,
+      endDate,
+      fromDate,
+      toDate,
+      regionQuery,
+      region,
+      routeQuery,
+      route,
+      customerTypeQuery,
+      customerType,
+      customerCategory,
+      serviceDayQuery,
+      serviceDay,
+      staffType,
+      staffTypeQuery,
+      staff,
+      staffName,
+      cancelType,
+      cancelReason,
+      cancelledReason,
+      queryText,
+    } = params;
+
+    const result = await fetchCancelledDsrReportBigQuery({
+      fromDate: fromDate || startDate,
+      toDate: toDate || endDate,
+      regionQuery: regionQuery || region,
+      routeQuery: routeQuery || route,
+      customerTypeQuery: customerTypeQuery || customerType || customerCategory,
+      serviceDayQuery: serviceDayQuery || serviceDay,
+      staffType: staffType || staffTypeQuery,
+      staff: staff || staffName,
+      cancelType: cancelType || cancelReason || cancelledReason,
+      queryText,
+      isExport: true,
+    });
+
+    const excelDataList = result.data || [];
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Cancelled DSR Report");
+
+    sheet.columns = [
+      { header: "SL", key: "sl", width: 8 },
+      { header: "Cancelled Date", key: "cancelledDate", width: 22 },
+      { header: "Region", key: "region", width: 18 },
+      { header: "Route", key: "route", width: 14 },
+      { header: "Customer ID", key: "customerId", width: 18 },
+      { header: "Customer Name", key: "customerName", width: 24 },
+      { header: "Customer Phone", key: "customerPhone", width: 18 },
+      { header: "Location", key: "location", width: 22 },
+      { header: "Building Name", key: "buildingName", width: 22 },
+      { header: "Building Number", key: "buildingNumber", width: 18 },
+      { header: "Room", key: "room", width: 12 },
+      { header: "Service Day", key: "serviceDay", width: 20 },
+      { header: "Cancelled Type", key: "cancelledType", width: 20 },
+      { header: "Cancelled Reason", key: "cancelledReason", width: 26 },
+      { header: "Cancelled Staff", key: "cancelledStaff", width: 22 },
+      { header: "Follow Up Staff", key: "followUpStaff", width: 22 },
+      { header: "Follow Up Remark", key: "followUpRemark", width: 26 },
+    ];
+
+    sheet.getRow(1).font = { bold: true };
+    sheet.getRow(1).fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FFD9D9D9" },
+    };
+    sheet.getRow(1).alignment = { horizontal: "center", vertical: "middle" };
+
+    function formatDate(raw) {
+      if (!raw) return "-";
+      const d = new Date(raw);
+      if (isNaN(d.getTime())) return String(raw);
+      const day = String(d.getDate()).padStart(2, "0");
+      const month = String(d.getMonth() + 1).padStart(2, "0");
+      const year = d.getFullYear();
+      let hours = d.getHours();
+      const minutes = String(d.getMinutes()).padStart(2, "0");
+      const ampm = hours >= 12 ? "PM" : "AM";
+      hours = hours % 12;
+      hours = hours ? hours : 12;
+      const strHours = String(hours).padStart(2, "0");
+      return `${day}/${month}/${year} ${strHours}:${minutes} ${ampm}`;
+    }
+
+    excelDataList.forEach((item, index) => {
+      const serviceDays = Array.isArray(item.SERVICE_DAY)
+        ? item.SERVICE_DAY.join(", ")
+        : (item.SERVICE_DAY || "-");
+
+      const rawCode = (item.CUSTOMER_CODE && String(item.CUSTOMER_CODE).trim() !== "" && String(item.CUSTOMER_CODE).toLowerCase() !== "null" && String(item.CUSTOMER_CODE).toLowerCase() !== "undefined" && String(item.CUSTOMER_CODE).trim() !== "-")
+        ? String(item.CUSTOMER_CODE).trim()
+        : (item.customerCode && String(item.customerCode).trim() !== "" && String(item.customerCode).toLowerCase() !== "null" && String(item.customerCode).toLowerCase() !== "undefined" && String(item.customerCode).trim() !== "-")
+          ? String(item.customerCode).trim()
+          : "";
+
+      const rawId = (item.CUSTOMER_ID && String(item.CUSTOMER_ID).trim() !== "" && String(item.CUSTOMER_ID).toLowerCase() !== "null" && String(item.CUSTOMER_ID).toLowerCase() !== "undefined" && String(item.CUSTOMER_ID).trim() !== "-")
+        ? String(item.CUSTOMER_ID).trim()
+        : (item.customerId && String(item.customerId).trim() !== "" && String(item.customerId).toLowerCase() !== "null" && String(item.customerId).toLowerCase() !== "undefined" && String(item.customerId).trim() !== "-")
+          ? String(item.customerId).trim()
+          : (item.id && String(item.id).trim() !== "" && String(item.id).toLowerCase() !== "null" && String(item.id).toLowerCase() !== "undefined" && String(item.id).trim() !== "-")
+            ? String(item.id).trim()
+            : "";
+
+      const effectiveCustomerId = rawCode || rawId || "-";
+
+      const row = sheet.addRow({
+        sl: index + 1,
+        cancelledDate: formatDate(item.CANCELLED_DATE),
+        region: item.REGION || "-",
+        route: item.ROUTE || "-",
+        customerId: effectiveCustomerId,
+        customerName: item.CUSTOMER_NAME || "-",
+        customerPhone: item.CUSTOMER_PHONE || "-",
+        location: item.LOCATION || "-",
+        buildingName: item.BUILDING_NAME || "-",
+        buildingNumber: item.BUILDING_NUMBER || "-",
+        room: item.ROOM || "-",
+        serviceDay: serviceDays,
+        cancelledType: item.CANCELLED_TYPE || item.CANCELLATION_TYPE || "-",
+        cancelledReason: item.CANCELLED_REASON || "-",
+        cancelledStaff: item.CANCELLED_STAFF || "-",
+        followUpStaff: item.FOLLOWUP_STAFF || "-",
+        followUpRemark: item.FOLLOWUP_REMARK || "-",
+      });
+      row.alignment = { vertical: "middle" };
+    });
+
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename=cancelled_dsr_report_${Date.now()}.xlsx`
+    );
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error generating Cancelled DSR Excel BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+// ==================================================================
+// DSR CLEARANCE REPORT BIGQUERY
+// ==================================================================
+app.all("/api/admin/dsr-clearance-report-bigquery", async (req, res) => {
+  try {
+    const params = { ...(req.query || {}), ...(req.body || {}) };
+    const {
+      startDate,
+      endDate,
+      fromDate,
+      toDate,
+      regionQuery,
+      region,
+      routeQuery,
+      routeNumber,
+      route,
+      statusQuery,
+      status,
+      selectedStaff,
+      staffName,
+      staff,
+      salesExecutiveQuery,
+      customerName,
+      customerTypeQuery,
+      customerType,
+      customerCategory,
+      queryText,
+      page,
+      currentPage,
+      limit,
+      pageSize,
+      isExport,
+    } = params;
+
+    const result = await fetchDsrClearanceReportBigQuery({
+      fromDate: fromDate || startDate,
+      toDate: toDate || endDate,
+      regionQuery: regionQuery || region,
+      routeQuery: routeQuery || routeNumber || route,
+      statusQuery: statusQuery || status,
+      selectedStaff: selectedStaff || staffName || staff || salesExecutiveQuery || customerName,
+      customerTypeQuery: customerTypeQuery || customerType || customerCategory,
+      queryText,
+      page: page !== undefined ? page : (currentPage ? Number(currentPage) - 1 : 0),
+      pageSize: Number(pageSize || limit) || 50,
+      isExport: isExport === "true" || isExport === true,
+    });
+
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in DSR clearance report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.all("/api/admin/dsr-clearance-report-bigquery/excel", async (req, res) => {
+  try {
+    const params = { ...(req.query || {}), ...(req.body || {}) };
+    const {
+      startDate,
+      endDate,
+      fromDate,
+      toDate,
+      regionQuery,
+      region,
+      routeQuery,
+      routeNumber,
+      route,
+      statusQuery,
+      status,
+      selectedStaff,
+      staffName,
+      staff,
+      salesExecutiveQuery,
+      customerName,
+      customerTypeQuery,
+      customerType,
+      customerCategory,
+      queryText,
+    } = params;
+
+    const result = await fetchDsrClearanceReportBigQuery({
+      fromDate: fromDate || startDate,
+      toDate: toDate || endDate,
+      regionQuery: regionQuery || region,
+      routeQuery: routeQuery || routeNumber || route,
+      statusQuery: statusQuery || status,
+      selectedStaff: selectedStaff || staffName || staff || salesExecutiveQuery || customerName,
+      customerTypeQuery: customerTypeQuery || customerType || customerCategory,
+      queryText,
+      isExport: true,
+    });
+
+    const excelDataList = result.data || [];
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("DSR Clearance Report");
+
+    sheet.columns = [
+      { header: "SL", key: "sl", width: 8 },
+      { header: "Requested Date", key: "requestedDate", width: 22 },
+      { header: "Region", key: "region", width: 18 },
+      { header: "Route", key: "route", width: 14 },
+      { header: "Sales Executive", key: "salesExecutive", width: 22 },
+      { header: "Executive Remark", key: "executiveRemark", width: 24 },
+      { header: "Sales Manager", key: "salesManager", width: 22 },
+      { header: "Sales Manager Remark", key: "managerRemark", width: 24 },
+      { header: "Customer Type", key: "customerType", width: 20 },
+      { header: "Customer Name", key: "customerName", width: 24 },
+      { header: "Customer ID", key: "customerId", width: 18 },
+      { header: "Phone Number", key: "phone", width: 18 },
+      { header: "Service Day", key: "serviceDay", width: 18 },
+      { header: "DSR Bottles", key: "dsrBottles", width: 14 },
+      { header: "Location", key: "location", width: 26 },
+      { header: "Building Name", key: "buildingName", width: 22 },
+      { header: "Building Number", key: "buildingNumber", width: 18 },
+      { header: "Floor", key: "floor", width: 12 },
+      { header: "Room Number", key: "roomNumber", width: 14 },
+      { header: "Cleared Date", key: "clearedDate", width: 22 },
+      { header: "Cleared By", key: "clearedBy", width: 20 },
+      { header: "Product", key: "product", width: 24 },
+      { header: "Quantity", key: "quantity", width: 12 },
+    ];
+
+    sheet.getRow(1).eachCell((cell) => {
+      cell.font = { bold: true };
+      cell.alignment = { vertical: "middle", horizontal: "center" };
+    });
+
+    const fmtDate = (dVal) => {
+      if (!dVal && dVal !== 0) return "-";
+      let dt = null;
+      if (typeof dVal === "object" && dVal !== null) {
+        if (dVal._seconds !== undefined && dVal._seconds !== null) {
+          dt = new Date(dVal._seconds * 1000);
+        } else if (dVal.seconds !== undefined && dVal.seconds !== null) {
+          dt = new Date(dVal.seconds * 1000);
+        } else if (dVal._milliseconds !== undefined && dVal._milliseconds !== null) {
+          dt = new Date(dVal._milliseconds);
+        } else if (dVal.milliseconds !== undefined && dVal.milliseconds !== null) {
+          dt = new Date(dVal.milliseconds);
+        } else if (typeof dVal.toDate === "function") {
+          dt = dVal.toDate();
+        }
+      } else if (typeof dVal === "number") {
+        dt = dVal > 10000000000 ? new Date(dVal) : new Date(dVal * 1000);
+      } else if (typeof dVal === "string") {
+        const num = Number(dVal);
+        if (!isNaN(num) && dVal.trim().length >= 10 && !dVal.includes("-") && !dVal.includes("/")) {
+          dt = num > 10000000000 ? new Date(num) : new Date(num * 1000);
+        } else {
+          dt = new Date(dVal);
+        }
+      }
+      if (dt && !isNaN(dt.getTime())) {
+        const dd = String(dt.getDate()).padStart(2, "0");
+        const mm = String(dt.getMonth() + 1).padStart(2, "0");
+        const yyyy = dt.getFullYear();
+        let hh = dt.getHours();
+        const min = String(dt.getMinutes()).padStart(2, "0");
+        const ampm = hh >= 12 ? "PM" : "AM";
+        hh = hh % 12 || 12;
+        return `${dd}-${mm}-${yyyy} ${String(hh).padStart(2, "0")}:${min} ${ampm}`;
+      }
+      return "-";
+    };
+
+    let slCounter = 1;
+
+    excelDataList.forEach((report) => {
+      const productRows = [];
+
+      const fiveGallon = (report.FIVE_GALLON_BOTTLE && typeof report.FIVE_GALLON_BOTTLE === "object") ? report.FIVE_GALLON_BOTTLE : {};
+      if (Number(fiveGallon.FACILITY || 0) > 0) {
+        productRows.push(["Five Gallon Bottle (Facility)", String(fiveGallon.FACILITY)]);
+      }
+      if (Number(fiveGallon.DEPOSIT || 0) > 0) {
+        productRows.push(["Five Gallon Bottle (Deposit)", String(fiveGallon.DEPOSIT)]);
+      }
+
+      const focVal = report.APPROVED_FOC_BOTTLES !== undefined ? String(report.APPROVED_FOC_BOTTLES).trim() : (report.foc || "");
+      if (focVal && focVal !== "0") {
+        productRows.push(["FOC", focVal]);
+      }
+
+      const mfocVal = report.APPROVED_MARKETING_FOC_BOTTLES !== undefined ? String(report.APPROVED_MARKETING_FOC_BOTTLES).trim() : (report.mfoc || "");
+      if (mfocVal && mfocVal !== "0") {
+        productRows.push(["MFOC", mfocVal]);
+      }
+
+      const products = (report.PRODUCTS && typeof report.PRODUCTS === "object") ? report.PRODUCTS : {};
+      const productEntries = Array.isArray(products) ? products : Object.values(products);
+      productEntries.forEach((val) => {
+        if (val && typeof val === "object") {
+          const pName = String(val.NAME || val.PRODUCT_NAME || val.name || "").trim();
+          const pQty = String(val.QUANTITY || val.quantity || 0).trim();
+          if (pName) {
+            productRows.push([pName, pQty]);
+          }
+        }
+      });
+
+      if (productRows.length === 0) {
+        productRows.push(["-", "0"]);
+      }
+
+      const serviceDayRaw = report.DELIVERY_DAY || report.SERVICE_DAY || report.serviceDay;
+      const serviceDay = Array.isArray(serviceDayRaw) ? serviceDayRaw.join(", ") : String(serviceDayRaw || "-");
+      const location = [report.LOCATION, report.STREET_NAME, report.MAIN_ROAD].filter(Boolean).join(", ") || report.LOCATION || "-";
+      const rawRequestedDate =
+        report.ADDED_DATE ??
+        report.ADDED_DATE_MILLIS ??
+        report.addedDate ??
+        report.REQUEST_ADDED_DATE ??
+        report.REQUEST_ADDED_DATE_MILLIS ??
+        report.requestAddedDate ??
+        report.CREATED_AT ??
+        report.CREATED_AT_MILLIS;
+      const requestedDateStr = fmtDate(rawRequestedDate);
+
+      const rawClearedDate =
+        report.DSR_CLEAREDDATE ??
+        report.DSR_CLEAREDDATE_MILLIS ??
+        report.DSR_CLEARED_DATE ??
+        report.dsrClearedDate;
+      const clearedDateStr = fmtDate(rawClearedDate);
+
+      const clearedByStr = String(
+        report.DSR_CLEARED_BY_NAME ||
+        report.CLEARED_BY_NAME ||
+        report.DSR_CLEARED_BY ||
+        report.clearedByName ||
+        "-"
+      );
+
+      for (let i = 0; i < productRows.length; i++) {
+        if (i === 0) {
+          sheet.addRow({
+            sl: slCounter++,
+            requestedDate: requestedDateStr,
+            region: String(report.REGION || report.region || "-"),
+            route: String(report.ROUTE_NUMBER || report.route || "-"),
+            salesExecutive: String(report.SALES_EXECUTIVE_NAME || report.executiveName || "-"),
+            executiveRemark: String(report.SALES_EXECUTIVE_REMARK || report.executiveRemark || "-"),
+            salesManager: String(report.SALES_MANAGER_NAME || report.managerName || "-"),
+            managerRemark: String(report.MANAGER_REMARK || report.managerRemark || "-"),
+            customerType: String(report.CUSTOMER_CATEGORY || report.CUSTOMER_TYPE || report.customerCategory || "-"),
+            customerName: String(report.CUSTOMER_NAME || report.customerName || "-"),
+            customerId: String(report.CUSTOMER_ID || report.CUSTOMER_CODE || report.customerId || "-"),
+            phone: String(report.CUSTOMER_PHONE || report.PHONE_NUMBER || report.customerPhone || "-"),
+            serviceDay: serviceDay,
+            dsrBottles: Number(report.DSR_BOTTLES || report.dsrBottle || 0),
+            location: location,
+            buildingName: String(report.BUILDING_NAME || report.buildingName || "-"),
+            buildingNumber: String(report.BUILDING_NUMBER || report.buildingNumber || "-"),
+            floor: String(report.FLOOR || report.floor || "-"),
+            roomNumber: String(report.ROOM_NUMBER || report.roomNumber || "-"),
+            clearedDate: clearedDateStr,
+            clearedBy: clearedByStr,
+            product: productRows[i][0],
+            quantity: productRows[i][1],
+          });
+        } else {
+          sheet.addRow({
+            sl: "",
+            requestedDate: "",
+            region: "",
+            route: "",
+            salesExecutive: "",
+            executiveRemark: "",
+            salesManager: "",
+            managerRemark: "",
+            customerType: "",
+            customerName: "",
+            customerId: "",
+            phone: "",
+            serviceDay: "",
+            dsrBottles: "",
+            location: "",
+            buildingName: "",
+            buildingNumber: "",
+            floor: "",
+            roomNumber: "",
+            clearedDate: "",
+            clearedBy: "",
+            product: productRows[i][0],
+            quantity: productRows[i][1],
+          });
+        }
+      }
+    });
+
+    const fileName = "dsr_clearance_report_" + Date.now() + ".xlsx";
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", 'attachment; filename="' + fileName + '"');
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in DSR clearance BigQuery Excel export:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
 });
 
 
+// ==================== ROUTES REPORT (BIGQUERY) ====================
+app.get("/api/admin/routes-report-bigquery", async (req, res) => {
+  try {
+    const { regionQuery, routeQuery, searchQuery, page, limit } = req.query;
+
+    const result = await fetchAdminRoutesBigQuery({
+      regionQuery,
+      routeQuery,
+      searchQuery,
+      page,
+      limit
+    });
+
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in routes report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+
+
+// ==================== ROUTE DETAILS OVERVIEW (BIGQUERY) ====================
+app.post('/api/admin/route-details-overview-bigquery', fetchRouteDetailsOverviewBigQuery);
+app.get('/api/admin/route-details-overview-bigquery', fetchRouteDetailsOverviewBigQuery);
+
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Server running on port ${PORT}`);
+});
+// restart trigger 1788516253512
+
+// ==================== COMPLAINTS REPORT (BIGQUERY) ====================
+app.get("/api/admin/complaint-report-bigquery", async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      complaintType,
+      staffType,
+      staffName,
+      status,
+      serviceStatus,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      page,
+      pageSize,
+      isExport,
+      isIndividual,
+      exactMatch,
+    } = req.query;
+
+    const result = await fetchComplaintReportBigQuery({
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      complaintType,
+      staffType,
+      staffName,
+      status,
+      serviceStatus,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      page,
+      pageSize,
+      isExport: isExport === "true" || isExport === true,
+      isIndividual: isIndividual === "true" || isIndividual === true,
+      exactMatch: exactMatch === "true" || exactMatch === true,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: result.data,
+      totalCount: result.totalCount,
+      totalPages: result.totalPages,
+      currentPage: result.currentPage,
+      pageSize: result.pageSize,
+    });
+  } catch (error) {
+    console.error("Error in complaints report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/admin/complaint-report-bigquery/excel", async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      complaintType,
+      staffType,
+      staffName,
+      status,
+      serviceStatus,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      isIndividual,
+      exactMatch,
+    } = req.query;
+
+    const result = await fetchComplaintReportBigQuery({
+      startDate,
+      endDate,
+      regionQuery,
+      routeQuery,
+      customerTypeQuery,
+      complaintType,
+      staffType,
+      staffName,
+      status,
+      serviceStatus,
+      location,
+      buildingName,
+      buildingNumber,
+      queryText,
+      isExport: true,
+      isIndividual: isIndividual === "true" || isIndividual === true,
+      exactMatch: exactMatch === "true" || exactMatch === true,
+    });
+
+    const exportData = result.data || [];
+
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Complaints Report");
+
+    const fmtDate = (dLike) => {
+      if (!dLike) return "-";
+      if (typeof dLike === "object" && dLike._seconds !== undefined) {
+        const d = new Date(dLike._seconds * 1000);
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const yyyy = d.getFullYear();
+        let hh = d.getHours();
+        const min = String(d.getMinutes()).padStart(2, "0");
+        const ampm = hh >= 12 ? "PM" : "AM";
+        hh = hh % 12 || 12;
+        return `${dd}/${mm}/${yyyy} ${String(hh).padStart(2, "0")}:${min} ${ampm}`;
+      }
+      if (typeof dLike === "number") {
+        const d = new Date(dLike > 1e11 ? dLike : dLike * 1000);
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const yyyy = d.getFullYear();
+        let hh = d.getHours();
+        const min = String(d.getMinutes()).padStart(2, "0");
+        const ampm = hh >= 12 ? "PM" : "AM";
+        hh = hh % 12 || 12;
+        return `${dd}/${mm}/${yyyy} ${String(hh).padStart(2, "0")}:${min} ${ampm}`;
+      }
+      const d = dLike && typeof dLike.toDate === "function" ? dLike.toDate() : new Date(dLike);
+      if (isNaN(d.getTime())) return String(dLike || "-");
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const yyyy = d.getFullYear();
+      let hh = d.getHours();
+      const min = String(d.getMinutes()).padStart(2, "0");
+      const ampm = hh >= 12 ? "PM" : "AM";
+      hh = hh % 12 || 12;
+      return `${dd}/${mm}/${yyyy} ${String(hh).padStart(2, "0")}:${min} ${ampm}`;
+    };
+
+    // ---- Title row ----
+    sheet.getCell("A1").value = "Complaints Report";
+    sheet.getCell("A1").font = { bold: true, size: 14 };
+
+    if (startDate && endDate) {
+      sheet.getCell("A2").value = `Date Range: ${startDate} - ${endDate}`;
+    }
+
+    const headers = [
+      "SL",
+      "Region",
+      "Route",
+      "Customer Type",
+      "Customer Name",
+      "Customer ID",
+      "Mobile Number",
+      "Ticket Raised Date",
+      "Complaint Category",
+      "Assigned Staff",
+      "Staff Name",
+      "Complaint Brief",
+      "Status",
+    ];
+
+    const headerRow = sheet.getRow(4);
+    headers.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true };
+      cell.alignment = { horizontal: "center" };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9D9D9" } };
+    });
+
+    const rows = exportData.map((c, idx) => {
+      const assignedToStaffName = Array.isArray(c.ASSIGNED_STAFF_NAME)
+        ? c.ASSIGNED_STAFF_NAME.join(", ")
+        : Array.isArray(c.assignedToStaffName)
+          ? c.assignedToStaffName.join(", ")
+          : (c.STAFF_NAME || c.ADDED_ADMIN_NAME || c.ADDED_BY_NAME || "-");
+
+      return [
+        idx + 1,
+        c.REGION || c.CUSTOMER_REGION || c.region || "-",
+        c.ROUTE_NUMBER || c.ROUTE || c.route || "-",
+        c.CUSTOMER_CATEGORY || c.CUSTOMER_TYPE || c.customerType || "-",
+        c.CUSTOMER_NAME || c.customerName || "-",
+        c.CUSTOMER_ID || c.customerId || "-",
+        c.CUSTOMER_PHONE || c.PHONE_NUMBER || c.customerPhone || "-",
+        fmtDate(c.CREATED_AT || c.CREATED_AT_MILLIS || c.TIME_MILLIS),
+        c.MAIN_ISSUE || c.COMPLAINT_TITLE || c.COMPLAINT_CATEGORY || c.CALL_TYPE || "-",
+        c.ADDED_ADMIN_TYPE || c.ASSIGNED_TO || c.ROLE || "-",
+        assignedToStaffName,
+        c.COMPLAINT_BRIEF || c.REMARK || c.complaintBrief || "-",
+        c.STATUS || c.CALL_TYPE_STATUS || c.CALLED_STATUS || "-",
+      ];
+    });
+
+    sheet.addRows(rows);
+
+    const colWidths = headers.map((label, colIdx) => {
+      let maxLen = String(label || "").length;
+      for (const row of rows) {
+        const val = row[colIdx];
+        const len = val ? String(val).length : 0;
+        if (len > maxLen) maxLen = len;
+      }
+      return Math.max(maxLen + 3, 12);
+    });
+
+    headers.forEach((_, i) => {
+      sheet.getColumn(i + 1).width = colWidths[i];
+    });
+
+    const fileName = `complaint_report_${new Date().toISOString().slice(0, 10)}.xlsx`;
+
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in complaints report BigQuery Excel export:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+// ==================== RE-ACTIVE REPORT (BIGQUERY) ====================
+app.get("/api/admin/re-active-report-bigquery", async (req, res) => {
+  try {
+    const result = await fetchReActiveReportBigQuery(req.query);
+    res.status(200).json({
+      success: true,
+      data: result.data,
+      totalCount: result.totalCount,
+      totalPages: result.totalPages,
+      currentPage: result.currentPage,
+      pageSize: result.pageSize,
+    });
+  } catch (error) {
+    console.error("Error in re-active report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.get("/api/admin/re-active-report-bigquery/excel", async (req, res) => {
+  try {
+    const params = { ...req.query, isExport: true };
+    const result = await fetchReActiveReportBigQuery(params);
+    const excelDataList = result.data || [];
+
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Re-Active Report");
+
+    const headers = [
+      "SL",
+      "Region",
+      "Route",
+      "Customer Code / ID",
+      "Customer Name",
+      "Customer Phone",
+      "Location",
+      "Building Name",
+      "Building Number",
+      "Floor",
+      "Room Number",
+      "Inactive Date",
+      "Re-Active Date",
+    ];
+
+    const totalCols = headers.length;
+    const getColName = (idx) => {
+      let name = "";
+      let n = idx;
+      while (n > 0) {
+        const rem = (n - 1) % 26;
+        name = String.fromCharCode(65 + rem) + name;
+        n = Math.floor((n - 1) / 26);
+      }
+      return name;
+    };
+    const lastCol = getColName(totalCols);
+
+    sheet.views = [{ showGridLines: true }];
+
+    const headerBorder = {
+      top: { style: "thin", color: { argb: "FF999999" } },
+      left: { style: "thin", color: { argb: "FF999999" } },
+      bottom: { style: "medium", color: { argb: "FF666666" } },
+      right: { style: "thin", color: { argb: "FF999999" } },
+    };
+
+    const thinBorder = {
+      top: { style: "thin", color: { argb: "FFD3D3D3" } },
+      left: { style: "thin", color: { argb: "FFD3D3D3" } },
+      bottom: { style: "thin", color: { argb: "FFD3D3D3" } },
+      right: { style: "thin", color: { argb: "FFD3D3D3" } },
+    };
+
+    sheet.mergeCells("A1:" + lastCol + "1");
+    const titleCell = sheet.getCell("A1");
+    titleCell.value = "Re-Active Customer Report";
+    titleCell.font = { bold: true, size: 14 };
+    titleCell.alignment = { vertical: "middle" };
+
+    const headerRow = sheet.getRow(3);
+    headerRow.height = 24;
+    headers.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true, color: { argb: "FF000000" } };
+      cell.border = headerBorder;
+      cell.alignment = { vertical: "middle", horizontal: "center" };
+    });
+
+    const fmtDateVal = (dateLike) => {
+      if (!dateLike) return "-";
+      const val = dateLike && dateLike.value ? dateLike.value : dateLike;
+      if (val && typeof val === "object" && val._seconds !== undefined) {
+        const d = new Date(val._seconds * 1000);
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const yyyy = d.getFullYear();
+        return dd + "/" + mm + "/" + yyyy;
+      }
+      const d = typeof val === "object" && typeof val.toDate === "function"
+        ? val.toDate()
+        : (typeof val === "number" ? new Date(val < 10000000000 ? val * 1000 : val) : new Date(val));
+      if (Number.isNaN(d.getTime())) return "-";
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const yyyy = d.getFullYear();
+      return dd + "/" + mm + "/" + yyyy;
+    };
+
+    const pickStr = (val) => {
+      if (val === undefined || val === null || String(val).trim() === "") return "-";
+      return String(val).trim();
+    };
+
+    const rows = excelDataList.map((c, idx) => {
+      const custCode = (c.CUSTOMER_CODE || "").toString().trim();
+      const custId = (c.CUSTOMER_ID || c.id || "").toString().trim();
+      const codeOrId = custCode.length > 0 ? custCode : custId;
+
+      return [
+        String(idx + 1),
+        pickStr(c.REGION || c.region),
+        pickStr(c.ROUTE_NUMBER || c.route),
+        pickStr(codeOrId),
+        pickStr(c.CUSTOMER_NAME || c.customerName),
+        pickStr(c.CUSTOMER_PHONE || c.customerPhone),
+        pickStr(c.LOCATION || c.location),
+        pickStr(c.BUILDING_NAME || c.buildingName),
+        pickStr(c.BUILDING_NUMBER || c.buildingNumber),
+        pickStr(c.FLOOR || c.floor),
+        pickStr(c.ROOM_NUMBER || c.roomNumber),
+        fmtDateVal(c.INACTIVE_DATE || c.inactiveDate),
+        fmtDateVal(c.REACTIVE_DATE || c.reactiveDate || c.ACTIVE_DATE || c.activeDate),
+      ];
+    });
+
+    sheet.addRows(rows);
+
+    const dataStartRow = 4;
+    for (let r = dataStartRow; r < dataStartRow + rows.length; r++) {
+      const rowObj = sheet.getRow(r);
+      rowObj.height = 20;
+      for (let c = 1; c <= totalCols; c++) {
+        const cell = rowObj.getCell(c);
+        cell.border = thinBorder;
+        cell.alignment = { vertical: "middle", horizontal: c <= 3 || c >= 10 ? "center" : "left" };
+      }
+    }
+
+    const colWidths = headers.map((label, colIdx) => {
+      let maxLen = String(label || "").length;
+      for (const row of rows) {
+        const val = row[colIdx];
+        const len = val ? String(val).length : 0;
+        if (len > maxLen) maxLen = len;
+      }
+      return Math.max(maxLen + 4, 12);
+    });
+
+    headers.forEach((_, i) => {
+      sheet.getColumn(i + 1).width = colWidths[i];
+    });
+
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const fileName = "reactive_report_" + dateStr + ".xlsx";
+
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", "attachment; filename=" + fileName);
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error in re-active report BigQuery Excel export:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
 });

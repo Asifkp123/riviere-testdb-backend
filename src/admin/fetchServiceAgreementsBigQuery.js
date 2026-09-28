@@ -154,7 +154,7 @@ async function fetchServiceAgreementsBigQuery({
             LOWER(COALESCE(JSON_VALUE(data, '$.ADDED_BY_NAME'), JSON_VALUE(data, '$.addedByName'), '')) LIKE @searchPattern OR
             LOWER(COALESCE(JSON_VALUE(data, '$.ROUTE_NUMBER'), JSON_VALUE(data, '$.route'), '')) LIKE @searchPattern OR
             LOWER(COALESCE(JSON_VALUE(data, '$.REGION'), JSON_VALUE(data, '$.region'), '')) LIKE @searchPattern OR
-            LOWER(COALESCE(JSON_VALUE(data, '$.REMARKS'), JSON_VALUE(data, '$.remark'), JSON_VALUE(data, '$.NOTES'), '')) LIKE @searchPattern OR
+            LOWER(COALESCE(JSON_VALUE(data, '$.REMARKS'), JSON_VALUE(data, '$.remark'), JSON_VALUE(data, '$.REMARK'), JSON_VALUE(data, '$.CANCELLED_REMARKS'), JSON_VALUE(data, '$.CANCELLED_REASON'), JSON_VALUE(data, '$.REASON'), JSON_VALUE(data, '$.NOTES'), '')) LIKE @searchPattern OR
             EXISTS(
                 SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.SEARCHABLE_FIELD')) AS sf
                 WHERE LOWER(JSON_VALUE(sf)) LIKE @searchPattern

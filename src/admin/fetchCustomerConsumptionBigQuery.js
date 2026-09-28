@@ -160,29 +160,29 @@ async function fetchCustomerConsumptionBigQuery({
             queryParams.cEndDay = `${cEnd.getFullYear()}-${String(cEnd.getMonth() + 1).padStart(2, "0")}-${String(cEnd.getDate()).padStart(2, "0")} 23:59:59`;
 
             dynamicFilters += ` AND (
-              (JSON_VALUE(data, '$.CUSTOMER_CREATED_DATE_MILLIS') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_CREATED_DATE_MILLIS') AS INT64) >= @cStartMillis AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_CREATED_DATE_MILLIS') AS INT64) <= @cEndMillis)
+              (JSON_VALUE(data, '$.JOINED_DATE_MILLIS') IS NOT NULL AND 
+               SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE_MILLIS') AS INT64) >= @cStartMillis AND 
+               SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE_MILLIS') AS INT64) <= @cEndMillis)
               OR
-              (JSON_VALUE(data, '$.CUSTOMER_CREATED_DATE._seconds') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_CREATED_DATE._seconds') AS INT64) >= @cStartSecs AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_CREATED_DATE._seconds') AS INT64) <= @cEndSecs)
+              (JSON_VALUE(data, '$.JOINED_DATE._seconds') IS NOT NULL AND 
+               SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE._seconds') AS INT64) >= @cStartSecs AND 
+               SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE._seconds') AS INT64) <= @cEndSecs)
               OR
-              (JSON_VALUE(data, '$.CUSTOMER_CREATED_DATE') IS NOT NULL AND 
-               JSON_VALUE(data, '$.CUSTOMER_CREATED_DATE') >= @cStartDay AND 
-               JSON_VALUE(data, '$.CUSTOMER_CREATED_DATE') <= @cEndDay)
+              (JSON_VALUE(data, '$.JOINED_DATE') IS NOT NULL AND 
+               JSON_VALUE(data, '$.JOINED_DATE') >= @cStartDay AND 
+               JSON_VALUE(data, '$.JOINED_DATE') <= @cEndDay)
               OR
-              (JSON_VALUE(data, '$.CREATED_DATE_MILLIS') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CREATED_DATE_MILLIS') AS INT64) >= @cStartMillis AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CREATED_DATE_MILLIS') AS INT64) <= @cEndMillis)
+              (JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') IS NOT NULL AND 
+               SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') AS INT64) >= @cStartMillis AND 
+               SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') AS INT64) <= @cEndMillis)
               OR
-              (JSON_VALUE(data, '$.CREATED_AT_MILLIS') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT_MILLIS') AS INT64) >= @cStartMillis AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT_MILLIS') AS INT64) <= @cEndMillis)
+              (JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') IS NOT NULL AND 
+               SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') AS INT64) >= @cStartSecs AND 
+               SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') AS INT64) <= @cEndSecs)
               OR
-              (JSON_VALUE(data, '$.CREATED_DATE._seconds') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CREATED_DATE._seconds') AS INT64) >= @cStartSecs AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CREATED_DATE._seconds') AS INT64) <= @cEndSecs)
+              (JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE') IS NOT NULL AND 
+               JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE') >= @cStartDay AND 
+               JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE') <= @cEndDay)
             )`;
         }
     }
