@@ -1,4 +1,4 @@
-const { BigQuery } = require("@google-cloud/bigquery");
+﻿const { BigQuery } = require("@google-cloud/bigquery");
 const path = require("path");
 const fs = require("fs");
 
@@ -30,9 +30,9 @@ function parseDouble(value) {
  */
 async function fetchBuildingNamesBigQuery(req, res) {
   try {
-    const region = req.query.region || req.body?.region || "";
-    const route = req.query.route || req.body?.route || "";
-    const location = req.query.location || req.body?.location || "";
+    const region = (req.query.region || req.body?.region || "").trim();
+    const route = (req.query.route || req.body?.route || "").trim();
+    const location = (req.query.location || req.body?.location || "").trim();
 
     let filterByRoute = true;
     if (req.query.filterByRoute !== undefined) {
@@ -87,8 +87,9 @@ async function fetchBuildingNamesBigQuery(req, res) {
       FROM latest_buildings
       WHERE rn = 1 
         AND (operation IS NULL OR operation != 'DELETE')
-        AND (@region = '' OR JSON_VALUE(data, '$.REGION') = @region)
-        AND (@filterByRoute = FALSE OR @route = '' OR JSON_VALUE(data, '$.ROUTE_NUMBER') = @route)
+        AND (@region = '' OR LOWER(TRIM(JSON_VALUE(data, '$.REGION'))) = LOWER(TRIM(@region)) OR JSON_VALUE(data, '$.REGION_ID') = @region)
+        AND (@location = '' OR LOWER(TRIM(JSON_VALUE(data, '$.LOCATION'))) = LOWER(TRIM(@location)))
+        AND (@filterByRoute = FALSE OR @route = '' OR TRIM(JSON_VALUE(data, '$.ROUTE_NUMBER')) = TRIM(@route))
     `;
 
     const options = {
@@ -96,6 +97,7 @@ async function fetchBuildingNamesBigQuery(req, res) {
       params: {
         region: region,
         route: route,
+        location: location,
         filterByRoute: filterByRoute,
       },
     };
