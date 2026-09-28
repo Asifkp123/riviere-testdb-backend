@@ -60,7 +60,7 @@ async function fetchCustomersCredit({ startDate, endDate }) {
     const customersCreditList = [];
     let totalSalesByCreditAmount = 0.0;
 
-    for (const doc of billsSnapshot.docs) {
+  for (const doc of billsSnapshot.docs) {
         const data = doc.data();
 
         // Parse CREDIT field as grand total
@@ -145,9 +145,8 @@ async function fetchCustomersCredit({ startDate, endDate }) {
 
         // 5. PRODUCTS map
         if (data["PRODUCTS"] && typeof data["PRODUCTS"] === "object") {
-            const productsMap = data["PRODUCTS"];
-            for (const key of Object.keys(productsMap)) {
-                const value = productsMap[key];
+            for (const key of Object.keys(data["PRODUCTS"])) {
+                const value = data["PRODUCTS"][key];
                 if (!value || typeof value !== "object") continue;
 
                 const product       = value;
@@ -177,6 +176,7 @@ async function fetchCustomersCredit({ startDate, endDate }) {
                     productId:       product["PRODUCT_ID"]        ?? "",
                     returnProductId: product["RETURN_PRODUCT_ID"] ?? "",
                     imageUrl:        product["IMAGE_URL"]          ?? "",
+                    taxCategory:     product["PRODUCT_VAT_CATEGORY"] || data["TAX_CATEGORY"] || "INCLUDING",   
                 });
 
                 // FOC sub-entry
@@ -192,6 +192,7 @@ async function fetchCustomersCredit({ startDate, endDate }) {
                         productId:       product["PRODUCT_ID"]        ?? "",
                         returnProductId: product["RETURN_PRODUCT_ID"] ?? "",
                         imageUrl:        product["IMAGE_URL"]          ?? "",
+                         taxCategory:     product["PRODUCT_VAT_CATEGORY"] || data["TAX_CATEGORY"] || "INCLUDING",   
                     });
                 }
             }
@@ -199,9 +200,8 @@ async function fetchCustomersCredit({ startDate, endDate }) {
 
         // 6. COUPON_DATA map
         if (data["COUPON_DATA"] && typeof data["COUPON_DATA"] === "object") {
-            const couponMap = data["COUPON_DATA"];
-            for (const key of Object.keys(couponMap)) {
-                const value = couponMap[key];
+            for (const key of Object.keys(data["COUPON_DATA"])) {
+                const value = data["COUPON_DATA"][key];
                 if (!value || typeof value !== "object") continue;
                 const coupon = value;
                 productsList.push({
@@ -218,7 +218,7 @@ async function fetchCustomersCredit({ startDate, endDate }) {
             }
         }
 
-        // ── Resolve time ──────────────────────────────────────────────────
+        // Resolve time
         let time = new Date();
         if (data["ADDED_BY_DATE"]) {
             const parsed = new Date(data["ADDED_BY_DATE"]);
