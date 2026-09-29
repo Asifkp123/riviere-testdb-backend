@@ -184,7 +184,7 @@ async function downloadTransferReportExcel(req, res) {
 
     } else if (filterType === 'Route') {
       sheetTitle = 'Transfer Report - Route';
-      headers = ['SL', 'Date', 'Time', 'Requested Staff Type', 'Requested Staff Name', 'Approved Staff Name', 'Approved Date & Time', 'Routes', 'Item Code', 'Products', 'Loaded', 'Unloaded'];
+      headers = ['SL', 'Date', 'Time', 'Requested Staff Type', 'Requested Staff Name', 'Approved Date & Time', 'Routes', 'Item Code', 'Products', 'Loaded', 'Unloaded'];
 
       let query = db.collection('STOCK_TRANSFER')
         .where('TRANSFER_TO', '==', 'Route')
@@ -229,15 +229,6 @@ async function downloadTransferReportExcel(req, res) {
         const approvedDateTimeStr = approvedDate ? formatDateTime(approvedDate) : '';
         const requestedStaffType = (data.ADDED_BY_TYPE != null && String(data.ADDED_BY_TYPE).trim() !== '') ? String(data.ADDED_BY_TYPE).trim() : '-';
         const requestedStaffName = (data.ADDED_BY_NAME != null && String(data.ADDED_BY_NAME).trim() !== '') ? String(data.ADDED_BY_NAME).trim() : '-';
-        const approvedStaffName = (data.APPROVED_BY_NAME != null && String(data.APPROVED_BY_NAME).trim() !== '')
-          ? String(data.APPROVED_BY_NAME).trim()
-          : ((data.APPROVED_USER_NAME != null && String(data.APPROVED_USER_NAME).trim() !== '')
-            ? String(data.APPROVED_USER_NAME).trim()
-            : ((data.APPROVED_STAFF_NAME != null && String(data.APPROVED_STAFF_NAME).trim() !== '')
-              ? String(data.APPROVED_STAFF_NAME).trim()
-              : ((data.APPROVED_BY != null && String(data.APPROVED_BY).trim() !== '')
-                ? String(data.APPROVED_BY).trim()
-                : '-')));
 
         const filled = Number(data.FILLED_FIVE_GALLON_BOTTLE) || 0;
         const empty = Number(data.EMPTY_FIVE_GALLON_BOTTLE) || 0;
@@ -253,7 +244,6 @@ async function downloadTransferReportExcel(req, res) {
             formattedTime,
             requestedStaffType,
             requestedStaffName,
-            approvedStaffName,
             approvedDateTimeStr,
             routeNumber,
             itemCode,
@@ -273,7 +263,6 @@ async function downloadTransferReportExcel(req, res) {
             formattedTime,
             requestedStaffType,
             requestedStaffName,
-            approvedStaffName,
             approvedDateTimeStr,
             routeNumber,
             itemCode,
@@ -301,7 +290,6 @@ async function downloadTransferReportExcel(req, res) {
                   formattedTime,
                   requestedStaffType,
                   requestedStaffName,
-                  approvedStaffName,
                   approvedDateTimeStr,
                   routeNumber,
                   itemCode,
@@ -332,7 +320,6 @@ async function downloadTransferReportExcel(req, res) {
                   formattedTime,
                   requestedStaffType,
                   requestedStaffName,
-                  approvedStaffName,
                   approvedDateTimeStr,
                   routeNumber,
                   itemCode,
