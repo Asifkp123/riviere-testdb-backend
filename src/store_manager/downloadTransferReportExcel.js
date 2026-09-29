@@ -184,7 +184,7 @@ async function downloadTransferReportExcel(req, res) {
 
     } else if (filterType === 'Route') {
       sheetTitle = 'Transfer Report - Route';
-      headers = ['SL', 'Date', 'Time', 'Requested Staff Type', 'Requested Staff Name', 'Approved Date & Time', 'Routes', 'Item Code', 'Products', 'Loaded', 'Unloaded'];
+      headers = ['SL', 'Date', 'Time', 'Requested Staff Type', 'Requested Staff Name', 'Approved Date & Time', 'Region', 'Routes', 'Item Code', 'Products', 'Loaded', 'Unloaded'];
 
       let query = db.collection('STOCK_TRANSFER')
         .where('TRANSFER_TO', '==', 'Route')
@@ -229,6 +229,7 @@ async function downloadTransferReportExcel(req, res) {
         const approvedDateTimeStr = approvedDate ? formatDateTime(approvedDate) : '';
         const requestedStaffType = (data.ADDED_BY_TYPE != null && String(data.ADDED_BY_TYPE).trim() !== '') ? String(data.ADDED_BY_TYPE).trim() : '-';
         const requestedStaffName = (data.ADDED_BY_NAME != null && String(data.ADDED_BY_NAME).trim() !== '') ? String(data.ADDED_BY_NAME).trim() : '-';
+        const regionName = (data.REGION_NAME || data.REGION || data.STAFF_REGION || data.TRANSFER_TO_REGION_NAME || data.REGION_ID || '').toString().trim() || '-';
 
         const filled = Number(data.FILLED_FIVE_GALLON_BOTTLE) || 0;
         const empty = Number(data.EMPTY_FIVE_GALLON_BOTTLE) || 0;
@@ -245,6 +246,7 @@ async function downloadTransferReportExcel(req, res) {
             requestedStaffType,
             requestedStaffName,
             approvedDateTimeStr,
+            regionName,
             routeNumber,
             itemCode,
             'Filled 5 Gallon Bottle',
@@ -264,6 +266,7 @@ async function downloadTransferReportExcel(req, res) {
             requestedStaffType,
             requestedStaffName,
             approvedDateTimeStr,
+            regionName,
             routeNumber,
             itemCode,
             'Empty 5 Gallon Bottle',
@@ -291,6 +294,7 @@ async function downloadTransferReportExcel(req, res) {
                   requestedStaffType,
                   requestedStaffName,
                   approvedDateTimeStr,
+                  regionName,
                   routeNumber,
                   itemCode,
                   pName,
@@ -321,6 +325,7 @@ async function downloadTransferReportExcel(req, res) {
                   requestedStaffType,
                   requestedStaffName,
                   approvedDateTimeStr,
+                  regionName,
                   routeNumber,
                   itemCode,
                   couponName,
@@ -335,7 +340,7 @@ async function downloadTransferReportExcel(req, res) {
 
     } else if (filterType === 'SalesExecutive' || filterType === 'Executive') {
       sheetTitle = 'Transfer Report - Executive';
-      headers = ['SL', 'Date', 'Time', 'Requested Staff Type', 'Requested Staff Name', 'Approved Date & Time', 'Executive', 'Item Code', 'Products', 'Loaded', 'Unloaded'];
+      headers = ['SL', 'Date', 'Time', 'Requested Staff Type', 'Requested Staff Name', 'Approved Date & Time', 'Region', 'Executive', 'Item Code', 'Products', 'Loaded', 'Unloaded'];
 
       let query = db.collection('STOCK_TRANSFER')
         .where('TRANSFER_TO', '==', 'Sales Executive')
@@ -374,6 +379,7 @@ async function downloadTransferReportExcel(req, res) {
         const approvedDateTimeStr = approvedDate ? formatDateTime(approvedDate) : '';
         const requestedStaffType = (data.ADDED_BY_TYPE != null && String(data.ADDED_BY_TYPE).trim() !== '') ? String(data.ADDED_BY_TYPE).trim() : '-';
         const requestedStaffName = (data.ADDED_BY_NAME != null && String(data.ADDED_BY_NAME).trim() !== '') ? String(data.ADDED_BY_NAME).trim() : '-';
+        const regionName = (data.REGION_NAME || data.REGION || data.STAFF_REGION || data.TRANSFER_TO_REGION_NAME || data.REGION_ID || '').toString().trim() || '-';
         const transferType = (data.TRANSFER_TYPE || 'LOADED').toUpperCase();
 
         const loadedFiveGallonBottle = Number(data.FILLED_FIVE_GALLON_BOTTLE) || 0;
@@ -390,6 +396,7 @@ async function downloadTransferReportExcel(req, res) {
             requestedStaffType,
             requestedStaffName,
             approvedDateTimeStr,
+            regionName,
             executiveName,
             itemCode,
             'Filled 5 Gallon Bottle',
@@ -409,6 +416,7 @@ async function downloadTransferReportExcel(req, res) {
             requestedStaffType,
             requestedStaffName,
             approvedDateTimeStr,
+            regionName,
             executiveName,
             itemCode,
             'Empty 5 Gallon Bottle',
@@ -436,6 +444,7 @@ async function downloadTransferReportExcel(req, res) {
                   requestedStaffType,
                   requestedStaffName,
                   approvedDateTimeStr,
+                  regionName,
                   executiveName,
                   itemCode,
                   pName,
@@ -466,6 +475,7 @@ async function downloadTransferReportExcel(req, res) {
                   requestedStaffType,
                   requestedStaffName,
                   approvedDateTimeStr,
+                  regionName,
                   executiveName,
                   itemCode,
                   couponName,
