@@ -164,6 +164,7 @@ const settlementReportExcelGM = require("./general_manager/settlement_report_exc
 const settlementReportExcelBM = require("./branch_manager/settlement_report_excel_BM");
 const creditSettlementReportExcelGM = require("./general_manager/credit_settlement_report_excel_GM");
 const creditSettlementReportExcelBM = require("./branch_manager/credit_settlement_report_excel_BM");
+const inventoryReportExcelBM = require("./branch_manager/inventory_report_excel_BM");
 const settlementReportExcelHC = require("./head_cashier/settlement_report_excel_HC");
 const creditSettlementReportExcelHC = require("./head_cashier/credit_settlement_report_excel_HC");
 const fetchSalesReport = require("./salesMan/fetchSalesReport");
@@ -327,6 +328,7 @@ app.use("/api/branch-manager/settlement-report", settlementReportExcelBM);
 app.use("/api/credit-settlement-report", creditSettlementReportExcelGM);
 app.use("/api/general-manager/credit-settlement-report", creditSettlementReportExcelGM);
 app.use("/api/branch-manager/credit-settlement-report", creditSettlementReportExcelBM);
+app.use("/api/branch-manager/inventory-report", inventoryReportExcelBM);
 app.use("/api/head-cashier/settlement-report", settlementReportExcelHC);
 app.use("/api/cashier/settlement-report", settlementReportExcelHC);
 app.use("/api/head-cashier/credit-settlement-report", creditSettlementReportExcelHC);

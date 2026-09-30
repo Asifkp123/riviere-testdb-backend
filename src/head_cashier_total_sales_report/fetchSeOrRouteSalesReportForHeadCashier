@@ -20,12 +20,6 @@ async function fetchSeOrRouteSalesReportForHeadCashier({
     routeNumber,
     staffId,
 }) {
-    console.log("🚀 Function Started: fetchSeOrRouteSalesReportForHeadCashier");
-    console.log("regionId:", regionId);
-    console.log("startDate:", startDate);
-    console.log("endDate:", endDate);
-    console.log("routeNumber:", routeNumber);
-    console.log("staffId:", staffId);
 
     const result = {
         totalSalesAmount: 0,
@@ -369,8 +363,6 @@ async function fetchSeOrRouteSalesReportForHeadCashier({
                 totalDepositReturnBottles += 20.0 * bottleCount;
             }
         });
-
-        console.log(`✅ Deposit Returned → Count: ${depositReturnedCount} | Bottles: ${totalDepositReturnBottles}`);
 
         result.depositReturnedCount = depositReturnedCount;
         result.totalDepositReturnBottles = totalDepositReturnBottles;
