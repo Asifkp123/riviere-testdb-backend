@@ -106,7 +106,7 @@ async function handleInventoryReportExcelBM(req, res) {
       const isInventoryIn = normalizedFilter === 'Inventory In';
       const statusValue = isInventoryIn ? 'Inventory In' : 'OUT';
       sheetTitle = isInventoryIn ? 'Inventory Report - Inventory In' : 'Inventory Report - Inventory Out';
-      headers = ['SL', 'Date', 'Time', 'Particulars', 'Item Code', 'Products', 'Count'];
+      headers = ['SL', 'Date', 'Time', 'Region', 'Particulars', 'Item Code', 'Products', 'Count'];
 
       let query = db.collection('STOCK_TRANSFER')
         .where('INVENTORY_STATUS', '==', statusValue)
@@ -129,6 +129,7 @@ async function handleInventoryReportExcelBM(req, res) {
 
         const dateStr = formatDate(documentDate);
         const timeStr = formatTime(documentDate);
+        const region = (data.REGION || data.REGION_NAME || data.STAFF_REGION || data.TRANSFER_TO_REGION_NAME || '').toString().trim() || '-';
         const unitName = data.UNIT_NAME || '';
         const purchaseFrom = data.PURCHASE_FROM || '';
         const particulars = (unitName === 'Purchase' && purchaseFrom.length > 0)
@@ -142,13 +143,13 @@ async function handleInventoryReportExcelBM(req, res) {
         // Empty 5 Gallon Bottle
         if (emptyBottles > 0 && isEmptyMatch()) {
           const itemCode = data.EMPTY_FIVE_GALLON_BOTTLE_ITEM_CODE || data.emptyFiveGallonBottleItemCode || '';
-          tempRows.push([dateStr, timeStr, particulars, itemCode, 'Empty 5 Gallon Bottle', emptyBottles]);
+          tempRows.push([dateStr, timeStr, region, particulars, itemCode, 'Empty 5 Gallon Bottle', emptyBottles]);
         }
 
         // Filled 5 Gallon Bottle
         if (filledBottles > 0 && isFilledMatch()) {
           const itemCode = data.FILLED_FIVE_GALLON_BOTTLE_ITEM_CODE || data.filledFiveGallonBottleItemCode || '';
-          tempRows.push([dateStr, timeStr, particulars, itemCode, 'Filled 5 Gallon Bottle', filledBottles]);
+          tempRows.push([dateStr, timeStr, region, particulars, itemCode, 'Filled 5 Gallon Bottle', filledBottles]);
         }
 
         // OTHER_PRODUCTS
@@ -161,7 +162,7 @@ async function handleInventoryReportExcelBM(req, res) {
               const qty = Number(product.quantity) || 0;
               if (qty > 0) {
                 const itemCode = product.ITEM_CODE || product.itemCode || '';
-                tempRows.push([dateStr, timeStr, particulars, itemCode, pName, qty]);
+                tempRows.push([dateStr, timeStr, region, particulars, itemCode, pName, qty]);
               }
             }
           }
@@ -177,7 +178,7 @@ async function handleInventoryReportExcelBM(req, res) {
               const qty = Number(coupon.quantity) || 0;
               if (qty > 0) {
                 const itemCode = coupon.ITEM_CODE || coupon.itemCode || '';
-                tempRows.push([dateStr, timeStr, particulars, itemCode, couponName, qty]);
+                tempRows.push([dateStr, timeStr, region, particulars, itemCode, couponName, qty]);
               }
             }
           }
@@ -487,7 +488,7 @@ async function handleInventoryReportExcelBM(req, res) {
 
     } else if (normalizedFilter === 'Warehouse' || normalizedFilter === 'wareHouse') {
       sheetTitle = 'Inventory Report - Warehouse';
-      headers = ['SL', 'Date', 'Time', 'Approved Date & Time', 'Particulars', 'Item Code', 'Products', 'Loaded', 'Unloaded'];
+      headers = ['SL', 'Date', 'Time', 'Approved Date & Time', 'To Region', 'Item Code', 'Products', 'Loaded', 'Unloaded'];
 
       let query = db.collection('STOCK_TRANSFER')
         .where('ADDED_BY_TYPE', '==', 'Store Manager')
