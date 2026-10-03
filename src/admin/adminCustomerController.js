@@ -253,13 +253,60 @@ async function searchCustomersBigQuery(req, res) {
     console.log("🛠️ [searchCustomersBigQuery] Generated WHERE clause:", whereClause || "(No conditions)");
     console.log("🛠️ [searchCustomersBigQuery] Query parameters:", JSON.stringify(params, null, 2));
 
-    const [countResult, dataResult] = await Promise.all([
-      bigquery.query({ query: countSql, params }),
-      bigquery.query({ query: dataSql, params }),
-    ]);
+    // ===== MB MEMORY / BYTES PROCESSED LOGS (no logic change) =====
+    const memBefore = process.memoryUsage();
+    console.log("🧠 [searchCustomersBigQuery] Node.js Memory BEFORE queries:", {
+      rss_MB: (memBefore.rss / 1024 / 1024).toFixed(2),
+      heapUsed_MB: (memBefore.heapUsed / 1024 / 1024).toFixed(2),
+      heapTotal_MB: (memBefore.heapTotal / 1024 / 1024).toFixed(2),
+      external_MB: (memBefore.external / 1024 / 1024).toFixed(2),
+    });
 
-    const totalCount = parseInt(countResult[0][0]?.total || 0, 10);
-    const rows = dataResult[0] || [];
+    // Run count query with job stats
+    const [countJob] = await bigquery.createQueryJob({ query: countSql, params });
+    const [countResult] = await countJob.getQueryResults();
+    const countBytesProcessed = Number(countJob.metadata?.statistics?.query?.totalBytesProcessed || 0);
+    const countBytesBilled = Number(countJob.metadata?.statistics?.query?.totalBytesBilled || 0);
+    console.log("📊 [searchCustomersBigQuery] COUNT Query MB stats:", {
+      totalBytesProcessed: countBytesProcessed,
+      totalBytesProcessed_MB: (countBytesProcessed / 1024 / 1024).toFixed(4),
+      totalBytesBilled: countBytesBilled,
+      totalBytesBilled_MB: (countBytesBilled / 1024 / 1024).toFixed(4),
+      slotMs: countJob.metadata?.statistics?.query?.totalSlotMs || "N/A",
+    });
+
+    // Run data query with job stats
+    const [dataJob] = await bigquery.createQueryJob({ query: dataSql, params });
+    const [dataResult] = await dataJob.getQueryResults();
+    const dataBytesProcessed = Number(dataJob.metadata?.statistics?.query?.totalBytesProcessed || 0);
+    const dataBytesBilled = Number(dataJob.metadata?.statistics?.query?.totalBytesBilled || 0);
+    console.log("📊 [searchCustomersBigQuery] DATA Query MB stats:", {
+      totalBytesProcessed: dataBytesProcessed,
+      totalBytesProcessed_MB: (dataBytesProcessed / 1024 / 1024).toFixed(4),
+      totalBytesBilled: dataBytesBilled,
+      totalBytesBilled_MB: (dataBytesBilled / 1024 / 1024).toFixed(4),
+      slotMs: dataJob.metadata?.statistics?.query?.totalSlotMs || "N/A",
+    });
+
+    const totalBytesProcessed = countBytesProcessed + dataBytesProcessed;
+    const totalBytesBilled = countBytesBilled + dataBytesBilled;
+    console.log("📊 [searchCustomersBigQuery] TOTAL BigQuery MB for both queries:", {
+      totalBytesProcessed_MB: (totalBytesProcessed / 1024 / 1024).toFixed(4),
+      totalBytesBilled_MB: (totalBytesBilled / 1024 / 1024).toFixed(4),
+    });
+
+    const memAfter = process.memoryUsage();
+    console.log("🧠 [searchCustomersBigQuery] Node.js Memory AFTER queries:", {
+      rss_MB: (memAfter.rss / 1024 / 1024).toFixed(2),
+      heapUsed_MB: (memAfter.heapUsed / 1024 / 1024).toFixed(2),
+      heapTotal_MB: (memAfter.heapTotal / 1024 / 1024).toFixed(2),
+      external_MB: (memAfter.external / 1024 / 1024).toFixed(2),
+      delta_heapUsed_MB: ((memAfter.heapUsed - memBefore.heapUsed) / 1024 / 1024).toFixed(2),
+    });
+    // ===== END MB LOGS =====
+
+    const totalCount = parseInt(countResult[0]?.total || 0, 10);
+    const rows = dataResult || [];
     const totalPages = Math.ceil(totalCount / limitInt) || 1;
     const duration = Date.now() - startTime;
 
