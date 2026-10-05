@@ -41,6 +41,7 @@ async function fetchServiceAgreementsBigQuery({
     endDate,
     regionQuery,
     salesManQuery,
+    customerCategoryQuery,
     customerTypeQuery,
     serviceDayQuery,
     routeNumber,
@@ -109,9 +110,28 @@ async function fetchServiceAgreementsBigQuery({
         queryParams.salesManQuery = salesManQuery.trim();
     }
 
+    if (customerCategoryQuery && customerCategoryQuery !== "Customer Category" && customerCategoryQuery.trim().length > 0) {
+        dynamicFilters += " AND LOWER(JSON_VALUE(data, '$.CUSTOMER_CATEGORY')) = LOWER(@customerCategoryQuery)";
+        queryParams.customerCategoryQuery = customerCategoryQuery.trim();
+    }
+
     if (customerTypeQuery && customerTypeQuery !== "Customer Type" && customerTypeQuery.trim().length > 0) {
-        dynamicFilters += " AND JSON_VALUE(data, '$.CUSTOMER_CATEGORY') = @customerTypeQuery";
-        queryParams.customerTypeQuery = customerTypeQuery.trim();
+        const ct = customerTypeQuery.trim().toLowerCase();
+        if (ct === "pet customer") {
+            dynamicFilters += " AND UPPER(COALESCE(JSON_VALUE(data, '$.PET_BOTTLE_CUSTOMER'), 'NO')) = 'YES'";
+        } else if (ct === "credit customer") {
+            dynamicFilters += " AND UPPER(COALESCE(JSON_VALUE(data, '$.PET_BOTTLE_CUSTOMER'), 'NO')) != 'YES' AND UPPER(COALESCE(JSON_VALUE(data, '$.CREDIT_CUSTOMER'), 'NO')) = 'YES'";
+        } else if (ct === "one time customer" || ct === "one-time customer") {
+            dynamicFilters += ` AND UPPER(COALESCE(JSON_VALUE(data, '$.PET_BOTTLE_CUSTOMER'), 'NO')) != 'YES' 
+                AND UPPER(COALESCE(JSON_VALUE(data, '$.CREDIT_CUSTOMER'), 'NO')) != 'YES' 
+                AND (
+                    REGEXP_CONTAINS(COALESCE(JSON_QUERY(data, '$.PRODUCTS'), ''), r'(?i)"PLAN"\\s*:\\s*"One[\\s-]*Time"') OR
+                    REGEXP_CONTAINS(COALESCE(JSON_QUERY(data, '$.PET_BOTTLE_PRODUCTS'), ''), r'(?i)"PLAN"\\s*:\\s*"One[\\s-]*Time"')
+                )`;
+        } else {
+            dynamicFilters += " AND LOWER(JSON_VALUE(data, '$.CUSTOMER_CATEGORY')) = LOWER(@customerTypeQuery)";
+            queryParams.customerTypeQuery = customerTypeQuery.trim();
+        }
     }
 
     if (staffType && staffType !== "Staff Type" && staffType.trim().length > 0) {
