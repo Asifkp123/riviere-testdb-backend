@@ -171,7 +171,7 @@ const fetchSalesReport = require("./salesMan/fetchSalesReport");
 const fetchCreditAmount = require("./salesMan/fetchCreditAmount");
 const getDriverStockHome = require("./salesMan/getDriverStockHome");
 const fetchServiceAgreementsForSalesMan = require("./salesMan/fetchServiceAgreementsForSalesMan");
-
+const decrementInStockBigquery = require("./decrementInStockBigquery");
 
 console.log("fetchSalesReport:", typeof fetchSalesReport);
 console.log("fetchCreditAmount:", typeof fetchCreditAmount);
@@ -192,6 +192,20 @@ app.use(cors({
 }));
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
+app.use((req, res, next) => {
+  if (req.originalUrl.includes("decrement")) {
+    console.log(
+      "CALLER >>>", req.originalUrl,
+      "| ip:", req.ip,
+      "| ua:", req.headers["user-agent"],
+      "| route:", req.body?.routeNumber,
+      "| billId:", req.body?.billId,
+      "| origin:", req.headers["origin"]
+    );
+  }
+  next();
+});
+app.post("/api/decrement-in-stocks-bigquery", decrementInStockBigquery);
 app.post("/api/fetch-cashier-settlement-report", fetchCashierSettlementReport);
 app.post("/api/fetch-credit-settlement-report", fetchCreditSettlementGm);
 app.post("/api/increment-receiver-stock-driver-test", incrementReceiverStockDriverTest);

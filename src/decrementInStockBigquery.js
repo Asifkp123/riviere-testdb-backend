@@ -87,8 +87,8 @@ function safeParse(value) {
   return value;
 }
 
-module.exports = async function decrementInStockBigquery(req, res) {
-  console.log("🔥 API HIT decrementInStock v3 (REAL partitioned + clustered tables)");
+module.exports = async function decrementInStock(req, res) {
+  console.log("🔥 API HIT decrementInStock v3 (Q11/Q12/Q15 cluster-only, no NULL)");
   try {
     const { routeId, regionId, routeNumber, billId, userId, customerData, billDate } = req.body;
 
@@ -124,22 +124,22 @@ module.exports = async function decrementInStockBigquery(req, res) {
       return res.status(400).json({ error: "Missing required fields" });
     }
 
-    console.log(`--- DEBUG: decrementInStockBigquery | Route: ${routeNumber} | User: ${userId} ---`);
+    console.log(`--- DEBUG: decrementInStocks | Route: ${routeNumber} | User: ${userId} ---`);
 
     const scanLog = [];
     const { runQuery, runAggregate, runQueryParsed } = makeRunners(scanLog);
 
     const futures = await Promise.all([
       // Q0: STOCKS (live table, unchanged)
-      runQuery(
-        "Q0 STOCKS",
-        TBL_NAME.STOCKS,
-        `SELECT data FROM ${TBL.STOCKS}
-         WHERE document_id = @routeId AND operation != 'DELETE'
-         ORDER BY timestamp DESC
-         LIMIT 1`,
-        { routeId }
-      ),
+           (async () => {
+        console.log("READ START | Q0 STOCKS | FIRESTORE STOCKS/" + routeId);
+        const snap = await db.collection("STOCKS").doc(routeId).get();
+        const docData = snap.exists ? snap.data() : null;
+        const fetchedBytes = Buffer.byteLength(JSON.stringify(docData ?? {}));
+        scanLog.push({ label: "Q0 STOCKS", tableName: "FIRESTORE STOCKS/doc", scannedBytes: 0, fetchedBytes, rows: snap.exists ? 1 : 0, cacheHit: false });
+        console.log(`READ SUCCESS | Q0 STOCKS | FIRESTORE STOCKS/${routeId} | scanned=0.000 MB | fetched=${(fetchedBytes / MB).toFixed(3)} MB | rows=${snap.exists ? 1 : 0}`);
+        return snap.exists ? [{ data: docData }] : [];
+      })(),
 
       // Q1: Loaded transfers
       runQueryParsed(
@@ -313,8 +313,8 @@ module.exports = async function decrementInStockBigquery(req, res) {
         "Q11 STOCK_TRANSFER Coupon LOADING",
         TBL_NAME.ST,
         `SELECT data FROM ${TBL.ST}
-         WHERE (TRANSFER_TO_STAFF_ID = @userId OR TRANSFER_TO_STAFF_ID IS NULL)
-         AND (TRANSFER_TYPE = 'COUPON_TRANSFER' OR TRANSFER_TYPE IS NULL)
+         WHERE TRANSFER_TO_STAFF_ID = @userId
+         AND TRANSFER_TYPE = 'COUPON_TRANSFER'
          AND operation != 'DELETE'
          AND JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @userId
          AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'COUPON_TRANSFER'
@@ -328,8 +328,8 @@ module.exports = async function decrementInStockBigquery(req, res) {
         "Q12 BILLS Coupon Book",
         TBL_NAME.BILLS,
         `SELECT data FROM ${TBL.BILLS}
-         WHERE (ADDED_BY_ID = @userId OR ADDED_BY_ID IS NULL)
-         AND (COUPON_BOOK = 'YES' OR COUPON_BOOK IS NULL)
+         WHERE ADDED_BY_ID = @userId
+         AND COUPON_BOOK = 'YES'
          AND operation != 'DELETE'
          AND JSON_VALUE(data, '$.ADDED_BY_ID') = @userId AND JSON_VALUE(data, '$.COUPON_BOOK') = 'YES'`,
         { userId }
@@ -369,8 +369,8 @@ module.exports = async function decrementInStockBigquery(req, res) {
         "Q15 STOCK_TRANSFER Coupon UNLOADING",
         TBL_NAME.ST,
         `SELECT data FROM ${TBL.ST}
-         WHERE (TRANSFER_TO_STAFF_ID = @userId OR TRANSFER_TO_STAFF_ID IS NULL)
-         AND (TRANSFER_TYPE = 'COUPON_TRANSFER' OR TRANSFER_TYPE IS NULL)
+         WHERE TRANSFER_TO_STAFF_ID = @userId
+         AND TRANSFER_TYPE = 'COUPON_TRANSFER'
          AND operation != 'DELETE'
          AND JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @userId
          AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'COUPON_TRANSFER'
