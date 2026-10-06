@@ -107,56 +107,27 @@ async function searchCustomersBigQuery(req, res) {
     const conditions = [];
     const params = {};
 
-    // ================= 1. MULTI-MODE TEXT SEARCH =================
+    // ================= 1. TARGETED TEXT SEARCH (Name, Phone, WhatsApp, Code, ID) =================
     if (rawQueryText && String(rawQueryText).trim().length > 0) {
       const rawQuery = String(rawQueryText).trim();
       const clean = rawQuery.toLowerCase();
-      const words = clean.split(/\s+/).filter((w) => w.length > 0);
 
       params.cleanQuery = clean;
       params.searchPattern = `%${clean}%`;
 
       const searchClauses = [
-        // A. Fast Prefix Matching (replaces heavy UNNEST on 387MB SEARCHABLE_FIELD)
+        // Name (prefix & substring)
         `CUSTOMER_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%')`,
-        `BUILDING_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%')`,
-        `LOCATION_LOWERCASE LIKE CONCAT(@cleanQuery, '%')`,
-
-        // B. Full Substring / Exact Text Match across key fields
         `CUSTOMER_NAME_LOWERCASE LIKE @searchPattern`,
-        `LOWER(CUSTOMER_CODE) LIKE @searchPattern`,
+
+        // Phone & WhatsApp
         `CUSTOMER_PHONE LIKE @searchPattern`,
         `WHATSAPP_NUMBER LIKE @searchPattern`,
-        `BUILDING_NAME_LOWERCASE LIKE @searchPattern`,
-        `LOCATION_LOWERCASE LIKE @searchPattern`,
-        `LOWER(ROOM_NUMBER) LIKE @searchPattern`,
-        `LOWER(CUSTOMER_ID) LIKE @searchPattern`,
 
-        // C. Two-stage Candidate Fuzzy Search (only compute Levenshtein on candidates sharing first 2 chars)
-        `(LENGTH(@cleanQuery) >= 4 AND CUSTOMER_NAME_LOWERCASE LIKE CONCAT(SUBSTR(@cleanQuery, 1, 2), '%') AND EDIT_DISTANCE(CUSTOMER_NAME_LOWERCASE, @cleanQuery) <= 2)`,
-        `(LENGTH(@cleanQuery) >= 4 AND BUILDING_NAME_LOWERCASE LIKE CONCAT(SUBSTR(@cleanQuery, 1, 2), '%') AND EDIT_DISTANCE(BUILDING_NAME_LOWERCASE, @cleanQuery) <= 2)`
+        // Customer Code & Customer ID
+        `LOWER(CUSTOMER_CODE) LIKE @searchPattern`,
+        `LOWER(CUSTOMER_ID) LIKE @searchPattern`
       ];
-
-      // D. Multi-word Search: If user searches "Saliem Jewellery" or "Bilal Khan", match all words
-      if (words.length > 1) {
-        const wordConditions = words.map((word, idx) => {
-          const paramName = `word_${idx}`;
-          params[paramName] = `%${word}%`;
-          params[`wordExact_${idx}`] = word;
-          return `(
-            CUSTOMER_NAME_LOWERCASE LIKE @${paramName}
-            OR BUILDING_NAME_LOWERCASE LIKE @${paramName}
-            OR LOCATION_LOWERCASE LIKE @${paramName}
-            OR LOWER(CUSTOMER_CODE) LIKE @${paramName}
-            OR (LENGTH(@${'wordExact_' + idx}) >= 4 AND (
-                EDIT_DISTANCE(SPLIT(CUSTOMER_NAME_LOWERCASE, ' ')[SAFE_OFFSET(0)], @${'wordExact_' + idx}) <= 1 OR
-                EDIT_DISTANCE(SPLIT(CUSTOMER_NAME_LOWERCASE, ' ')[SAFE_OFFSET(1)], @${'wordExact_' + idx}) <= 1 OR
-                EDIT_DISTANCE(SPLIT(CUSTOMER_NAME_LOWERCASE, ' ')[SAFE_OFFSET(2)], @${'wordExact_' + idx}) <= 1
-            ))
-          )`;
-        });
-        searchClauses.push(`(${wordConditions.join(" AND ")})`);
-      }
 
       conditions.push(`(${searchClauses.join(" OR ")})`);
     }
@@ -344,17 +315,16 @@ async function searchCustomersBigQuery(req, res) {
       conditions.push(`UPPER(COALESCE(CALL_TYPE, '')) = 'EXISTING CUSTOMER'`);
     }
 
-    // Date Range
+    // Date Range (uses added_date for DAY partition pruning)
     if (rawStart && rawEnd) {
-      conditions.push(`ADDED_DATE_MILLIS >= @startMillis AND ADDED_DATE_MILLIS <= @endMillis`);
-      params.startMillis = new Date(rawStart).getTime();
-      params.endMillis = new Date(rawEnd).getTime();
+      conditions.push(`added_date >= @startDate AND added_date <= @endDate`);
+      params.startDate = new Date(rawStart).toISOString().split('T')[0];
+      params.endDate = new Date(rawEnd).toISOString().split('T')[0];
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
-    // ================= 3. QUERIES =================
-    const countSql = `SELECT COUNT(1) AS total FROM ${VIEW_REF} ${whereClause}`;
+    // ================= 3. QUERIES (OPTIMIZED UNIFIED SINGLE QUERY) =================
     const dataSql = `
       SELECT 
         CUSTOMER_ID,
@@ -403,7 +373,8 @@ async function searchCustomersBigQuery(req, res) {
         COALESCE(NULLIF(ADDED_BY, ''), NULLIF(ADDED_BY_NAME, ''), '') AS ADDED_BY,
         COALESCE(NULLIF(SALES_MAN, ''), NULLIF(ADDED_BY_NAME, ''), '') AS SALES_MAN,
         COALESCE(NULLIF(SALES_EXECUTIVE, ''), NULLIF(ADDED_BY_NAME, ''), '') AS SALES_EXECUTIVE,
-        ADDED_DATE_MILLIS AS ADDED_DATE
+        ADDED_DATE_MILLIS AS ADDED_DATE,
+        COUNT(1) OVER() AS TOTAL_RECORDS_COUNT
       FROM ${VIEW_REF}
       ${whereClause}
       ${rawQueryText && String(rawQueryText).trim().length > 0 ? `
@@ -425,76 +396,54 @@ async function searchCustomersBigQuery(req, res) {
     console.log("🔍 [searchCustomersBigQuery] Generated WHERE clause:", whereClause || "(No conditions)");
     console.log("🔍 [searchCustomersBigQuery] Query parameters:", JSON.stringify(params, null, 2));
 
-    // ===== MB MEMORY / BYTES PROCESSED LOGS (no logic change) =====
+    // ===== MEMORY & BIGQUERY USAGE LOGS =====
     const memBefore = process.memoryUsage();
-    console.log("🧠 [searchCustomersBigQuery] Node.js Memory BEFORE queries:", {
+    console.log("🧠 [searchCustomersBigQuery] Node.js Memory BEFORE query:", {
       rss_MB: (memBefore.rss / 1024 / 1024).toFixed(2),
       heapUsed_MB: (memBefore.heapUsed / 1024 / 1024).toFixed(2),
       heapTotal_MB: (memBefore.heapTotal / 1024 / 1024).toFixed(2),
       external_MB: (memBefore.external / 1024 / 1024).toFixed(2),
     });
 
-    // Run count query with job stats
-    const [countJob] = await bigquery.createQueryJob({ query: countSql, params });
-    const [countResult] = await countJob.getQueryResults();
-    const countBytesProcessed = Number(countJob.metadata?.statistics?.query?.totalBytesProcessed || 0);
-    const countBytesBilled = Number(countJob.metadata?.statistics?.query?.totalBytesBilled || 0);
-    console.log("📊 [searchCustomersBigQuery] COUNT Query MB stats:", {
-      totalBytesProcessed: countBytesProcessed,
-      totalBytesProcessed_MB: (countBytesProcessed / 1024 / 1024).toFixed(4),
-      totalBytesBilled: countBytesBilled,
-      totalBytesBilled_MB: (countBytesBilled / 1024 / 1024).toFixed(4),
-      slotMs: countJob.metadata?.statistics?.query?.totalSlotMs || "N/A",
-    });
-
-    // Run data query with job stats
+    // Run unified query (Count + Data in 1 single scan)
     const [dataJob] = await bigquery.createQueryJob({ query: dataSql, params });
-    const [dataResult] = await dataJob.getQueryResults();
+    const [rows, , dataResp] = await dataJob.getQueryResults();
+
     const dataBytesProcessed = Number(dataJob.metadata?.statistics?.query?.totalBytesProcessed || 0);
     const dataBytesBilled = Number(dataJob.metadata?.statistics?.query?.totalBytesBilled || 0);
-    console.log("📊 [searchCustomersBigQuery] DATA Query MB stats:", {
-      totalBytesProcessed: dataBytesProcessed,
-      totalBytesProcessed_MB: (dataBytesProcessed / 1024 / 1024).toFixed(4),
-      totalBytesBilled: dataBytesBilled,
-      totalBytesBilled_MB: (dataBytesBilled / 1024 / 1024).toFixed(4),
-      slotMs: dataJob.metadata?.statistics?.query?.totalSlotMs || "N/A",
-    });
+    const totalBytesProcessed_MB = (dataBytesProcessed / 1024 / 1024).toFixed(4);
+    const totalBytesBilled_MB = (dataBytesBilled / 1024 / 1024).toFixed(4);
+    const slotMs = dataJob.metadata?.statistics?.query?.totalSlotMs || "N/A";
+    const isCacheHit = Boolean(dataResp?.cacheHit || dataJob.metadata?.statistics?.query?.cacheHit || dataBytesProcessed === 0);
 
-    const totalBytesProcessed = countBytesProcessed + dataBytesProcessed;
-    const totalBytesBilled = countBytesBilled + dataBytesBilled;
-    console.log("📊 [searchCustomersBigQuery] TOTAL BigQuery MB for both queries:", {
-      totalBytesProcessed_MB: (totalBytesProcessed / 1024 / 1024).toFixed(4),
-      totalBytesBilled_MB: (totalBytesBilled / 1024 / 1024).toFixed(4),
+    console.log("📊 [searchCustomersBigQuery] BigQuery MB stats:", {
+      totalBytesProcessed: dataBytesProcessed,
+      totalBytesProcessed_MB,
+      totalBytesBilled: dataBytesBilled,
+      totalBytesBilled_MB,
+      slotMs,
+      cached: isCacheHit ? "YES (Served from BigQuery Cache at $0 cost)" : "NO"
+    });
+    console.log("📊 [searchCustomersBigQuery] TOTAL BigQuery MB:", {
+      totalBytesProcessed_MB,
+      totalBytesBilled_MB,
     });
 
     const memAfter = process.memoryUsage();
-    console.log("🧠 [searchCustomersBigQuery] Node.js Memory AFTER queries:", {
+    console.log("🧠 [searchCustomersBigQuery] Node.js Memory AFTER query:", {
       rss_MB: (memAfter.rss / 1024 / 1024).toFixed(2),
       heapUsed_MB: (memAfter.heapUsed / 1024 / 1024).toFixed(2),
       heapTotal_MB: (memAfter.heapTotal / 1024 / 1024).toFixed(2),
       external_MB: (memAfter.external / 1024 / 1024).toFixed(2),
       delta_heapUsed_MB: ((memAfter.heapUsed - memBefore.heapUsed) / 1024 / 1024).toFixed(2),
     });
-    // ===== END MB LOGS =====
 
-    const [[countRows, , countResp], [dataRows, , dataResp]] = await Promise.all([
-      countJob.getQueryResults(),
-      dataJob.getQueryResults(),
-    ]);
-
-    const countBytes = parseInt(countResp?.totalBytesProcessed || 0, 10);
-    const dataBytes = parseInt(dataResp?.totalBytesProcessed || 0, 10);
-    const totalBytes = countBytes + dataBytes;
-    const mbProcessed = (totalBytes / (1024 * 1024)).toFixed(2);
-    const isCacheHit = Boolean(countResp?.cacheHit && dataResp?.cacheHit);
-
-    const totalCount = parseInt(countRows[0]?.total || 0, 10);
-    const rows = dataRows || [];
+    const totalCount = rows.length > 0 ? parseInt(rows[0]?.TOTAL_RECORDS_COUNT || 0, 10) : 0;
     const totalPages = Math.ceil(totalCount / limitInt) || 1;
     const duration = Date.now() - startTime;
 
     console.log(`⏱️ [searchCustomersBigQuery] Execution completed in ${duration}ms`);
-    console.log(`⚡ [searchCustomersBigQuery] Bytes Processed: ${mbProcessed} MB (${totalBytes} bytes)${isCacheHit ? " [CACHE HIT]" : ""} [Count: ${(countBytes/(1024*1024)).toFixed(2)} MB, Data: ${(dataBytes/(1024*1024)).toFixed(2)} MB]`);
+    console.log(`⚡ [searchCustomersBigQuery] Bytes Processed: ${totalBytesProcessed_MB} MB (${dataBytesProcessed} bytes)${isCacheHit ? " [CACHE HIT - $0.00 COST]" : ""}`);
     console.log(`📊 [searchCustomersBigQuery] Result: totalCount = ${totalCount}, rowsReturned = ${rows.length}, totalPages = ${totalPages}`);
     if (rows.length > 0) {
       console.log("🎯 [searchCustomersBigQuery] First row preview:", JSON.stringify(rows[0], null, 2));
