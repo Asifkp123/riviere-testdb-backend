@@ -1,3 +1,4 @@
+const { handleGenerateCustomerCode } = require("./customerCodeService");
 const fetchReActiveReportBigQuery = require('./admin/fetchReActiveReportBigQuery');
 const { fetchRouteDetailsOverviewBigQuery } = require('./admin/fetchRouteDetailsOverviewBigQuery');
 const fetchDsrClearanceReportBigQuery = require('./admin/fetchDsrClearanceReportBigQuery');
@@ -6143,6 +6144,11 @@ app.get("/api/admin/routes-report-bigquery", async (req, res) => {
 // ==================== ROUTE DETAILS OVERVIEW (BIGQUERY) ====================
 app.post('/api/admin/route-details-overview-bigquery', fetchRouteDetailsOverviewBigQuery);
 app.get('/api/admin/route-details-overview-bigquery', fetchRouteDetailsOverviewBigQuery);
+
+
+// ==================== CUSTOMER CODE GENERATION ====================
+app.post("/api/customer-code/generate", handleGenerateCustomerCode);
+app.get("/api/customer-code/generate", handleGenerateCustomerCode);
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Server running on port ${PORT}`);
