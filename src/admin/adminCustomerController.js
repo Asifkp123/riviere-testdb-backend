@@ -1,6 +1,10 @@
 const { bigquery } = require("../bigquery");
 
-const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.CUSTOMERS_FLAT_VIEW`";
+// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.CUSTOMERS_FLAT_VIEW`";
+const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_latest`";
+// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_changelog`";
+
+
 
 /**
  * Controller: Search Customers via BigQuery View
@@ -113,8 +117,10 @@ async function searchCustomersBigQuery(req, res) {
       params.searchPattern = `%${clean}%`;
 
       const searchClauses = [
-        // A. Prefix / N-Gram Autocomplete (via Firestore SEARCHABLE_FIELD)
-        `EXISTS (SELECT 1 FROM UNNEST(SEARCHABLE_FIELD) AS s WHERE LOWER(s) = @cleanQuery)`,
+        // A. Fast Prefix Matching (replaces heavy UNNEST on 387MB SEARCHABLE_FIELD)
+        `CUSTOMER_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%')`,
+        `BUILDING_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%')`,
+        `LOCATION_LOWERCASE LIKE CONCAT(@cleanQuery, '%')`,
 
         // B. Full Substring / Exact Text Match across key fields
         `CUSTOMER_NAME_LOWERCASE LIKE @searchPattern`,
@@ -126,9 +132,9 @@ async function searchCustomersBigQuery(req, res) {
         `LOWER(ROOM_NUMBER) LIKE @searchPattern`,
         `LOWER(CUSTOMER_ID) LIKE @searchPattern`,
 
-        // C. Fuzzy / Typo Search (Levenshtein Distance <= 2 for queries >= 4 chars)
-        `(LENGTH(@cleanQuery) >= 4 AND EDIT_DISTANCE(CUSTOMER_NAME_LOWERCASE, @cleanQuery) <= 2)`,
-        `(LENGTH(@cleanQuery) >= 4 AND EDIT_DISTANCE(BUILDING_NAME_LOWERCASE, @cleanQuery) <= 2)`
+        // C. Two-stage Candidate Fuzzy Search (only compute Levenshtein on candidates sharing first 2 chars)
+        `(LENGTH(@cleanQuery) >= 4 AND CUSTOMER_NAME_LOWERCASE LIKE CONCAT(SUBSTR(@cleanQuery, 1, 2), '%') AND EDIT_DISTANCE(CUSTOMER_NAME_LOWERCASE, @cleanQuery) <= 2)`,
+        `(LENGTH(@cleanQuery) >= 4 AND BUILDING_NAME_LOWERCASE LIKE CONCAT(SUBSTR(@cleanQuery, 1, 2), '%') AND EDIT_DISTANCE(BUILDING_NAME_LOWERCASE, @cleanQuery) <= 2)`
       ];
 
       // D. Multi-word Search: If user searches "Saliem Jewellery" or "Bilal Khan", match all words
@@ -471,12 +477,24 @@ async function searchCustomersBigQuery(req, res) {
     });
     // ===== END MB LOGS =====
 
-    const totalCount = parseInt(countResult[0]?.total || 0, 10);
-    const rows = dataResult || [];
+    const [[countRows, , countResp], [dataRows, , dataResp]] = await Promise.all([
+      countJob.getQueryResults(),
+      dataJob.getQueryResults(),
+    ]);
+
+    const countBytes = parseInt(countResp?.totalBytesProcessed || 0, 10);
+    const dataBytes = parseInt(dataResp?.totalBytesProcessed || 0, 10);
+    const totalBytes = countBytes + dataBytes;
+    const mbProcessed = (totalBytes / (1024 * 1024)).toFixed(2);
+    const isCacheHit = Boolean(countResp?.cacheHit && dataResp?.cacheHit);
+
+    const totalCount = parseInt(countRows[0]?.total || 0, 10);
+    const rows = dataRows || [];
     const totalPages = Math.ceil(totalCount / limitInt) || 1;
     const duration = Date.now() - startTime;
 
     console.log(`⏱️ [searchCustomersBigQuery] Execution completed in ${duration}ms`);
+    console.log(`⚡ [searchCustomersBigQuery] Bytes Processed: ${mbProcessed} MB (${totalBytes} bytes)${isCacheHit ? " [CACHE HIT]" : ""} [Count: ${(countBytes/(1024*1024)).toFixed(2)} MB, Data: ${(dataBytes/(1024*1024)).toFixed(2)} MB]`);
     console.log(`📊 [searchCustomersBigQuery] Result: totalCount = ${totalCount}, rowsReturned = ${rows.length}, totalPages = ${totalPages}`);
     if (rows.length > 0) {
       console.log("🎯 [searchCustomersBigQuery] First row preview:", JSON.stringify(rows[0], null, 2));

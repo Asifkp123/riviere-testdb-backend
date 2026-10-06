@@ -1,6 +1,8 @@
 const { bigquery } = require("../bigquery");
 
-const VIEW_REF = "`riviere-a1ff4.STAFF_DETAILS.STAFF_DETAILS_FLAT_VIEW`";
+// const VIEW_REF = "`riviere-a1ff4.STAFF_DETAILS.STAFF_DETAILS_FLAT_VIEW`";
+const VIEW_REF = "`riviere-a1ff4.STAFF_DETAILS.staff_optimized_test`";
+
 
 /**
  * Controller: Search Staff via BigQuery View
@@ -68,10 +70,8 @@ async function searchStaffBigQuery(req, res) {
       params.searchPattern = `%${clean}%`;
 
       const searchClauses = [
-        // A. Prefix / N-Gram Autocomplete (via Firestore SEARCHABLE_FIELD)
-        `EXISTS (SELECT 1 FROM UNNEST(SEARCHABLE_FIELD) AS s WHERE LOWER(s) = @cleanQuery)`,
-
-        // B. Full Substring / Exact Text Match across key fields
+        // A. Fast Prefix & Substring Match across key fields
+        `STAFF_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%')`,
         `STAFF_NAME_LOWERCASE LIKE @searchPattern`,
         `LOWER(STAFF_EMPLOYEE_ID) LIKE @searchPattern`,
         `STAFF_PHONE_NUMBER LIKE @searchPattern`,
@@ -80,8 +80,8 @@ async function searchStaffBigQuery(req, res) {
         `STAFF_REGION_LOWERCASE LIKE @searchPattern`,
         `LOWER(STAFF_ID) LIKE @searchPattern`,
 
-        // C. Fuzzy / Typo Search (Levenshtein Distance <= 2 for queries >= 4 chars)
-        `(LENGTH(@cleanQuery) >= 4 AND EDIT_DISTANCE(STAFF_NAME_LOWERCASE, @cleanQuery) <= 2)`
+        // B. Fuzzy / Typo Search (Levenshtein Distance <= 2 for queries >= 4 chars)
+        `(LENGTH(@cleanQuery) >= 4 AND STAFF_NAME_LOWERCASE LIKE CONCAT(SUBSTR(@cleanQuery, 1, 2), '%') AND EDIT_DISTANCE(STAFF_NAME_LOWERCASE, @cleanQuery) <= 2)`
       ];
 
       // D. Multi-word Search: If user searches "Ashif Sales" or "Ashif Kochante", match across words
@@ -162,7 +162,30 @@ async function searchStaffBigQuery(req, res) {
     }
 
     const dataSql = `
-      SELECT *
+      SELECT 
+        STAFF_ID,
+        STAFF_EMPLOYEE_ID,
+        STAFF_NAME,
+        STAFF_NAME_LOWERCASE,
+        FIRST_NAME,
+        LAST_NAME,
+        STAFF_PHONE_NUMBER,
+        STAFF_WHATSAPP_NUMBER,
+        STAFF_JOB_ROLE,
+        STAFF_JOB_ROLE_LOWERCASE,
+        STAFF_JOB_ROLE_ID,
+        STAFF_REGION,
+        STAFF_REGION_LOWERCASE,
+        STAFF_REGION_ID,
+        STAFF_ROUTE,
+        STAFF_ROUTE_ID,
+        STAFF_EMIRATES_ID,
+        STATUS,
+        CREDIT_LIMIT,
+        ADDED_TIME_MILLIS,
+        UPDATED_TIME_MILLIS,
+        CLOSING_STATUS,
+        DAILY_CLOSING
       FROM ${VIEW_REF}
       ${whereClause}
       ${orderByClause}
@@ -175,29 +198,31 @@ async function searchStaffBigQuery(req, res) {
     console.log("🛠️ [searchStaffBigQuery] Generated WHERE clause:", whereClause || "(No conditions)");
     console.log("🛠️ [searchStaffBigQuery] Query parameters:", JSON.stringify(params, null, 2));
 
-    const [countResult, dataResult] = await Promise.all([
-      bigquery.query({ query: countSql, params }),
-      bigquery.query({ query: dataSql, params }),
+    const [[countJob], [dataJob]] = await Promise.all([
+      bigquery.createQueryJob({ query: countSql, params }),
+      bigquery.createQueryJob({ query: dataSql, params }),
     ]);
 
-    const totalCount = parseInt(countResult[0][0]?.total || 0, 10);
-    const rawRows = dataResult[0] || [];
+    const [[countRows, , countResp], [dataRows, , dataResp]] = await Promise.all([
+      countJob.getQueryResults(),
+      dataJob.getQueryResults(),
+    ]);
+
+    const countBytes = parseInt(countResp?.totalBytesProcessed || 0, 10);
+    const dataBytes = parseInt(dataResp?.totalBytesProcessed || 0, 10);
+    const totalBytes = countBytes + dataBytes;
+    const kbProcessed = (totalBytes / 1024).toFixed(2);
+    const isCacheHit = Boolean(countResp?.cacheHit && dataResp?.cacheHit);
+
+    const totalCount = parseInt(countRows[0]?.total || 0, 10);
+    const rawRows = dataRows || [];
     const totalPages = Math.ceil(totalCount / limitInt) || 1;
     const duration = Date.now() - startTime;
 
-    // Merge parsed raw_data so all Firestore fields are fully preserved
     const rows = rawRows.map((row) => {
       let merged = { ...row };
-      if (row.raw_data) {
-        try {
-          const parsed = JSON.parse(row.raw_data);
-          merged = { ...parsed, ...row };
-        } catch (e) {
-          // Keep row as is
-        }
-      }
       // Add common field aliases expected by Flutter
-      merged.id = merged.id || merged.STAFF_ID || merged.document_id;
+      merged.id = merged.id || merged.STAFF_ID;
       merged.staffId = merged.staffId || merged.STAFF_ID;
       merged.staffName = merged.staffName || merged.STAFF_NAME;
       merged.staffPhoneNumber = merged.staffPhoneNumber || merged.STAFF_PHONE_NUMBER;
@@ -218,6 +243,7 @@ async function searchStaffBigQuery(req, res) {
     });
 
     console.log(`✅ [searchStaffBigQuery] Execution completed in ${duration}ms`);
+    console.log(`⚡ [searchStaffBigQuery] Bytes Processed: ${kbProcessed} KB (${totalBytes} bytes)${isCacheHit ? " [CACHE HIT]" : ""} [Count: ${(countBytes/1024).toFixed(2)} KB, Data: ${(dataBytes/1024).toFixed(2)} KB]`);
     console.log(`📊 [searchStaffBigQuery] Result: totalCount = ${totalCount}, rowsReturned = ${rows.length}, totalPages = ${totalPages}`);
     if (rows.length > 0) {
       console.log("📄 [searchStaffBigQuery] First row preview:", JSON.stringify(rows[0], null, 2));
