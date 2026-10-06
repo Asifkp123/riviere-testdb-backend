@@ -109,10 +109,16 @@ async function searchStaffBigQuery(req, res) {
     }
 
     // ================= 2. FILTERS =================
-    // Region Filter
+    // Region Filter (Supports String and List/Array)
     if (rawRegion && rawRegion !== "All" && rawRegion !== "Region" && String(rawRegion).trim() !== "") {
-      conditions.push(`(STAFF_REGION = @staffRegion OR STAFF_REGION_LOWERCASE = LOWER(@staffRegion))`);
+      const regLower = String(rawRegion).trim().toLowerCase();
+      conditions.push(`(
+        STAFF_REGION = @staffRegion 
+        OR STAFF_REGION_LOWERCASE = LOWER(@staffRegion)
+        OR STAFF_REGION_LOWERCASE LIKE CONCAT('%', @regionLower, '%')
+      )`);
       params.staffRegion = String(rawRegion).trim();
+      params.regionLower = regLower;
     }
 
     // Job Role Filter
@@ -223,7 +229,11 @@ async function searchStaffBigQuery(req, res) {
       merged.phoneNumber = merged.phoneNumber || merged.STAFF_PHONE_NUMBER;
       merged.staffWhatsappNumber = merged.staffWhatsappNumber || merged.STAFF_WHATSAPP_NUMBER;
       merged.staffJobRole = merged.staffJobRole || merged.STAFF_JOB_ROLE;
-      merged.staffRegion = merged.staffRegion || merged.STAFF_REGION;
+      if (Array.isArray(merged.STAFF_REGION)) {
+        merged.staffRegion = merged.STAFF_REGION.join(', ');
+      } else {
+        merged.staffRegion = merged.staffRegion || merged.STAFF_REGION || '';
+      }
       merged.staffRoute = merged.staffRoute || merged.STAFF_ROUTE;
       merged.employeeId = merged.employeeId || merged.STAFF_EMPLOYEE_ID;
       merged.status = merged.status || merged.STATUS;

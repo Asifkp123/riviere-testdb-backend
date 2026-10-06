@@ -37,14 +37,43 @@ async function fetchAllStaffBigQuery({
     let dynamicFilters = "";
     const queryParams = { limit, offset };
 
-    // 1. REGION (Added TRIM for safety)
+    // 1. REGION (Supports String, List<String>/Array, and comma-separated values)
     const reg = regionQuery || region;
     if (reg && reg !== "Region" && reg !== "All" && reg.trim().length > 0) {
+        const cleanRegLower = reg.trim().toLowerCase();
+        const regEscaped = cleanRegLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         dynamicFilters += ` AND (
             TRIM(LOWER(JSON_VALUE(data, '$.STAFF_REGION'))) = @regionQueryLower OR
-            TRIM(LOWER(JSON_VALUE(data, '$.REGION'))) = @regionQueryLower
+            TRIM(LOWER(JSON_VALUE(data, '$.REGION'))) = @regionQueryLower OR
+            TRIM(LOWER(JSON_VALUE(data, '$.STAFF_REGION_ID'))) = @regionQueryLower OR
+            TRIM(LOWER(JSON_VALUE(data, '$.REGION_ID'))) = @regionQueryLower OR
+            EXISTS (
+                SELECT 1 
+                FROM UNNEST(COALESCE(JSON_EXTRACT_STRING_ARRAY(data, '$.STAFF_REGION'), [])) AS r 
+                WHERE LOWER(TRIM(r)) = @regionQueryLower
+            ) OR
+            EXISTS (
+                SELECT 1 
+                FROM UNNEST(COALESCE(JSON_EXTRACT_STRING_ARRAY(data, '$.REGION'), [])) AS r 
+                WHERE LOWER(TRIM(r)) = @regionQueryLower
+            ) OR
+            EXISTS (
+                SELECT 1 
+                FROM UNNEST(COALESCE(JSON_EXTRACT_STRING_ARRAY(data, '$.STAFF_REGION_ID'), [])) AS r 
+                WHERE LOWER(TRIM(r)) = @regionQueryLower
+            ) OR
+            EXISTS (
+                SELECT 1 
+                FROM UNNEST(COALESCE(JSON_EXTRACT_STRING_ARRAY(data, '$.REGION_ID'), [])) AS r 
+                WHERE LOWER(TRIM(r)) = @regionQueryLower
+            ) OR
+            REGEXP_CONTAINS(
+                LOWER(COALESCE(JSON_VALUE(data, '$.STAFF_REGION'), JSON_EXTRACT(data, '$.STAFF_REGION'), ''))
+                , CONCAT('(^|[^a-zA-Z0-9])', @regionQueryRegex, '([^a-zA-Z0-9]|$)')
+            )
         )`;
-        queryParams.regionQueryLower = reg.trim().toLowerCase();
+        queryParams.regionQueryLower = cleanRegLower;
+        queryParams.regionQueryRegex = regEscaped;
     }
 
     // 2. ROUTE NUMBER (Safely parses String OR Array without crashing)

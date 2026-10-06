@@ -1,4 +1,4 @@
-﻿const admin = require("../firebase");
+const admin = require("../firebase");
 const db = admin.firestore();
 const { bigquery } = require("../bigquery");
 
@@ -87,10 +87,8 @@ async function fetchRouteDetailsOverviewBigQuery(req, res) {
           routeIds: Array.isArray(data.STAFF_ROUTE_ID) ? data.STAFF_ROUTE_ID : [],
           empid: data.STAFF_EMPLOYEE_ID || "",
           image: data.STAFF_IMAGE || "",
-          jobRole: data.STAFF_JOB_ROLE || "",
-          region_id: data.STAFF_REGION_ID || "",
-          regionName: data.STAFF_REGION || regionName || "",
-          emaratedID: data.STAFF_EMIRATES_ID || "",
+          region_id: Array.isArray(data.STAFF_REGION_ID) ? data.STAFF_REGION_ID.join(", ") : (data.STAFF_REGION_ID || ""),
+          regionName: Array.isArray(data.STAFF_REGION) ? data.STAFF_REGION.join(", ") : (data.STAFF_REGION || regionName || ""),
           creditLimit: parseDouble(data.CREDIT_LIMIT),
           section: data.SECTION || "",
         };
