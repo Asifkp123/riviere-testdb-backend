@@ -336,17 +336,6 @@ module.exports = async function selectAllCustomersId(req, res) {
     const payloadKB = (payloadBytes / 1024).toFixed(2);
     const payloadMB = (payloadBytes / (1024 * 1024)).toFixed(2);
 
-    const duration = Date.now() - startTime;
-    console.log("-------------------------------------------------------");
-    console.log("📊 [selectAllCustomersId] RESOURCE & READ STATS:");
-    console.log(`  🔥 Firestore Document Reads : 0 (100% BigQuery - Zero Firestore Bill)`);
-    console.log(`  🚀 BigQuery Data Scanned    : ${bytesProcessed} bytes (${mbProcessed} MB)`);
-    console.log(`  💳 BigQuery Data Billed     : ${bytesBilled} bytes (${mbBilled} MB)`);
-    console.log(`  🌐 Network Transfer (Payload): ${payloadBytes} bytes (${payloadKB} KB / ${payloadMB} MB)`);
-    console.log(`  👥 Total Customer IDs       : ${totalPossibleDocCount}`);
-    console.log(`  ⏱️ Execution Time           : ${duration} ms`);
-    console.log("-------------------------------------------------------");
-    console.log("=======================================================\n");
 
     return res.status(200).json({
       success: true,
