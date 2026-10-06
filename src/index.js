@@ -6474,6 +6474,13 @@ app.get("/api/admin/re-active-report-bigquery/excel", async (req, res) => {
 
     const fmtDateVal = (dateLike) => {
       if (!dateLike) return "-";
+      if (Array.isArray(dateLike)) {
+        if (dateLike.length === 0) return "-";
+        const formatted = dateLike
+          .map((item) => fmtDateVal(item))
+          .filter((v) => v && v !== "-");
+        return formatted.length > 0 ? formatted.join(", ") : "-";
+      }
       const val = dateLike && dateLike.value ? dateLike.value : dateLike;
       if (val && typeof val === "object" && val._seconds !== undefined) {
         const d = new Date(val._seconds * 1000);
