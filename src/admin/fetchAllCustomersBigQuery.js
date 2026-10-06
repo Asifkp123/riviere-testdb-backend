@@ -421,3 +421,4 @@ async function fetchAllCustomersBigQuery({
 }
 
 module.exports = fetchAllCustomersBigQuery;
+module.exports.fetchAllCustomersBigQuery = fetchAllCustomersBigQuery;
