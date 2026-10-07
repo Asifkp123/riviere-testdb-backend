@@ -4,48 +4,118 @@ const db = admin.firestore();
 // ====================== 1. FETCH SALES CLEARANCE ======================
 async function fetchSalesClearance(req, res) {
     try {
-        const { lastDocId, limit = 20, searchQuery = "" } = req.body;
-        const pageSize = parseInt(limit);
+        const { lastDocId, limit = 20, searchQuery = "", region, regionId, route } = req.body;
+        const pageSize = parseInt(limit) || 20;
         const q = (searchQuery || "").trim();
 
         const today = new Date();
-     const todayStart = `${today.getFullYear()}-${(today.getMonth() + 1).toString().padStart(2, '0')}-${today.getDate().toString().padStart(2, '0')} 00:00:00`;
+        const todayStart = `${today.getFullYear()}-${(today.getMonth() + 1).toString().padStart(2, '0')}-${today.getDate().toString().padStart(2, '0')} 00:00:00`;
         const todayEnd = `${today.getFullYear()}-${(today.getMonth() + 1).toString().padStart(2, '0')}-${today.getDate().toString().padStart(2, '0')} 23:59:59`;
-    
 
-     
+        const targetRegion = (region && region !== 'All' && region.trim() !== '') ? region.toLowerCase() : null;
+        const targetRegionId = (regionId && regionId !== 'All' && regionId.trim() !== '') ? regionId.trim() : null;
+        const targetRoute = (route && route !== 'All' && route !== 'Route' && route.trim() !== '') ? route.toString().trim() : null;
+
+        // Normal browsing mode (no text search query)
         if (!q) {
-            let query = db.collection('BILLS')
-                .where('ADDED_BY_DATE', '>=', todayStart)
-                .where('ADDED_BY_DATE', '<=', todayEnd)
-                .orderBy('ADDED_BY_DATE', 'desc')
-                .limit(pageSize);
+            let lastVisibleDoc = null;
+            let currentLastDocId = lastDocId;
+            const matchingSales = [];
+            let hasMore = true;
 
-            if (lastDocId) {
-                const lastDoc = await db.collection('BILLS').doc(lastDocId).get();
-                if (lastDoc.exists) query = query.startAfter(lastDoc);
+            // Fast path: No region/route filters
+            if (!targetRegion && !targetRegionId && !targetRoute) {
+                let query = db.collection('BILLS')
+                    .where('ADDED_BY_DATE', '>=', todayStart)
+                    .where('ADDED_BY_DATE', '<=', todayEnd)
+                    .orderBy('ADDED_BY_DATE', 'desc')
+                    .limit(pageSize);
+
+                if (currentLastDocId) {
+                    const lastDoc = await db.collection('BILLS').doc(currentLastDocId).get();
+                    if (lastDoc.exists) query = query.startAfter(lastDoc);
+                }
+
+                const snapshot = await query.get();
+                for (const doc of snapshot.docs) {
+                    matchingSales.push(mapDoc(doc, doc.data()));
+                    lastVisibleDoc = doc.id;
+                }
+
+                return res.status(200).json({
+                    success: true,
+                    sales: matchingSales,
+                    lastDocId: lastVisibleDoc,
+                    hasMore: snapshot.docs.length >= pageSize,
+                });
             }
 
-            const snapshot = await query.get();
-            const sales = [];
-            let lastVisible = null;
-            for (const doc of snapshot.docs) {
-                sales.push(mapDoc(doc, doc.data()));
-                lastVisible = doc.id;
+            // Filtered path: Scan today's bills in batches to return exact matching records with cursor
+            const BATCH_SIZE = 50;
+            let loopCount = 0;
+            const MAX_LOOPS = 30; // scans up to 1500 docs
+
+            while (matchingSales.length < pageSize && hasMore && loopCount < MAX_LOOPS) {
+                loopCount++;
+                let query = db.collection('BILLS')
+                    .where('ADDED_BY_DATE', '>=', todayStart)
+                    .where('ADDED_BY_DATE', '<=', todayEnd)
+                    .orderBy('ADDED_BY_DATE', 'desc')
+                    .limit(BATCH_SIZE);
+
+                if (currentLastDocId) {
+                    const lastDoc = await db.collection('BILLS').doc(currentLastDocId).get();
+                    if (lastDoc.exists) query = query.startAfter(lastDoc);
+                }
+
+                const snapshot = await query.get();
+                if (snapshot.empty) {
+                    hasMore = false;
+                    break;
+                }
+
+                for (const doc of snapshot.docs) {
+                    currentLastDocId = doc.id;
+                    const data = doc.data();
+
+                    // Check region match
+                    if (targetRegionId) {
+                        if ((data.REGION_ID || '').toString() !== targetRegionId) continue;
+                    } else if (targetRegion) {
+                        if ((data.REGION || '').toLowerCase() !== targetRegion) continue;
+                    }
+
+                    // Check route match
+                    if (targetRoute) {
+                        if ((data.ROUTE_NUMBER || '').toString() !== targetRoute) continue;
+                    }
+
+                    matchingSales.push(mapDoc(doc, data));
+                    lastVisibleDoc = doc.id;
+
+                    if (matchingSales.length >= pageSize) {
+                        break;
+                    }
+                }
+
+                if (snapshot.docs.length < BATCH_SIZE) {
+                    hasMore = false;
+                    break;
+                }
             }
 
             return res.status(200).json({
                 success: true,
-                sales,
-                lastDocId: lastVisible,
-                hasMore: snapshot.docs.length >= pageSize,
+                sales: matchingSales,
+                lastDocId: currentLastDocId,
+                hasMore: hasMore && (matchingSales.length >= pageSize),
             });
         }
 
-
+        // Search mode
         const qUpper = q.toUpperCase();                       
         const qLower = q.toLowerCase();                         
-        const qTitle = q.charAt(0).toUpperCase() + q.slice(1).toLowerCase(); // Afnitha
+        const qTitle = q.charAt(0).toUpperCase() + q.slice(1).toLowerCase();
 
         const makeRangeQueries = (field, value) => [
             db.collection('BILLS')
@@ -55,26 +125,17 @@ async function fetchSalesClearance(req, res) {
         ];
 
         const allQueryPromises = [
-            // CUSTOMER_NAME — uppercase (DB format), lowercase, titlecase
             ...makeRangeQueries('CUSTOMER_NAME', qUpper),
             ...makeRangeQueries('CUSTOMER_NAME', qLower),
             ...makeRangeQueries('CUSTOMER_NAME', qTitle),
-
-            // CUSTOMER_PHONE — numbers, case irrelevant
             ...makeRangeQueries('CUSTOMER_PHONE', q),
-
-            // ROUTE_NUMBER — exact match (== no case issue)
             db.collection('BILLS')
                 .where('ADDED_BY_DATE', '>=', todayStart)
                 .where('ADDED_BY_DATE', '<=', todayEnd)
                 .where('ROUTE_NUMBER', '==', q)
                 .limit(pageSize).get(),
-
-            // BILL_ID — uppercase, lowercase
             ...makeRangeQueries('BILL_ID', qUpper),
             ...makeRangeQueries('BILL_ID', qLower),
-
-            // ADDED_BY_NAME — uppercase, lowercase, titlecase
             ...makeRangeQueries('ADDED_BY_NAME', qUpper),
             ...makeRangeQueries('ADDED_BY_NAME', qLower),
             ...makeRangeQueries('ADDED_BY_NAME', qTitle),
@@ -82,7 +143,6 @@ async function fetchSalesClearance(req, res) {
 
         const snapshots = await Promise.all(allQueryPromises);
 
-        // ── Deduplicate using doc.id (always unique in Firestore)
         const seenDocIds = new Set();
         const sales = [];
 
@@ -91,10 +151,15 @@ async function fetchSalesClearance(req, res) {
                 if (seenDocIds.has(doc.id)) continue;
 
                 const data = doc.data();
+                const dateStr = (data.ADDED_BY_DATE || '').toString();
 
-                // Today filter in JS
-        
-               if (dateStr < todayStart || dateStr > todayEnd) continue;
+                // Today filter
+                if (dateStr < todayStart || dateStr > todayEnd) continue;
+
+                // Region & Route filter
+                if (targetRegionId && (data.REGION_ID || '').toString() !== targetRegionId) continue;
+                if (targetRegion && (data.REGION || '').toLowerCase() !== targetRegion) continue;
+                if (targetRoute && (data.ROUTE_NUMBER || '').toString() !== targetRoute) continue;
 
                 seenDocIds.add(doc.id);
                 sales.push(mapDoc(doc, data));
@@ -102,8 +167,6 @@ async function fetchSalesClearance(req, res) {
         }
 
         sales.sort((a, b) => new Date(b.addedByDate) - new Date(a.addedByDate));
-
-        // console.log(`🔍 Search "${q}" → ${sales.length} results`);
 
         return res.status(200).json({
             success: true,
@@ -113,7 +176,7 @@ async function fetchSalesClearance(req, res) {
         });
 
     } catch (error) {
-        console.error("❌ fetchSalesClearance ERROR:", error.message);
+        console.error('fetchSalesClearance ERROR:', error.message);
         res.status(500).json({ success: false, error: error.message });
     }
 }
@@ -144,14 +207,12 @@ function mapDoc(doc, data) {
     };
 }
 
-
 async function deleteSaleBackend(req, res) {
     try {
         const { billId, agreementId, agreementType, addedByDesignation, addedById, routeNumber, regionId } = req.body;
 
         if (!billId) return res.status(400).json({ success: false, error: "billId is required" });
 
-       
         const billRef = db.collection('BILLS').doc(billId);
         const billSnap = await billRef.get();
 
@@ -166,7 +227,7 @@ async function deleteSaleBackend(req, res) {
             });
         }
 
-        // ✅ Delete STOCK_TRANSFER subcollection inside BILLS
+        // Delete STOCK_TRANSFER subcollection inside BILLS
         const stSubRef = billRef.collection('STOCK_TRANSFER');
         const stSubSnap = await stSubRef.get();
         const batch1 = db.batch();
@@ -175,11 +236,11 @@ async function deleteSaleBackend(req, res) {
         }
         if (stSubSnap.docs.length > 0) await batch1.commit();
 
-        // ✅ Delete BILL
+        // Delete BILL
         const batch2 = db.batch();
         batch2.delete(billRef);
 
-        // ✅ Delete SERVICE_AGREEMENT + its STOCK_TRANSFER
+        // Delete SERVICE_AGREEMENT + its STOCK_TRANSFER
         if (agreementType && agreementId) {
             const agRef = db.collection('SERVICE_AGREEMENTS').doc(agreementId);
             const agSnap = await agRef.get();
@@ -192,7 +253,7 @@ async function deleteSaleBackend(req, res) {
             }
         }
 
-        // ✅ Delete STOCKS subcollection STOCK_TRANSFER
+        // Delete STOCKS subcollection STOCK_TRANSFER
         let stocksQuery;
         if (addedByDesignation === "SALES EXECUTIVE") {
             stocksQuery = db.collection('STOCKS').where('TYPE_ID', '==', addedById);
@@ -206,7 +267,7 @@ async function deleteSaleBackend(req, res) {
             batch2.delete(stockDoc.ref.collection('STOCK_TRANSFER').doc(billId));
         }
 
-        // ✅ Delete main STOCK_TRANSFER
+        // Delete main STOCK_TRANSFER
         batch2.delete(db.collection('STOCK_TRANSFER').doc(billId));
 
         await batch2.commit();
