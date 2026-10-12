@@ -1,6 +1,10 @@
 const { bigquery } = require("../bigquery");
 
-const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.CUSTOMERS_FLAT_VIEW`";
+// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.CUSTOMERS_FLAT_VIEW`";
+const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_latest`";
+// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_changelog`";
+
+
 
 /**
  * Controller: Search Customers via BigQuery View
@@ -10,7 +14,7 @@ async function searchCustomersBigQuery(req, res) {
   const startTime = Date.now();
   console.log("\n=======================================================");
   console.log("🔍 [searchCustomersBigQuery] INCOMING REQUEST");
-  console.log("📥 Payload (req.body):", JSON.stringify(req.body, null, 2));
+  console.log("📦 Payload (req.body):", JSON.stringify(req.body, null, 2));
   console.log("=======================================================");
 
   try {
@@ -24,6 +28,7 @@ async function searchCustomersBigQuery(req, res) {
       route,
       routeQuery,
       customerCategory,
+      customerCategoryQuery,
       customerType,
       customerTypeQuery,
       serviceDay,
@@ -32,13 +37,37 @@ async function searchCustomersBigQuery(req, res) {
       status,
       statusQuery,
       buildingName,
+      building,
       buildingNumber,
       customerLocation,
       location,
       staffType,
       staffTypeQuery,
       salesMan,
+      salesManQuery,
       salesExecutive,
+      salesExecutiveQuery,
+      addedByName,
+      addedBy,
+      staffId,
+      staff,
+      section,
+      customerPrice,
+      price,
+      vatCategory,
+      customerVatCategory,
+      taxCategory,
+      foc,
+      focQty,
+      mFoc,
+      mfoc,
+      mFocQty,
+      fromPetBottle,
+      fromPetBottleFoc,
+      petBottleFocQty,
+      fromWhere,
+      dsrBottles,
+      dsrBottlesQuery,
       startDate,
       fromDate,
       endDate,
@@ -50,11 +79,24 @@ async function searchCustomersBigQuery(req, res) {
     const rawQueryText = queryText || searchTerm || query || "";
     const rawRegion = region || regionQuery || "";
     const rawRoute = routeNumber || route || routeQuery || "";
-    const rawCategory = customerCategory || customerType || customerTypeQuery || "";
+    const rawCategory = customerCategory || customerCategoryQuery || "";
+    const rawType = customerType || customerTypeQuery || "";
     const rawStatus = customerStatus || status || statusQuery || "";
     const rawServiceDay = serviceDay || serviceDayQuery || "";
+    const rawBuilding = buildingName || building || "";
+    const rawBuildingNumber = buildingNumber || "";
     const rawLocation = customerLocation || location || "";
     const rawStaffType = staffType || staffTypeQuery || "";
+    const rawSalesMan = salesMan || salesManQuery || "";
+    const rawSalesExecutive = salesExecutive || salesExecutiveQuery || "";
+    const rawAddedBy = addedByName || addedBy || staff || "";
+    const rawStaffId = staffId || "";
+    const rawSection = section || "";
+    const rawPrice = customerPrice !== undefined && customerPrice !== "" ? customerPrice : (price !== undefined && price !== "" ? price : "");
+    const rawVatCategory = vatCategory || customerVatCategory || taxCategory || "";
+    const rawFoc = foc !== undefined && foc !== "" ? foc : (focQty !== undefined && focQty !== "" ? focQty : "");
+    const rawMFoc = mFoc !== undefined && mFoc !== "" ? mFoc : (mfoc !== undefined && mfoc !== "" ? mfoc : (mFocQty !== undefined && mFocQty !== "" ? mFocQty : ""));
+    const rawDsr = dsrBottlesQuery !== undefined && dsrBottlesQuery !== "" ? dsrBottlesQuery : (dsrBottles !== undefined && dsrBottles !== "" ? dsrBottles : "");
     const rawStart = startDate || fromDate;
     const rawEnd = endDate || toDate;
 
@@ -65,124 +107,224 @@ async function searchCustomersBigQuery(req, res) {
     const conditions = [];
     const params = {};
 
-    // ================= 1. MULTI-MODE SEARCH =================
+    // ================= 1. TARGETED TEXT SEARCH (Name, Phone, WhatsApp, Code, ID) =================
     if (rawQueryText && String(rawQueryText).trim().length > 0) {
       const rawQuery = String(rawQueryText).trim();
       const clean = rawQuery.toLowerCase();
-      const words = clean.split(/\s+/).filter((w) => w.length > 0);
 
       params.cleanQuery = clean;
       params.searchPattern = `%${clean}%`;
 
       const searchClauses = [
-        // A. Prefix / N-Gram Autocomplete (via Firestore SEARCHABLE_FIELD)
-        `EXISTS (SELECT 1 FROM UNNEST(SEARCHABLE_FIELD) AS s WHERE LOWER(s) = @cleanQuery)`,
-
-        // B. Full Substring / Exact Text Match across key fields
+        // Name (prefix & substring)
+        `CUSTOMER_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%')`,
         `CUSTOMER_NAME_LOWERCASE LIKE @searchPattern`,
-        `LOWER(CUSTOMER_CODE) LIKE @searchPattern`,
+
+        // Phone & WhatsApp
         `CUSTOMER_PHONE LIKE @searchPattern`,
         `WHATSAPP_NUMBER LIKE @searchPattern`,
-        `BUILDING_NAME_LOWERCASE LIKE @searchPattern`,
-        `LOCATION_LOWERCASE LIKE @searchPattern`,
-        `LOWER(ROOM_NUMBER) LIKE @searchPattern`,
-        `LOWER(CUSTOMER_ID) LIKE @searchPattern`,
 
-        // C. Fuzzy / Typo Search (Levenshtein Distance <= 2 for queries >= 4 chars)
-        `(LENGTH(@cleanQuery) >= 4 AND EDIT_DISTANCE(CUSTOMER_NAME_LOWERCASE, @cleanQuery) <= 2)`,
-        `(LENGTH(@cleanQuery) >= 4 AND EDIT_DISTANCE(BUILDING_NAME_LOWERCASE, @cleanQuery) <= 2)`
+        // Customer Code & Customer ID
+        `LOWER(CUSTOMER_CODE) LIKE @searchPattern`,
+        `LOWER(CUSTOMER_ID) LIKE @searchPattern`
       ];
-
-      // D. Multi-word Search: If user searches "Saliem Jewellery" or "Bilal Khan", match all words
-      if (words.length > 1) {
-        const wordConditions = words.map((word, idx) => {
-          const paramName = `word_${idx}`;
-          params[paramName] = `%${word}%`;
-          params[`wordExact_${idx}`] = word;
-          return `(
-            CUSTOMER_NAME_LOWERCASE LIKE @${paramName}
-            OR BUILDING_NAME_LOWERCASE LIKE @${paramName}
-            OR LOCATION_LOWERCASE LIKE @${paramName}
-            OR LOWER(CUSTOMER_CODE) LIKE @${paramName}
-            OR (LENGTH(@${`wordExact_${idx}`}) >= 4 AND (
-                EDIT_DISTANCE(SPLIT(CUSTOMER_NAME_LOWERCASE, ' ')[SAFE_OFFSET(0)], @${`wordExact_${idx}`}) <= 1 OR
-                EDIT_DISTANCE(SPLIT(CUSTOMER_NAME_LOWERCASE, ' ')[SAFE_OFFSET(1)], @${`wordExact_${idx}`}) <= 1 OR
-                EDIT_DISTANCE(SPLIT(CUSTOMER_NAME_LOWERCASE, ' ')[SAFE_OFFSET(2)], @${`wordExact_${idx}`}) <= 1
-            ))
-          )`;
-        });
-        searchClauses.push(`(${wordConditions.join(" AND ")})`);
-      }
 
       conditions.push(`(${searchClauses.join(" OR ")})`);
     }
 
     // ================= 2. FILTERS =================
+    // Region
     if (rawRegion && rawRegion !== "All" && rawRegion !== "Region" && String(rawRegion).trim() !== "") {
       conditions.push(`(REGION = @region OR REGION_LOWERCASE = LOWER(@region))`);
       params.region = String(rawRegion).trim();
     }
 
+    // Route
     if (rawRoute && rawRoute !== "All" && rawRoute !== "Route" && String(rawRoute).trim() !== "") {
       conditions.push(`ROUTE_NUMBER = @routeNumber`);
       params.routeNumber = String(rawRoute).trim();
     }
 
-    if (rawCategory && rawCategory !== "All" && rawCategory !== "Customer Type" && String(rawCategory).trim() !== "") {
-      conditions.push(`LOWER(CUSTOMER_CATEGORY) = LOWER(@customerCategory)`);
+    // Customer Category
+    if (rawCategory && rawCategory !== "All" && rawCategory !== "Customer Category" && rawCategory !== "Customer Type" && String(rawCategory).trim() !== "") {
+      conditions.push(`(
+        LOWER(CUSTOMER_CATEGORY) = LOWER(@customerCategory)
+        OR LOWER(CUSTOMER_CATEGORY) LIKE CONCAT('%', LOWER(@customerCategory), '%')
+      )`);
       params.customerCategory = String(rawCategory).trim();
     }
 
+    // Customer Type (Pet Bottle / Credit / One Time)
+    if (rawType && rawType !== "All" && rawType !== "Customer Type" && String(rawType).trim() !== "") {
+      const typeStr = String(rawType).trim();
+      if (typeStr === 'Pet Bottle Customer') {
+        conditions.push(`UPPER(COALESCE(PET_BOTTLE_CUSTOMER, 'NO')) = 'YES'`);
+      } else if (typeStr === 'Credit Customer') {
+        conditions.push(`UPPER(COALESCE(CREDIT_CUSTOMER, 'NO')) = 'YES'`);
+      } else if (typeStr === 'One Time Customer') {
+        conditions.push(`UPPER(COALESCE(ONE_TIME_CUSTOMER, 'NO')) = 'YES'`);
+      }
+    }
+
+    // Customer Status
     if (rawStatus && rawStatus !== "All" && rawStatus !== "Status" && String(rawStatus).trim() !== "") {
-      conditions.push(`CUSTOMER_STATUS = @customerStatus`);
+      conditions.push(`LOWER(CUSTOMER_STATUS) = LOWER(@customerStatus)`);
       params.customerStatus = String(rawStatus).trim();
     }
 
-    if (buildingName && buildingName !== "All" && buildingName !== "Building Name" && String(buildingName).trim() !== "") {
+    // Building Name
+    if (rawBuilding && rawBuilding !== "All" && rawBuilding !== "Building Name" && String(rawBuilding).trim() !== "") {
       conditions.push(`BUILDING_NAME_LOWERCASE = LOWER(@buildingName)`);
-      params.buildingName = String(buildingName).trim();
+      params.buildingName = String(rawBuilding).trim();
     }
 
-    if (buildingNumber && buildingNumber !== "All" && buildingNumber !== "Building Number" && String(buildingNumber).trim() !== "") {
+    // Building Number
+    if (rawBuildingNumber && rawBuildingNumber !== "All" && rawBuildingNumber !== "Building Number" && String(rawBuildingNumber).trim() !== "") {
       conditions.push(`BUILDING_NUMBER = @buildingNumber`);
-      params.buildingNumber = String(buildingNumber).trim();
+      params.buildingNumber = String(rawBuildingNumber).trim();
     }
 
+    // Location
     if (rawLocation && rawLocation !== "All" && rawLocation !== "Location" && String(rawLocation).trim() !== "") {
       conditions.push(`LOCATION_LOWERCASE = LOWER(@customerLocation)`);
       params.customerLocation = String(rawLocation).trim();
     }
 
+    // Staff Type
     if (rawStaffType && rawStaffType !== "All" && rawStaffType !== "Staff Type" && String(rawStaffType).trim() !== "") {
       conditions.push(`LOWER(ADDED_ADMIN_TYPE) = LOWER(@staffType)`);
       params.staffType = String(rawStaffType).trim();
     }
 
-    if (salesMan && salesMan !== "All" && salesMan !== "Sales Man" && String(salesMan).trim() !== "") {
-      conditions.push(`LOWER(SALES_MAN) = LOWER(@salesMan)`);
-      params.salesMan = String(salesMan).trim();
+    // Added By / Sales Executive / Sales Man
+    const staffMatchConditions = [];
+    if (rawAddedBy && rawAddedBy !== "All" && String(rawAddedBy).trim() !== "") {
+      staffMatchConditions.push(`LOWER(ADDED_BY_NAME) = LOWER(@addedByParam)`);
+      staffMatchConditions.push(`LOWER(ADDED_BY) = LOWER(@addedByParam)`);
+      staffMatchConditions.push(`LOWER(SALES_EXECUTIVE) = LOWER(@addedByParam)`);
+      staffMatchConditions.push(`LOWER(SALES_MAN) = LOWER(@addedByParam)`);
+      params.addedByParam = String(rawAddedBy).trim();
+    } else if (rawSalesExecutive && rawSalesExecutive !== "All" && rawSalesExecutive !== "Sales Executive" && String(rawSalesExecutive).trim() !== "") {
+      staffMatchConditions.push(`LOWER(SALES_EXECUTIVE) = LOWER(@salesExecutiveParam)`);
+      staffMatchConditions.push(`LOWER(ADDED_BY_NAME) = LOWER(@salesExecutiveParam)`);
+      staffMatchConditions.push(`LOWER(ADDED_BY) = LOWER(@salesExecutiveParam)`);
+      staffMatchConditions.push(`LOWER(SALES_MAN) = LOWER(@salesExecutiveParam)`);
+      params.salesExecutiveParam = String(rawSalesExecutive).trim();
+    } else if (rawSalesMan && rawSalesMan !== "All" && rawSalesMan !== "Sales Man" && String(rawSalesMan).trim() !== "") {
+      staffMatchConditions.push(`LOWER(SALES_MAN) = LOWER(@salesManParam)`);
+      staffMatchConditions.push(`LOWER(ADDED_BY_NAME) = LOWER(@salesManParam)`);
+      staffMatchConditions.push(`LOWER(ADDED_BY) = LOWER(@salesManParam)`);
+      staffMatchConditions.push(`LOWER(SALES_EXECUTIVE) = LOWER(@salesManParam)`);
+      params.salesManParam = String(rawSalesMan).trim();
     }
 
-    if (salesExecutive && salesExecutive !== "All" && salesExecutive !== "Sales Executive" && String(salesExecutive).trim() !== "") {
-      conditions.push(`LOWER(SALES_EXECUTIVE) = LOWER(@salesExecutive)`);
-      params.salesExecutive = String(salesExecutive).trim();
+    if (staffMatchConditions.length > 0) {
+      conditions.push(`(${staffMatchConditions.join(" OR ")})`);
     }
 
+    if (rawStaffId && rawStaffId !== "All" && String(rawStaffId).trim() !== "") {
+      conditions.push(`(
+        LOWER(ADDED_BY_NAME) = LOWER(@staffIdParam) OR
+        LOWER(ADDED_BY) = LOWER(@staffIdParam)
+      )`);
+      params.staffIdParam = String(rawStaffId).trim();
+    }
+
+    // Section
+    if (rawSection && rawSection !== "All" && rawSection !== "Section" && String(rawSection).trim() !== "") {
+      conditions.push(`(SECTION = @section OR LOWER(SECTION) = LOWER(@section))`);
+      params.section = String(rawSection).trim();
+    }
+
+    // Customer Price
+    if (rawPrice !== "" && rawPrice !== null && rawPrice !== undefined) {
+      const priceVal = parseFloat(rawPrice);
+      if (!isNaN(priceVal)) {
+        conditions.push(`SAFE_CAST(CUSTOMER_PRICE AS FLOAT64) = @customerPrice`);
+        params.customerPrice = priceVal;
+      }
+    }
+
+    // VAT Category
+    if (rawVatCategory && rawVatCategory !== "All" && rawVatCategory !== "VAT Category" && String(rawVatCategory).trim() !== "") {
+      conditions.push(`LOWER(CUSTOMER_TAX_CATEGORY) = LOWER(@vatCategory)`);
+      params.vatCategory = String(rawVatCategory).trim();
+    }
+
+    // FOC
+    if (rawFoc && rawFoc !== "All" && String(rawFoc).trim() !== "") {
+      if (rawFoc === "FOC" || rawFoc === "Yes" || rawFoc === true || rawFoc === "true") {
+        conditions.push(`SAFE_CAST(APPROVED_FOC_BOTTLES AS FLOAT64) > 0`);
+      } else {
+        const focVal = parseFloat(rawFoc);
+        if (!isNaN(focVal)) {
+          conditions.push(`SAFE_CAST(APPROVED_FOC_BOTTLES AS FLOAT64) = @focVal`);
+          params.focVal = focVal;
+        }
+      }
+    }
+
+    // MFOC
+    if (rawMFoc && rawMFoc !== "All" && String(rawMFoc).trim() !== "") {
+      if (rawMFoc === "MFOC" || rawMFoc === "Yes" || rawMFoc === true || rawMFoc === "true") {
+        conditions.push(`SAFE_CAST(APPROVED_MARKETING_FOC_BOTTLES AS FLOAT64) > 0`);
+      } else {
+        const mfocVal = parseFloat(rawMFoc);
+        if (!isNaN(mfocVal)) {
+          conditions.push(`SAFE_CAST(APPROVED_MARKETING_FOC_BOTTLES AS FLOAT64) = @mfocVal`);
+          params.mfocVal = mfocVal;
+        }
+      }
+    }
+
+    // Pet Bottle Customer
+    if (fromPetBottle === "Yes" || fromPetBottle === true || fromPetBottle === "true") {
+      conditions.push(`UPPER(COALESCE(PET_BOTTLE_CUSTOMER, 'NO')) = 'YES'`);
+    }
+
+    // Pet Bottle FOC
+    if (fromPetBottleFoc && fromPetBottleFoc !== "All" && fromPetBottleFoc !== "") {
+      if (fromPetBottleFoc === "Yes" || fromPetBottleFoc === true || fromPetBottleFoc === "true") {
+        conditions.push(`SAFE_CAST(COALESCE(PET_BOTTLE_FOC_COUNT, 0) AS INT64) > 0`);
+      } else {
+        const pFoc = parseInt(fromPetBottleFoc, 10);
+        if (!isNaN(pFoc)) {
+          conditions.push(`SAFE_CAST(COALESCE(PET_BOTTLE_FOC_COUNT, 0) AS INT64) = @petBottleFocVal`);
+          params.petBottleFocVal = pFoc;
+        }
+      }
+    }
+
+    // DSR Bottles
+    if (rawDsr && rawDsr !== "All" && String(rawDsr).trim() !== "") {
+      const dsrNum = parseInt(rawDsr, 10);
+      if (!isNaN(dsrNum)) {
+        conditions.push(`SAFE_CAST(DSR_BOTTLES AS INT64) = @dsrVal`);
+        params.dsrVal = dsrNum;
+      }
+    }
+
+    // Service Day (Delivery Day array contains)
     if (rawServiceDay && rawServiceDay !== "All" && rawServiceDay !== "Service Day" && String(rawServiceDay).trim() !== "") {
       conditions.push(`EXISTS (SELECT 1 FROM UNNEST(DELIVERY_DAY) AS d WHERE LOWER(d) = LOWER(@serviceDay))`);
       params.serviceDay = String(rawServiceDay).trim();
     }
 
+    // Call Type (Existing)
+    if (fromWhere === "Existing") {
+      conditions.push(`UPPER(COALESCE(CALL_TYPE, '')) = 'EXISTING CUSTOMER'`);
+    }
+
+    // Date Range (uses added_date for DAY partition pruning)
     if (rawStart && rawEnd) {
-      conditions.push(`ADDED_DATE_MILLIS >= @startMillis AND ADDED_DATE_MILLIS <= @endMillis`);
-      params.startMillis = new Date(rawStart).getTime();
-      params.endMillis = new Date(rawEnd).getTime();
+      conditions.push(`added_date >= @startDate AND added_date <= @endDate`);
+      params.startDate = new Date(rawStart).toISOString().split('T')[0];
+      params.endDate = new Date(rawEnd).toISOString().split('T')[0];
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
-    // ================= 3. QUERIES =================
-    const countSql = `SELECT COUNT(1) AS total FROM ${VIEW_REF} ${whereClause}`;
+    // ================= 3. QUERIES (OPTIMIZED UNIFIED SINGLE QUERY) =================
     const dataSql = `
       SELECT 
         CUSTOMER_ID,
@@ -222,7 +364,9 @@ async function searchCustomersBigQuery(req, res) {
         CREDIT_CUSTOMER,
         APPROVED_FOC_BOTTLES,
         APPROVED_MARKETING_FOC_BOTTLES,
-        CUSTOMER_JOINED_DATE,
+       CUSTOMER_JOINED_DATE,
+        JSON_VALUE(data, '$.ADDED_BY_DATE') AS ADDED_BY_DATE,
+        SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64) AS ADDED_BY_DATE_MILLIS,
         CUSTOMER_PHONE_NUMBERS,
         LATITUDE,
         LONGITUDE,
@@ -231,7 +375,8 @@ async function searchCustomersBigQuery(req, res) {
         COALESCE(NULLIF(ADDED_BY, ''), NULLIF(ADDED_BY_NAME, ''), '') AS ADDED_BY,
         COALESCE(NULLIF(SALES_MAN, ''), NULLIF(ADDED_BY_NAME, ''), '') AS SALES_MAN,
         COALESCE(NULLIF(SALES_EXECUTIVE, ''), NULLIF(ADDED_BY_NAME, ''), '') AS SALES_EXECUTIVE,
-        ADDED_DATE_MILLIS AS ADDED_DATE
+        ADDED_DATE_MILLIS AS ADDED_DATE,
+        COUNT(1) OVER() AS TOTAL_RECORDS_COUNT
       FROM ${VIEW_REF}
       ${whereClause}
       ${rawQueryText && String(rawQueryText).trim().length > 0 ? `
@@ -250,23 +395,60 @@ async function searchCustomersBigQuery(req, res) {
     params.limitInt = limitInt;
     params.offsetInt = offsetInt;
 
-    console.log("🛠️ [searchCustomersBigQuery] Generated WHERE clause:", whereClause || "(No conditions)");
-    console.log("🛠️ [searchCustomersBigQuery] Query parameters:", JSON.stringify(params, null, 2));
+    console.log("🔍 [searchCustomersBigQuery] Generated WHERE clause:", whereClause || "(No conditions)");
+    console.log("🔍 [searchCustomersBigQuery] Query parameters:", JSON.stringify(params, null, 2));
 
-    const [countResult, dataResult] = await Promise.all([
-      bigquery.query({ query: countSql, params }),
-      bigquery.query({ query: dataSql, params }),
-    ]);
+    // ===== MEMORY & BIGQUERY USAGE LOGS =====
+    const memBefore = process.memoryUsage();
+    console.log("🧠 [searchCustomersBigQuery] Node.js Memory BEFORE query:", {
+      rss_MB: (memBefore.rss / 1024 / 1024).toFixed(2),
+      heapUsed_MB: (memBefore.heapUsed / 1024 / 1024).toFixed(2),
+      heapTotal_MB: (memBefore.heapTotal / 1024 / 1024).toFixed(2),
+      external_MB: (memBefore.external / 1024 / 1024).toFixed(2),
+    });
 
-    const totalCount = parseInt(countResult[0][0]?.total || 0, 10);
-    const rows = dataResult[0] || [];
+    // Run unified query (Count + Data in 1 single scan)
+    const [dataJob] = await bigquery.createQueryJob({ query: dataSql, params });
+    const [rows, , dataResp] = await dataJob.getQueryResults();
+
+    const dataBytesProcessed = Number(dataJob.metadata?.statistics?.query?.totalBytesProcessed || 0);
+    const dataBytesBilled = Number(dataJob.metadata?.statistics?.query?.totalBytesBilled || 0);
+    const totalBytesProcessed_MB = (dataBytesProcessed / 1024 / 1024).toFixed(4);
+    const totalBytesBilled_MB = (dataBytesBilled / 1024 / 1024).toFixed(4);
+    const slotMs = dataJob.metadata?.statistics?.query?.totalSlotMs || "N/A";
+    const isCacheHit = Boolean(dataResp?.cacheHit || dataJob.metadata?.statistics?.query?.cacheHit || dataBytesProcessed === 0);
+
+    console.log("📊 [searchCustomersBigQuery] BigQuery MB stats:", {
+      totalBytesProcessed: dataBytesProcessed,
+      totalBytesProcessed_MB,
+      totalBytesBilled: dataBytesBilled,
+      totalBytesBilled_MB,
+      slotMs,
+      cached: isCacheHit ? "YES (Served from BigQuery Cache at $0 cost)" : "NO"
+    });
+    console.log("📊 [searchCustomersBigQuery] TOTAL BigQuery MB:", {
+      totalBytesProcessed_MB,
+      totalBytesBilled_MB,
+    });
+
+    const memAfter = process.memoryUsage();
+    console.log("🧠 [searchCustomersBigQuery] Node.js Memory AFTER query:", {
+      rss_MB: (memAfter.rss / 1024 / 1024).toFixed(2),
+      heapUsed_MB: (memAfter.heapUsed / 1024 / 1024).toFixed(2),
+      heapTotal_MB: (memAfter.heapTotal / 1024 / 1024).toFixed(2),
+      external_MB: (memAfter.external / 1024 / 1024).toFixed(2),
+      delta_heapUsed_MB: ((memAfter.heapUsed - memBefore.heapUsed) / 1024 / 1024).toFixed(2),
+    });
+
+    const totalCount = rows.length > 0 ? parseInt(rows[0]?.TOTAL_RECORDS_COUNT || 0, 10) : 0;
     const totalPages = Math.ceil(totalCount / limitInt) || 1;
     const duration = Date.now() - startTime;
 
-    console.log(`✅ [searchCustomersBigQuery] Execution completed in ${duration}ms`);
+    console.log(`⏱️ [searchCustomersBigQuery] Execution completed in ${duration}ms`);
+    console.log(`⚡ [searchCustomersBigQuery] Bytes Processed: ${totalBytesProcessed_MB} MB (${dataBytesProcessed} bytes)${isCacheHit ? " [CACHE HIT - $0.00 COST]" : ""}`);
     console.log(`📊 [searchCustomersBigQuery] Result: totalCount = ${totalCount}, rowsReturned = ${rows.length}, totalPages = ${totalPages}`);
     if (rows.length > 0) {
-      console.log("📄 [searchCustomersBigQuery] First row preview:", JSON.stringify(rows[0], null, 2));
+      console.log("🎯 [searchCustomersBigQuery] First row preview:", JSON.stringify(rows[0], null, 2));
     } else {
       console.log("⚠️ [searchCustomersBigQuery] 0 rows matched the query and filters.");
     }

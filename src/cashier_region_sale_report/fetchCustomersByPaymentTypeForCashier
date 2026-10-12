@@ -121,19 +121,19 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
             billQueryTimestamp = billQueryTimestamp.where("CUSTOMER_CATEGORY", "==", "Corporate Customer");
         }
 
-   } else if (fromWhere === "ONLINE") { // ← PUTHIYATHU: ee branch add cheythu
-    billQueryString = db.collection("BILLS")
-        .where("SETTLED_BY", "==", cashierId)
-        .where("ADDED_BY_DATE", ">=", startOfDay)
-        .where("ADDED_BY_DATE", "<=", endOfDay)
-        .where("BANK_AMOUNT", ">", 0);
+    } else if (fromWhere === "ONLINE") {
+        billQueryString = db.collection("BILLS")
+            .where("SETTLED_BY", "==", cashierId)
+            .where("ADDED_BY_DATE", ">=", startOfDay)
+            .where("ADDED_BY_DATE", "<=", endOfDay)
+            .where("BANK_AMOUNT", ">", 0);
 
-    billQueryTimestamp = db.collection("BILLS")
-        .where("SETTLED_BY", "==", cashierId)
-        .where("ADDED_BY_DATE", ">=", startTimestamp)
-        .where("ADDED_BY_DATE", "<=", endTimestamp)
-        .where("BANK_AMOUNT", ">", 0);
-} else if (fromWhere === "LOST") {
+        billQueryTimestamp = db.collection("BILLS")
+            .where("SETTLED_BY", "==", cashierId)
+            .where("ADDED_BY_DATE", ">=", startTimestamp)
+            .where("ADDED_BY_DATE", "<=", endTimestamp)
+            .where("BANK_AMOUNT", ">", 0);
+    } else if (fromWhere === "LOST") {
         billQueryString = db.collection("SERVICE_AGREEMENTS")
             .where("SETTLED_BY", "==", cashierId)
             .where("AGREEMENT_TYPE", "==", "LOST")
@@ -216,7 +216,7 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
         throw e;
     }
 
-       for (const doc of billsDocs) {
+    for (const doc of billsDocs) {
         const data = doc.data();
         const agreementType = data.AGREEMENT_TYPE || "";
 
@@ -280,10 +280,10 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
         // FIVE_GALLON_BOTTLE
         if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
             const fg = data.FIVE_GALLON_BOTTLE;
-            
+
             const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
-        ? toDouble(fg.DEPOSIT_PRICE)
-        : 20.0;
+                ? toDouble(fg.DEPOSIT_PRICE)
+                : 20.0;
             const totalQty = toInt(fg.TOTAL_COUNT || 0);
             const depositCount = toInt(fg.DEPOSIT || 0);
             const facilityCount = toInt(fg.FACILITY || 0);
@@ -516,8 +516,8 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
             "customer id": data.CUSTOMER_ID || "",
             totalAmount: totalAmount,
             products: productsList,
-            paymentMethod: (data.BANK_TYPE && typeof data.BANK_TYPE === "object") ? (data.BANK_TYPE.TYPE || "") : "", 
-             CARD_TYPE: data.CARD_TYPE || null,
+            paymentMethod: (data.BANK_TYPE && typeof data.BANK_TYPE === "object") ? (data.BANK_TYPE.TYPE || "") : "",
+            CARD_TYPE: data.CARD_TYPE || null,
             time: timeVal,
         });
     }
@@ -538,7 +538,7 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
 
             if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
                 const fg = data.FIVE_GALLON_BOTTLE;
-                  const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
+                const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
                     ? toDouble(fg.DEPOSIT_PRICE)
                     : 20.0;
                 const totalQty = toInt(fg.TOTAL_COUNT || 0);
@@ -642,9 +642,9 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
         // FIVE GALLON
         if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
             const fg = data.FIVE_GALLON_BOTTLE;
-              const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
-                    ? toDouble(fg.DEPOSIT_PRICE)
-                    : 20.0;
+            const docDepositPrice = (fg.DEPOSIT_PRICE !== undefined && fg.DEPOSIT_PRICE !== null && toDouble(fg.DEPOSIT_PRICE) > 0)
+                ? toDouble(fg.DEPOSIT_PRICE)
+                : 20.0;
             const totalQty = toInt(fg.TOTAL_COUNT || 0);
             const depositCount = toInt(fg.DEPOSIT || 0);
             const facilityCount = toInt(fg.FACILITY || 0);
@@ -767,7 +767,7 @@ async function fetchCustomersByPaymentTypeForCashier(params) {
             timeVal = new Date().toISOString();
         }
 
-       if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
+        if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
             customersByPaymentTypeList.push({
                 "customer name": data.CUSTOMER_NAME || "",
                 route: data.ROUTE_NUMBER || "",

@@ -5,7 +5,7 @@ const db = admin.firestore();
 
 module.exports = async function decrementInStocks(req, res) {
     console.log("✅✅🔥 API HIT SUCCESS decrementInStockTestDEBUGGGGGGGGGGGG");
-    try {
+  try {
           const {
               routeId,
               regionId,

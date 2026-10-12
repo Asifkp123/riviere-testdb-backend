@@ -1,3 +1,4 @@
+const { handleGenerateCustomerCode } = require("./customerCodeService");
 const fetchReActiveReportBigQuery = require('./admin/fetchReActiveReportBigQuery');
 const { fetchRouteDetailsOverviewBigQuery } = require('./admin/fetchRouteDetailsOverviewBigQuery');
 const fetchDsrClearanceReportBigQuery = require('./admin/fetchDsrClearanceReportBigQuery');
@@ -164,13 +165,14 @@ const settlementReportExcelGM = require("./general_manager/settlement_report_exc
 const settlementReportExcelBM = require("./branch_manager/settlement_report_excel_BM");
 const creditSettlementReportExcelGM = require("./general_manager/credit_settlement_report_excel_GM");
 const creditSettlementReportExcelBM = require("./branch_manager/credit_settlement_report_excel_BM");
+const inventoryReportExcelBM = require("./branch_manager/inventory_report_excel_BM");
 const settlementReportExcelHC = require("./head_cashier/settlement_report_excel_HC");
 const creditSettlementReportExcelHC = require("./head_cashier/credit_settlement_report_excel_HC");
 const fetchSalesReport = require("./salesMan/fetchSalesReport");
 const fetchCreditAmount = require("./salesMan/fetchCreditAmount");
 const getDriverStockHome = require("./salesMan/getDriverStockHome");
 const fetchServiceAgreementsForSalesMan = require("./salesMan/fetchServiceAgreementsForSalesMan");
-
+const decrementInStockBigquery = require("./decrementInStockBigquery");
 
 console.log("fetchSalesReport:", typeof fetchSalesReport);
 console.log("fetchCreditAmount:", typeof fetchCreditAmount);
@@ -191,6 +193,20 @@ app.use(cors({
 }));
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
+app.use((req, res, next) => {
+  if (req.originalUrl.includes("decrement")) {
+    console.log(
+      "CALLER >>>", req.originalUrl,
+      "| ip:", req.ip,
+      "| ua:", req.headers["user-agent"],
+      "| route:", req.body?.routeNumber,
+      "| billId:", req.body?.billId,
+      "| origin:", req.headers["origin"]
+    );
+  }
+  next();
+});
+app.post("/api/decrement-in-stocks-bigquery", decrementInStockBigquery);
 app.post("/api/fetch-cashier-settlement-report", fetchCashierSettlementReport);
 app.post("/api/fetch-credit-settlement-report", fetchCreditSettlementGm);
 app.post("/api/increment-receiver-stock-driver-test", incrementReceiverStockDriverTest);
@@ -327,6 +343,7 @@ app.use("/api/branch-manager/settlement-report", settlementReportExcelBM);
 app.use("/api/credit-settlement-report", creditSettlementReportExcelGM);
 app.use("/api/general-manager/credit-settlement-report", creditSettlementReportExcelGM);
 app.use("/api/branch-manager/credit-settlement-report", creditSettlementReportExcelBM);
+app.use("/api/branch-manager/inventory-report", inventoryReportExcelBM);
 app.use("/api/head-cashier/settlement-report", settlementReportExcelHC);
 app.use("/api/cashier/settlement-report", settlementReportExcelHC);
 app.use("/api/head-cashier/credit-settlement-report", creditSettlementReportExcelHC);
@@ -3009,6 +3026,7 @@ app.get("/api/admin/service-agreements-report-bigquery", async (req, res) => {
       endDate,
       regionQuery,
       salesManQuery,
+      customerCategoryQuery,
       customerTypeQuery,
       serviceDayQuery,
       routeNumber,
@@ -3025,6 +3043,7 @@ app.get("/api/admin/service-agreements-report-bigquery", async (req, res) => {
       endDate,
       regionQuery,
       salesManQuery,
+      customerCategoryQuery,
       customerTypeQuery,
       serviceDayQuery,
       routeNumber,
@@ -3065,6 +3084,7 @@ const server =
         endDate,
         regionQuery,
         salesManQuery,
+        customerCategoryQuery,
         customerTypeQuery,
         serviceDayQuery,
         routeNumber,
@@ -3079,6 +3099,7 @@ const server =
         endDate,
         regionQuery,
         salesManQuery,
+        customerCategoryQuery,
         customerTypeQuery,
         serviceDayQuery,
         routeNumber,
@@ -3178,6 +3199,7 @@ const server =
         ...(isLostOrCancel ? ["Remarks"] : []),
         "Staff",
         "Staff Type",
+        "Customer Category",
         "Customer Type",
         "Customer Name",
         "Customer ID",
@@ -3222,6 +3244,39 @@ const server =
       const rows = exportData.map((item, idx) => {
         const rawDate = pickStr(item, ["ADDED_BY_DATE", "addedByDate"]) || item["ADDED_BY_DATE_MILLIS"] || (item["ADDED_BY_DATE"] && item["ADDED_BY_DATE"]["_seconds"] ? item["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
 
+        // Determine Customer Type
+        const petBottleCust = pickStr(item, ["PET_BOTTLE_CUSTOMER", "petBottleCustomer"]).toUpperCase();
+        const creditCust = pickStr(item, ["CREDIT_CUSTOMER", "creditCustomer"]).toUpperCase();
+        let determinedCustType = "";
+        if (petBottleCust === "YES") {
+          determinedCustType = "Pet Customer";
+        } else if (creditCust === "YES") {
+          determinedCustType = "Credit Customer";
+        } else {
+          const checkOneTime = (prods) => {
+            if (!prods) return false;
+            if (Array.isArray(prods)) {
+              return prods.some((p) => {
+                const plan = String(p?.PLAN || p?.plan || "").trim().toLowerCase();
+                return plan === "one time" || plan === "one-time";
+              });
+            } else if (typeof prods === "object") {
+              return Object.values(prods).some((p) => {
+                const plan = String(p?.PLAN || p?.plan || "").trim().toLowerCase();
+                return plan === "one time" || plan === "one-time";
+              });
+            }
+            return false;
+          };
+
+          const isOneTime =
+            checkOneTime(item.PRODUCTS || item.products) ||
+            checkOneTime(item.PET_BOTTLE_PRODUCTS || item.petBottleProducts);
+          if (isOneTime) {
+            determinedCustType = "One Time Customer";
+          }
+        }
+
         const rowData = [
           String(idx + 1),
           pickStr(item, ["REGION", "region"]),
@@ -3231,7 +3286,8 @@ const server =
           ...(isLostOrCancel ? [pickStr(item, ["remark", "REMARKS", "remarks", "CANCELLED_REMARKS"])] : []),
           pickStr(item, ["ADDED_BY_NAME", "addedByName", "salesManName"]),
           pickStr(item, ["ADDED_ADMIN_TYPE", "addedByType", "staffType"]),
-          pickStr(item, ["CUSTOMER_CATEGORY", "customerType"]),
+          pickStr(item, ["CUSTOMER_CATEGORY", "customerCategory", "customerType"]),
+          determinedCustType,
           pickStr(item, ["CUSTOMER_NAME", "customerName"]),
           pickStr(item, ["CUSTOMER_ID", "customerId", "objectID"]),
           pickStr(item, ["CUSTOMER_PHONE", "customerPhone"]),
@@ -6089,6 +6145,11 @@ app.get("/api/admin/routes-report-bigquery", async (req, res) => {
 app.post('/api/admin/route-details-overview-bigquery', fetchRouteDetailsOverviewBigQuery);
 app.get('/api/admin/route-details-overview-bigquery', fetchRouteDetailsOverviewBigQuery);
 
+
+// ==================== CUSTOMER CODE GENERATION ====================
+app.post("/api/customer-code/generate", handleGenerateCustomerCode);
+app.get("/api/customer-code/generate", handleGenerateCustomerCode);
+
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Server running on port ${PORT}`);
 });
@@ -6419,6 +6480,13 @@ app.get("/api/admin/re-active-report-bigquery/excel", async (req, res) => {
 
     const fmtDateVal = (dateLike) => {
       if (!dateLike) return "-";
+      if (Array.isArray(dateLike)) {
+        if (dateLike.length === 0) return "-";
+        const formatted = dateLike
+          .map((item) => fmtDateVal(item))
+          .filter((v) => v && v !== "-");
+        return formatted.length > 0 ? formatted.join(", ") : "-";
+      }
       const val = dateLike && dateLike.value ? dateLike.value : dateLike;
       if (val && typeof val === "object" && val._seconds !== undefined) {
         const d = new Date(val._seconds * 1000);

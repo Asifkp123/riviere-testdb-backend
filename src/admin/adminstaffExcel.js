@@ -97,9 +97,13 @@ async function fetchStaffDataForExcel(params = {}) {
     queryParams.queryPattern = `%${rawQuery.toLowerCase()}%`;
   }
 
-  // 2. Region Filter
+  // 2. Region Filter (Supports String and List/Array)
   if (rawRegion.length > 0 && rawRegion !== 'All' && rawRegion !== 'Region') {
-    conditions.push(`STAFF_REGION_LOWERCASE = @regionLower`);
+    conditions.push(`(
+      STAFF_REGION_LOWERCASE = @regionLower OR
+      EXISTS (SELECT 1 FROM UNNEST(STAFF_REGION_ARRAY) AS r WHERE LOWER(TRIM(r)) = @regionLower) OR
+      STAFF_REGION_LOWERCASE LIKE CONCAT('%', @regionLower, '%')
+    )`);
     queryParams.regionLower = rawRegion.toLowerCase();
   }
 
@@ -154,8 +158,33 @@ async function fetchStaffDataForExcel(params = {}) {
         LOWER(COALESCE(JSON_VALUE(data, '$.STAFF_NAME_LOWERCASE'), JSON_VALUE(data, '$.STAFF_NAME'), '')) AS STAFF_NAME_LOWERCASE,
         JSON_VALUE(data, '$.STAFF_PHONE_NUMBER') AS STAFF_PHONE_NUMBER,
         JSON_VALUE(data, '$.STAFF_WHATSAPP_NUMBER') AS STAFF_WHATSAPP_NUMBER,
-        JSON_VALUE(data, '$.STAFF_REGION') AS STAFF_REGION,
-        LOWER(COALESCE(JSON_VALUE(data, '$.STAFF_REGION_LOWERCASE'), JSON_VALUE(data, '$.STAFF_REGION'), '')) AS STAFF_REGION_LOWERCASE,
+        COALESCE(
+          JSON_VALUE(data, '$.STAFF_REGION'),
+          ARRAY_TO_STRING(JSON_EXTRACT_STRING_ARRAY(data, '$.STAFF_REGION'), ', '),
+          JSON_VALUE(data, '$.REGION'),
+          ARRAY_TO_STRING(JSON_EXTRACT_STRING_ARRAY(data, '$.REGION'), ', '),
+          ''
+        ) AS STAFF_REGION,
+        LOWER(COALESCE(
+          JSON_VALUE(data, '$.STAFF_REGION_LOWERCASE'),
+          JSON_VALUE(data, '$.STAFF_REGION'),
+          ARRAY_TO_STRING(JSON_EXTRACT_STRING_ARRAY(data, '$.STAFF_REGION'), ', '),
+          JSON_VALUE(data, '$.REGION'),
+          ARRAY_TO_STRING(JSON_EXTRACT_STRING_ARRAY(data, '$.REGION'), ', '),
+          ''
+        )) AS STAFF_REGION_LOWERCASE,
+        COALESCE(
+          JSON_EXTRACT_STRING_ARRAY(data, '$.STAFF_REGION'),
+          JSON_EXTRACT_STRING_ARRAY(data, '$.REGION'),
+          []
+        ) AS STAFF_REGION_ARRAY,
+        COALESCE(
+          JSON_VALUE(data, '$.STAFF_REGION_ID'),
+          ARRAY_TO_STRING(JSON_EXTRACT_STRING_ARRAY(data, '$.STAFF_REGION_ID'), ', '),
+          JSON_VALUE(data, '$.REGION_ID'),
+          ARRAY_TO_STRING(JSON_EXTRACT_STRING_ARRAY(data, '$.REGION_ID'), ', '),
+          ''
+        ) AS STAFF_REGION_ID,
         JSON_VALUE(data, '$.STAFF_EMIRATES_ID') AS STAFF_EMIRATES_ID,
         JSON_VALUE(data, '$.STAFF_JOB_ROLE') AS STAFF_JOB_ROLE,
         LOWER(COALESCE(JSON_VALUE(data, '$.STAFF_JOB_ROLE'), '')) AS STAFF_JOB_ROLE_LOWERCASE,

@@ -180,6 +180,7 @@ async function fetchCustomersCreditForBM({ startDate, endDate, regionId }) {
                     productId:       product["PRODUCT_ID"]        ?? "",
                     returnProductId: product["RETURN_PRODUCT_ID"] ?? "",
                     imageUrl:        product["IMAGE_URL"]          ?? "",
+                    taxCategory:     product["PRODUCT_VAT_CATEGORY"] || data["TAX_CATEGORY"] || "INCLUDING",   
                 });
 
                 // FOC sub-entry
@@ -195,6 +196,7 @@ async function fetchCustomersCreditForBM({ startDate, endDate, regionId }) {
                         productId:       product["PRODUCT_ID"]        ?? "",
                         returnProductId: product["RETURN_PRODUCT_ID"] ?? "",
                         imageUrl:        product["IMAGE_URL"]          ?? "",
+                         taxCategory:     product["PRODUCT_VAT_CATEGORY"] || data["TAX_CATEGORY"] || "INCLUDING",   
                     });
                 }
             }
