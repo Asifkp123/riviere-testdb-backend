@@ -61,6 +61,7 @@ The following active extension instances were discovered during project inspecti
 | Firestore Collection | Active Extension Instance | BigQuery Target Dataset | Status |
 | :--- | :--- | :--- | :--- |
 | `CUSTOMERS/{id}` | `firestore-bigquery-export-ycyn` | `CUSTOMERS` (`customer_realtime`) | **Migrated** (Function Kit `customer_fsexportbigquery` active) |
+| `STAFF_DETAILS/{id}` | `firestore-bigquery-export-staff` | `STAFF_DETAILS` (`staff_optimized`) | **Configured** (Function Kit `staff_fsexportbigquery` ready for deploy) |
 | `STOCKS/{stockId}/STOCK_TRANSFER/{id}` | `firestore-bigquery-export-jpm8` | `STOCKS` | Pending future cutover |
 | `BUILDINGS/{id}` | `firestore-bigquery-export-5vaf` | `BUILDINGS` | Pending future cutover |
 | `COUPONS/{id}` | `firestore-bigquery-export-vlyd` | `COUPONS` | Pending future cutover |
