@@ -3,7 +3,7 @@ const fetchDeliveryOrderReport = require('./fetchDeliveryOrderReport');
 
 async function downloadDeliveryOrderReportExcel(req, res) {
   try {
-    const { regionId, fromDate, toDate, selectedRoute, executiveIds } = req.query;
+    const { regionId, fromDate, toDate, selectedRoute, executiveIds, showAllRoutes } = req.query;
 
     if (!regionId || !fromDate || !toDate) {
       return res.status(400).json({
@@ -19,6 +19,7 @@ async function downloadDeliveryOrderReportExcel(req, res) {
       endDate: toDate,
       selectedRoute: selectedRoute || "",
       executiveIds,
+      showAllRoutes: showAllRoutes === "true" || showAllRoutes === true,
       page: 1,
       limit: 100000,
     });
@@ -37,7 +38,8 @@ async function downloadDeliveryOrderReportExcel(req, res) {
     const isExecActive = !!executiveIds && String(executiveIds).trim() !== '';
 
     let firstColumnHeader = 'Route';
-    if (isRouteActive && isExecActive) {
+    const shouldShowAllRoutes = showAllRoutes === "true" || showAllRoutes === true;
+    if ((isRouteActive || shouldShowAllRoutes) && isExecActive) {
       firstColumnHeader = 'Route/Executive';
     } else if (isExecActive) {
       firstColumnHeader = 'Executive';

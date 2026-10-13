@@ -1,7 +1,8 @@
 const { bigquery } = require("../bigquery");
 
 // const VIEW_REF = "`riviere-a1ff4.STAFF_DETAILS.STAFF_DETAILS_FLAT_VIEW`";
-const VIEW_REF = "`riviere-a1ff4.STAFF_DETAILS.staff_optimized_test`";
+// const VIEW_REF = "`riviere-a1ff4.STAFF_DETAILS.staff_optimized_test`";
+const VIEW_REF = "`riviere-a1ff4.STAFF_DETAILS.staff_optimized`";
 
 
 /**
@@ -116,15 +117,26 @@ async function searchStaffBigQuery(req, res) {
         STAFF_REGION = @staffRegion 
         OR STAFF_REGION_LOWERCASE = LOWER(@staffRegion)
         OR STAFF_REGION_LOWERCASE LIKE CONCAT('%', @regionLower, '%')
+        OR STAFF_REGION_ID = @staffRegion
+        OR LOWER(STAFF_REGION_ID) = @regionLower
       )`);
       params.staffRegion = String(rawRegion).trim();
       params.regionLower = regLower;
     }
 
-    // Job Role Filter
+    // Job Role Filter (supports single role or comma-separated roles e.g. "Sales Executive,Salesman")
     if (rawJobRole && rawJobRole !== "All" && rawJobRole !== "Staff Type" && rawJobRole !== "Job Role" && String(rawJobRole).trim() !== "") {
-      conditions.push(`STAFF_JOB_ROLE_LOWERCASE = LOWER(@staffJobRole)`);
-      params.staffJobRole = String(rawJobRole).trim();
+      const roles = String(rawJobRole)
+        .split(",")
+        .map((r) => r.trim().toLowerCase())
+        .filter(Boolean);
+      if (roles.length > 1) {
+        conditions.push(`STAFF_JOB_ROLE_LOWERCASE IN UNNEST(@staffJobRoles)`);
+        params.staffJobRoles = roles;
+      } else {
+        conditions.push(`STAFF_JOB_ROLE_LOWERCASE = LOWER(@staffJobRole)`);
+        params.staffJobRole = String(rawJobRole).trim();
+      }
     }
 
     // Status Filter - Ignored to allow searching across all staff regardless of status (ACTIVE, VACATION, INACTIVE)
