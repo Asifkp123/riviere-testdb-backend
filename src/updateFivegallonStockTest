@@ -1004,7 +1004,7 @@ console.log("========== ROUTE DEBUG ==========");
             .where('ADDED_BY_DATE', '<', endDate)
 
         if (isSalesman) {
-            baseBillQuery = baseBillQuery.where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER']);
+            baseBillQuery = baseBillQuery.where('ADDED_BY_DESIGNATION', 'in', ['SALESMAN', 'DRIVER', 'CUSTOMER CARE']);
         }
 
         let damageFilledQuery = db.collection('MARK_DAMAGE')
