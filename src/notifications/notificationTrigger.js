@@ -167,18 +167,12 @@ async function sendPhoneOrderNotificationBackend(req, res) {
     } = req.body;
 
     const paymentType = reqPaymentType || payment_type || "";
+    const startTime = Date.now();
 
-    console.log("📩 [backend] Incoming notification payload:", {
-      customerId,
-      routeId,
-      routeNo,
-      selectedStaffIds,
-      targetRole,
-      assignedByName,
-      reqTitle,
-      reqType,
-      callType,
-    });
+    console.log("\n=======================================================");
+    console.log("🔔 [sendPhoneOrderNotificationBackend] INCOMING NOTIFICATION REQUEST");
+    console.log("📥 Payload (req.body):", JSON.stringify(req.body, null, 2));
+    console.log("=======================================================");
 
     // 🛡️ SKIP MONTHLY_FOC_REQUEST TO PREVENT DUPLICATE NOTIFICATIONS
     if (callType === "MONTHLY_FOC_REQUEST" || reqType === "MONTHLY_FOC_REQUEST") {
@@ -244,6 +238,9 @@ async function sendPhoneOrderNotificationBackend(req, res) {
 
     // 2. Target Resolution Logic
     if (staffIdList.length > 0) {
+      console.log("=======================================================");
+      console.log(`👉 [sendPhoneOrderNotificationBackend] BRANCH 1: Explicit Staff IDs`);
+      console.log(`🎯 [sendPhoneOrderNotificationBackend] Target role: "${targetRole}", Selected IDs: [${staffIdList.join(", ")}]`);
       notificationJobRoles = targetRole === "Sales Manager" ? ["Sales Manager"] : ["Sales Executive"];
 
       for (const staffId of staffIdList) {
@@ -251,6 +248,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         const staffDoc = await db.collection("STAFF_DETAILS").doc(cleanId).get();
         if (staffDoc.exists) {
           const staff = staffDoc.data();
+          console.log(`📖 [sendPhoneOrderNotificationBackend] Fetched staff: ${staffDoc.id} (${staff.STAFF_NAME || "No Name"})`);
           if (!targetStaffIds.includes(staffDoc.id)) {
             targetStaffIds.push(staffDoc.id);
           }
@@ -265,6 +263,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
           if (!staffSearch.empty) {
             const doc = staffSearch.docs[0];
             const staff = doc.data();
+            console.log(`📖 [sendPhoneOrderNotificationBackend] Fetched staff via STAFF_ID: ${doc.id} (${staff.STAFF_NAME || "No Name"})`);
             if (!targetStaffIds.includes(doc.id)) {
               targetStaffIds.push(doc.id);
             }
@@ -275,13 +274,44 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         }
       }
     } else if (targetRole === "Sales Executive" || targetRole === "SALES_EXECUTIVE") {
+      console.log("=======================================================");
+      console.log(`👉 [sendPhoneOrderNotificationBackend] BRANCH 2: Sales Executive`);
+      console.log(`🎯 [sendPhoneOrderNotificationBackend] Target role: "${targetRole}", RouteNo: "${routeNo}", RouteId: "${routeId}"`);
       notificationJobRoles = ["Sales Executive"];
-
-      const staffQuery = await db.collection("STAFF_DETAILS").get();
 
       const cleanRouteNo = String(routeNo || "").trim().toLowerCase();
       const cleanRouteId = String(routeId || "").trim().toLowerCase();
       const routeDigits = cleanRouteNo.replace(/\D/g, "");
+
+      // ⚡ OPTIMIZED: Filter by route in Firestore first instead of 1,824 full collection scan
+      const routeSearchTerms = Array.from(
+        new Set([cleanRouteNo, routeDigits, cleanRouteId, routeNo ? String(routeNo).trim() : ""].filter(Boolean))
+      );
+
+      let staffQuery;
+      if (routeSearchTerms.length > 0) {
+        staffQuery = await db.collection("STAFF_DETAILS")
+          .where("STAFF_ROUTE", "array-contains-any", routeSearchTerms)
+          .where("STATUS", "==", "ACTIVE")
+          .get();
+        console.log(`📖 [sendPhoneOrderNotificationBackend] Queried STAFF_ROUTE for [${routeSearchTerms.join(", ")}] -> Fetched ${staffQuery.docs.length} docs`);
+
+        if (staffQuery.empty && cleanRouteId) {
+          staffQuery = await db.collection("STAFF_DETAILS")
+            .where("STAFF_ROUTE_ID", "array-contains-any", [cleanRouteId])
+            .where("STATUS", "==", "ACTIVE")
+            .get();
+          console.log(`📖 [sendPhoneOrderNotificationBackend] Queried STAFF_ROUTE_ID for "${cleanRouteId}" -> Fetched ${staffQuery.docs.length} docs`);
+        }
+      }
+
+      if (!staffQuery || staffQuery.empty) {
+        staffQuery = await db.collection("STAFF_DETAILS")
+          .where("STAFF_JOB_ROLE", "in", ["Sales Executive", "sales executive", "Executive"])
+          .where("STATUS", "==", "ACTIVE")
+          .get();
+        console.log(`⚠️ [sendPhoneOrderNotificationBackend] Fallback: Queried active Sales Executives -> Fetched ${staffQuery.docs.length} docs`);
+      }
 
       staffQuery.docs.forEach((doc) => {
         const staff = doc.data();
@@ -313,9 +343,17 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         }
       });
     } else if (targetRole === "Sales Manager" || targetRole === "SALES_MANAGER") {
+      console.log("=======================================================");
+      console.log(`👉 [sendPhoneOrderNotificationBackend] BRANCH 3: Sales Manager`);
+      console.log(`🎯 [sendPhoneOrderNotificationBackend] Target role: "${targetRole}", RegionId: "${req.body.regionId || req.body.region_id || "ALL"}"`);
       notificationJobRoles = ["Sales Manager"];
 
-      const staffQuery = await db.collection("STAFF_DETAILS").get();
+      // ⚡ OPTIMIZED: Target only active Sales Managers (~21 docs instead of 1,824 full collection scan)
+      const staffQuery = await db.collection("STAFF_DETAILS")
+        .where("STAFF_JOB_ROLE", "in", ["Sales Manager", "sales manager", "Manager", "manager"])
+        .where("STATUS", "==", "ACTIVE")
+        .get();
+      console.log(`📖 [sendPhoneOrderNotificationBackend] Queried active Sales Managers -> Fetched ${staffQuery.docs.length} docs (out of 1,824)`);
 
       staffQuery.docs.forEach((doc) => {
         const staff = doc.data();
@@ -341,14 +379,45 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         }
       });
     } else {
+      console.log("=======================================================");
+      console.log(`👉 [sendPhoneOrderNotificationBackend] BRANCH 4: Default Driver & Salesman`);
+      console.log(`🎯 [sendPhoneOrderNotificationBackend] RouteNo: "${routeNo}", RouteId: "${routeId}"`);
       // Default: Target Driver and Salesman assigned to the route
       notificationJobRoles = ["Driver", "Salesman"];
-
-      const staffQuery = await db.collection("STAFF_DETAILS").get();
 
       const cleanRouteNo = String(routeNo || "").trim().toLowerCase();
       const cleanRouteId = String(routeId || "").trim().toLowerCase();
       const routeDigits = cleanRouteNo.replace(/\D/g, "");
+
+      // ⚡ OPTIMIZED: Query by route array in Firestore (~2-10 docs instead of 1,824 full collection scan)
+      const routeSearchTerms = Array.from(
+        new Set([cleanRouteNo, routeDigits, cleanRouteId, routeNo ? String(routeNo).trim() : ""].filter(Boolean))
+      );
+
+      let staffQuery;
+      if (routeSearchTerms.length > 0) {
+        staffQuery = await db.collection("STAFF_DETAILS")
+          .where("STAFF_ROUTE", "array-contains-any", routeSearchTerms)
+          .where("STATUS", "==", "ACTIVE")
+          .get();
+        console.log(`📖 [sendPhoneOrderNotificationBackend] Queried STAFF_ROUTE for [${routeSearchTerms.join(", ")}] -> Fetched ${staffQuery.docs.length} docs (instead of 1,824)`);
+
+        if (staffQuery.empty && cleanRouteId) {
+          staffQuery = await db.collection("STAFF_DETAILS")
+            .where("STAFF_ROUTE_ID", "array-contains-any", [cleanRouteId])
+            .where("STATUS", "==", "ACTIVE")
+            .get();
+          console.log(`📖 [sendPhoneOrderNotificationBackend] Queried STAFF_ROUTE_ID for "${cleanRouteId}" -> Fetched ${staffQuery.docs.length} docs`);
+        }
+      }
+
+      if (!staffQuery || staffQuery.empty) {
+        staffQuery = await db.collection("STAFF_DETAILS")
+          .where("STAFF_JOB_ROLE", "in", ["Salesman", "Driver", "salesman", "driver", "Sales Man", "sales man"])
+          .where("STATUS", "==", "ACTIVE")
+          .get();
+        console.log(`⚠️ [sendPhoneOrderNotificationBackend] Fallback: Queried active Drivers & Salesmen -> Fetched ${staffQuery.docs.length} docs`);
+      }
 
       staffQuery.docs.forEach((doc) => {
         const staff = doc.data();
@@ -535,7 +604,13 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       notificationBody = `New Phone Order placed for "${customerName}"${bottleDetails}${paymentDetails} (Route: ${routeNo || "Assigned"}).`;
     }
 
-    console.log(`📝 [backend] Generated Title: "${notificationTitle}", Body: "${notificationBody}" (Targets: ${targetStaffIds.length} staff)`);
+    console.log("=======================================================");
+    console.log(`🎯 [sendPhoneOrderNotificationBackend] TARGET MATCH SUMMARY:`);
+    console.log(`👥 Staff matched: ${targetStaffIds.length} -> [${targetStaffIds.join(", ")}]`);
+    console.log(`📱 Active FCM tokens: ${uniqueFcmTokens.length}`);
+    console.log(`📝 Generated Title: "${notificationTitle}"`);
+    console.log(`💬 Generated Body: "${notificationBody}"`);
+    console.log("=======================================================");
 
     // 4. Send FCM Push Notification Directly ONCE
     let fcmResult = { successCount: 0, failureCount: 0 };
@@ -585,9 +660,12 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       docId: notificationId,
     });
 
-    console.log(
-      `✅ Backend Notification created: ${notificationId} for customer ${customerName} (Sent to ${fcmResult.successCount} tokens)`
-    );
+    const durationMs = Date.now() - startTime;
+    console.log("=======================================================");
+    console.log(`✅ [sendPhoneOrderNotificationBackend] COMPLETED in ${durationMs}ms`);
+    console.log(`🆔 Notification ID: ${notificationId}`);
+    console.log(`🚀 FCM Sent: Success=${fcmResult.successCount}, Failures=${fcmResult.failureCount}`);
+    console.log("=======================================================\n");
 
     return res.status(200).json({
       success: true,

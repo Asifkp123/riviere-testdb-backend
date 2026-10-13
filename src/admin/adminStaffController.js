@@ -150,7 +150,6 @@ async function searchStaffBigQuery(req, res) {
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
     // ================= 3. QUERIES =================
-    const countSql = `SELECT COUNT(1) AS total FROM ${VIEW_REF} ${whereClause}`;
     let orderByClause = "ORDER BY ADDED_TIME_MILLIS DESC";
     if (rawQueryText && String(rawQueryText).trim().length > 0) {
       const words = String(rawQueryText).trim().toLowerCase().split(/\s+/).filter((w) => w.length > 0);
@@ -197,7 +196,8 @@ async function searchStaffBigQuery(req, res) {
         ADDED_TIME_MILLIS,
         UPDATED_TIME_MILLIS,
         CLOSING_STATUS,
-        DAILY_CLOSING
+        DAILY_CLOSING,
+        COUNT(1) OVER() AS total_count_window
       FROM ${VIEW_REF}
       ${whereClause}
       ${orderByClause}
@@ -210,24 +210,15 @@ async function searchStaffBigQuery(req, res) {
     console.log("🛠️ [searchStaffBigQuery] Generated WHERE clause:", whereClause || "(No conditions)");
     console.log("🛠️ [searchStaffBigQuery] Query parameters:", JSON.stringify(params, null, 2));
 
-    const [[countJob], [dataJob]] = await Promise.all([
-      bigquery.createQueryJob({ query: countSql, params }),
-      bigquery.createQueryJob({ query: dataSql, params }),
-    ]);
+    const [dataJob] = await bigquery.createQueryJob({ query: dataSql, params });
+    const [dataRows, , dataResp] = await dataJob.getQueryResults();
 
-    const [[countRows, , countResp], [dataRows, , dataResp]] = await Promise.all([
-      countJob.getQueryResults(),
-      dataJob.getQueryResults(),
-    ]);
-
-    const countBytes = parseInt(countResp?.totalBytesProcessed || 0, 10);
     const dataBytes = parseInt(dataResp?.totalBytesProcessed || 0, 10);
-    const totalBytes = countBytes + dataBytes;
-    const kbProcessed = (totalBytes / 1024).toFixed(2);
-    const isCacheHit = Boolean(countResp?.cacheHit && dataResp?.cacheHit);
+    const kbProcessed = (dataBytes / 1024).toFixed(2);
+    const isCacheHit = Boolean(dataResp?.cacheHit);
 
-    const totalCount = parseInt(countRows[0]?.total || 0, 10);
     const rawRows = dataRows || [];
+    const totalCount = rawRows.length > 0 ? parseInt(rawRows[0].total_count_window || 0, 10) : 0;
     const totalPages = Math.ceil(totalCount / limitInt) || 1;
     const duration = Date.now() - startTime;
 
@@ -255,10 +246,10 @@ async function searchStaffBigQuery(req, res) {
     });
 
     console.log(`✅ [searchStaffBigQuery] Execution completed in ${duration}ms`);
-    console.log(`⚡ [searchStaffBigQuery] Bytes Processed: ${kbProcessed} KB (${totalBytes} bytes)${isCacheHit ? " [CACHE HIT]" : ""} [Count: ${(countBytes/1024).toFixed(2)} KB, Data: ${(dataBytes/1024).toFixed(2)} KB]`);
+    console.log(`⚡ [searchStaffBigQuery] Bytes Processed: ${kbProcessed} KB (${dataBytes} bytes)${isCacheHit ? " [CACHE HIT]" : ""}`);
     console.log(`📊 [searchStaffBigQuery] Result: totalCount = ${totalCount}, rowsReturned = ${rows.length}, totalPages = ${totalPages}`);
     if (rows.length > 0) {
-      console.log("📄 [searchStaffBigQuery] First row preview:", JSON.stringify(rows[0], null, 2));
+      // console.log("📄 [searchStaffBigQuery] First row preview:", JSON.stringify(rows[0], null, 2));
     } else {
       console.log("⚠️ [searchStaffBigQuery] 0 rows matched the query and filters.");
     }

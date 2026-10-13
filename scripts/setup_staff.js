@@ -80,6 +80,7 @@ async function setupStaffOptimized() {
     )
     SELECT 
       document_id AS STAFF_ID,
+      document_id AS document_name,
       JSON_VALUE(data, '$.STAFF_EMPLOYEE_ID') AS STAFF_EMPLOYEE_ID,
       JSON_VALUE(data, '$.STAFF_NAME') AS STAFF_NAME,
       LOWER(COALESCE(JSON_VALUE(data, '$.STAFF_NAME_LOWERCASE'), JSON_VALUE(data, '$.STAFF_NAME'), '')) AS STAFF_NAME_LOWERCASE,

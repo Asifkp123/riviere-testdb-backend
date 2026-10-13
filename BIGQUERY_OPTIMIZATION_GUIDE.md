@@ -45,13 +45,13 @@ Prior to optimization, querying Customers and Staff Details triggered massive fu
 
 To resolve this, we created materialized, partitioned, and clustered tables.
 
-### 3.1 Staff Details Optimized Table DDL (`staff_optimized_test`)
+### 3.1 Staff Details Optimized Table DDL (`staff_optimized`)
 
-This exact query creates the clustered staff table copied directly from `STAFF_DETAILS_FLAT_VIEW`:
+This exact query creates the clustered staff table copied directly from `STAFF_DETAILS_FLAT_VIEW` (without heavy Base64 image payloads):
 
 ```sql
-CREATE OR REPLACE TABLE `riviere-a1ff4.STAFF_DETAILS.staff_optimized_test`
-CLUSTER BY STAFF_JOB_ROLE, STAFF_REGION
+CREATE OR REPLACE TABLE `riviere-a1ff4.STAFF_DETAILS.staff_optimized`
+CLUSTER BY STAFF_JOB_ROLE_LOWERCASE, STAFF_REGION
 AS
 SELECT 
   STAFF_ID,
@@ -209,17 +209,17 @@ sequenceDiagram
   - Execution duration in milliseconds
 
 #### 2. Staff Controller: [src/admin/adminStaffController.js](file:///d:/projects/rivierabackend/src/admin/adminStaffController.js)
-- **Table Reference:** Pointed to `riviere-a1ff4.STAFF_DETAILS.staff_optimized_test`.
+- **Table Reference:** Pointed to `riviere-a1ff4.STAFF_DETAILS.staff_optimized`.
 - **Cleaned Obsolete Joins:** Removed obsolete `SEARCHABLE_FIELD` joins and removed raw JSON string parsing overhead (`JSON.parse(row.raw_data)`).
 - **Diagnostics:** Logs total bytes processed and query runtime.
 
 #### 3. Staff Report BigQuery: [src/admin/fetchStaffReportFromBigQuery.js](file:///d:/projects/rivierabackend/src/admin/fetchStaffReportFromBigQuery.js)
-- Replaced 4.76 GB raw changelog window query with direct query against `staff_optimized_test`:
+- Replaced 4.76 GB raw changelog window query with direct query against `staff_optimized`:
   ```sql
-  SELECT * FROM `riviere-a1ff4.STAFF_DETAILS.staff_optimized_test`
+  SELECT * FROM `riviere-a1ff4.STAFF_DETAILS.staff_optimized`
   ORDER BY STAFF_NAME ASC
   ```
-- Query cost dropped from 4.76 GB to 427.82 KB.
+- Query cost dropped from 4.76 GB to ~470 KB.
 
 ---
 
