@@ -18,6 +18,7 @@ const fetchAllCustomersBigQuery = require('./admin/fetchAllCustomersBigQuery');
 const fetchDepositReportBigQuery = require('./admin/fetchDepositReportBigQuery');
 const { generateDepositReportExcel } = require('./admin/adminDepositReportExcel');
 const { searchCustomersBigQuery } = require('./admin/adminCustomerController');
+const { searchCustomersCustomerCareBigQuery } = require('./admin/customerCareCustomerController');
 const { searchStaffBigQuery } = require('./admin/adminStaffController');
 const express = require("express");
 const path = require("path");
@@ -4300,6 +4301,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
 
 // ==================== SEARCH CUSTOMERS (BIGQUERY VIEW) ====================
 app.post("/api/admin/search-customers-bigquery", (req, res) => searchCustomersBigQuery(req, res));
+app.post("/api/customer-care/search-customers-bigquery", (req, res) => searchCustomersCustomerCareBigQuery(req, res));
 
 // ==================== SEARCH STAFF (BIGQUERY VIEW) ====================
 app.post("/api/admin/search-staff-bigquery", (req, res) => searchStaffBigQuery(req, res));
