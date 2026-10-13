@@ -6,7 +6,7 @@ const DESIGNATION_SALES_EXEC = 'SALES EXECUTIVE';
 const isTypeSalesExec = (val) => String(val || '').trim() === TYPE_SALES_EXEC;
 const isDesignationSalesExec = (val) => String(val || '').trim().toUpperCase() === DESIGNATION_SALES_EXEC;
 
-async function fetchDeliveryOrderReport({ regionId, startDate, endDate, selectedRoute, executiveIds, page = 1, limit = 10 }) {
+async function fetchDeliveryOrderReport({ regionId, startDate, endDate, selectedRoute, executiveIds, showAllRoutes = false, page = 1, limit = 10 }) {
   const pageNum = parseInt(page) || 1;
   const limitNum = parseInt(limit) || 10;
 
@@ -29,7 +29,7 @@ async function fetchDeliveryOrderReport({ regionId, startDate, endDate, selected
 
   // Show routes when: a specific route was chosen, OR nothing at all was filtered (default view).
   // Do NOT show routes when only an executive filter is active.
-  const showRoutes = isRouteSelected || !hasExecutiveFilter;
+  const showRoutes = isRouteSelected || !hasExecutiveFilter || !!showAllRoutes;
   const showExecutives = hasExecutiveFilter;
   // Executives are an explicit, small, user-picked set — show them all on page 1, not paginated.
   const includeExecutiveRows = showExecutives && pageNum === 1;

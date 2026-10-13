@@ -162,7 +162,11 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       bottleCount,
       deliveryDate,
       callType,
+      paymentType: reqPaymentType,
+      payment_type,
     } = req.body;
+
+    const paymentType = reqPaymentType || payment_type || "";
 
     console.log("📩 [backend] Incoming notification payload:", {
       customerId,
@@ -527,7 +531,8 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       notificationBody = `Ticket Raised for "${customerName}"`;
     } else {
       const bottleDetails = bottleCount ? ` (${bottleCount} Five Gallon Bottles)` : "";
-      notificationBody = `New Phone Order placed for "${customerName}"${bottleDetails} (Route: ${routeNo || "Assigned"}).`;
+      const paymentDetails = (paymentType && String(paymentType).trim() !== "") ? ` [${String(paymentType).trim()}]` : "";
+      notificationBody = `New Phone Order placed for "${customerName}"${bottleDetails}${paymentDetails} (Route: ${routeNo || "Assigned"}).`;
     }
 
     console.log(`📝 [backend] Generated Title: "${notificationTitle}", Body: "${notificationBody}" (Targets: ${targetStaffIds.length} staff)`);
@@ -546,6 +551,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
           customer_name: customerName,
           customer_id: customerId || "",
           callType: callType || (notifType === "PHONE_ORDER" ? "PHONE_ORDER" : ""),
+          paymentType: paymentType || "",
         },
       });
     }
@@ -563,6 +569,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         customer_name: customerName,
         customer_id: customerId || "",
         callType: callType || (notifType === "PHONE_ORDER" ? "PHONE_ORDER" : ""),
+        paymentType: paymentType || "",
       },
       NOTIFICATION_CUSTOMER_ID: customerId || "",
       NOTIFICATION_CUSTOMER_NAME: customerName,
