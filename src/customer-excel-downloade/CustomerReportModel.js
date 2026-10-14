@@ -30,6 +30,13 @@ class CustomerReportModel {
     this.addedByName       = map['ADDED_BY_NAME']      ?? '';
     this.customerJoinedDate = map['CUSTOMER_JOINED_DATE'] ?? null;
     this.lastServiceDate   = map['LAST_SERVICE_DATE']  ?? null;
+    const rawDeliveryDay   = map['DELIVERY_DAY'] ?? map['deliveryDay'] ?? map['serviceDay'] ?? map['DELIVERY_DAYS'];
+    this.deliveryDay       = Array.isArray(rawDeliveryDay)
+      ? rawDeliveryDay.map((d) => String(d).trim()).filter(Boolean)
+      : (rawDeliveryDay != null && String(rawDeliveryDay).trim() !== ''
+          ? [String(rawDeliveryDay).trim()]
+          : []);
+    this.serviceDay        = this.deliveryDay;
     this.approvedFocBottles = map['APPROVED_FOC_BOTTLES'] ?? 0;
     this.approvedMarketingFocBottles = map['APPROVED_MARKETING_FOC_BOTTLES'] ?? 0;
     this.fiveGallonBottle  = map['FIVE_GALLON_BOTTLE'] ?? null;
