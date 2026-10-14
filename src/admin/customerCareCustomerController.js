@@ -147,7 +147,7 @@ async function searchCustomersCustomerCareBigQuery(req, res) {
 
       const searchClauses = [
         // High-Speed BigQuery Search Index (Tokenized index scan on customer_search_idx)
-        `SEARCH((CUSTOMER_NAME, CUSTOMER_PHONE, WHATSAPP_NUMBER, CUSTOMER_CODE, CUSTOMER_ID), @searchIndexQuery)`,
+        `SEARCH((CUSTOMER_NAME, CUSTOMER_PHONE, WHATSAPP_NUMBER, CUSTOMER_CODE, CUSTOMER_ID, BUILDING_NAME, LOCATION), @searchIndexQuery)`,
 
         // Substring & Prefix fallback matching
         `CUSTOMER_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%')`,
@@ -155,7 +155,9 @@ async function searchCustomersCustomerCareBigQuery(req, res) {
         `CUSTOMER_PHONE LIKE @searchPattern`,
         `WHATSAPP_NUMBER LIKE @searchPattern`,
         `LOWER(CUSTOMER_CODE) LIKE @searchPattern`,
-        `LOWER(CUSTOMER_ID) LIKE @searchPattern`
+        `LOWER(CUSTOMER_ID) LIKE @searchPattern`,
+        `BUILDING_NAME_LOWERCASE LIKE @searchPattern`,
+        `LOCATION_LOWERCASE LIKE @searchPattern`
       ];
 
       conditions.push(`(${searchClauses.join(" OR ")})`);
@@ -357,23 +359,23 @@ async function searchCustomersCustomerCareBigQuery(req, res) {
       conditions.push(`UPPER(COALESCE(CALL_TYPE, '')) = 'EXISTING CUSTOMER'`);
     }
 
-    // Date Range (uses added_date for DAY partition pruning)
+    // Date Range (uses ADDED_DATE_MILLIS)
     if (rawStart && rawEnd) {
-      let startIso = "";
-      let endIso = "";
+      let startMillis = 0;
+      let endMillis = 0;
       try {
-        startIso = new Date(rawStart).toISOString().split('T')[0];
-        endIso = new Date(rawEnd).toISOString().split('T')[0];
+        startMillis = new Date(rawStart).getTime();
+        endMillis = new Date(rawEnd).getTime();
       } catch (err) {
         if (!isNaN(Number(rawStart))) {
-          startIso = new Date(Number(rawStart)).toISOString().split('T')[0];
-          endIso = new Date(Number(rawEnd)).toISOString().split('T')[0];
+          startMillis = Number(rawStart);
+          endMillis = Number(rawEnd);
         }
       }
-      if (startIso && endIso) {
-        conditions.push(`added_date >= @startDate AND added_date <= @endDate`);
-        params.startDate = startIso;
-        params.endDate = endIso;
+      if (startMillis && endMillis) {
+        conditions.push(`ADDED_DATE_MILLIS >= @startMillis AND ADDED_DATE_MILLIS <= @endMillis`);
+        params.startMillis = startMillis;
+        params.endMillis = endMillis;
       }
     }
 

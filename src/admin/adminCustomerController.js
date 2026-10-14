@@ -353,11 +353,24 @@ async function searchCustomersBigQuery(req, res) {
       conditions.push(`UPPER(COALESCE(CALL_TYPE, '')) = 'EXISTING CUSTOMER'`);
     }
 
-    // Date Range (uses added_date for DAY partition pruning)
+    // Date Range (uses ADDED_DATE_MILLIS)
     if (rawStart && rawEnd) {
-      conditions.push(`added_date >= @startDate AND added_date <= @endDate`);
-      params.startDate = new Date(rawStart).toISOString().split('T')[0];
-      params.endDate = new Date(rawEnd).toISOString().split('T')[0];
+      let startMillis = 0;
+      let endMillis = 0;
+      try {
+        startMillis = new Date(rawStart).getTime();
+        endMillis = new Date(rawEnd).getTime();
+      } catch (err) {
+        if (!isNaN(Number(rawStart))) {
+          startMillis = Number(rawStart);
+          endMillis = Number(rawEnd);
+        }
+      }
+      if (startMillis && endMillis) {
+        conditions.push(`ADDED_DATE_MILLIS >= @startMillis AND ADDED_DATE_MILLIS <= @endMillis`);
+        params.startMillis = startMillis;
+        params.endMillis = endMillis;
+      }
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
