@@ -172,13 +172,13 @@ async function searchCustomersCustomerCareBigQuery(req, res) {
     if (rawStatus && rawStatus !== "All" && rawStatus !== "Status" && rawStatus !== "Selected Status" && String(rawStatus).trim() !== "") {
       const statusUpper = String(rawStatus).trim().toUpperCase();
       if (statusUpper === "CANCEL" || statusUpper === "CANCELLED") {
-        statusCondition = "UPPER(COALESCE(CUSTOMER_STATUS, '')) IN ('CANCEL', 'CANCELLED')";
-      } else if (statusUpper === "VACATION") {
-        statusCondition = "(UPPER(COALESCE(CUSTOMER_STATUS, '')) NOT IN ('CANCEL', 'CANCELLED') AND (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES')))";
+        statusCondition = "(UPPER(COALESCE(JSON_VALUE(data, '$.STATUS'), '')) IN ('CANCEL', 'CANCELLED') OR UPPER(COALESCE(CUSTOMER_STATUS, '')) IN ('CANCEL', 'CANCELLED'))";
+      } else if (statusUpper === "VACATION" || statusUpper === "ON VACATION" || statusUpper === "ONVACATION") {
+        statusCondition = "((UPPER(COALESCE(JSON_VALUE(data, '$.STATUS'), '')) NOT IN ('CANCEL', 'CANCELLED') AND UPPER(COALESCE(CUSTOMER_STATUS, '')) NOT IN ('CANCEL', 'CANCELLED')) AND (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES', 'ON VACATION', 'ON_VACATION')))";
       } else if (statusUpper === "ACTIVE") {
-        statusCondition = "(UPPER(COALESCE(CUSTOMER_STATUS, '')) NOT IN ('CANCEL', 'CANCELLED') AND NOT (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES')) AND UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'ACTIVE')";
+        statusCondition = "((UPPER(COALESCE(JSON_VALUE(data, '$.STATUS'), '')) NOT IN ('CANCEL', 'CANCELLED') AND UPPER(COALESCE(CUSTOMER_STATUS, '')) NOT IN ('CANCEL', 'CANCELLED')) AND NOT (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES', 'ON VACATION', 'ON_VACATION')) AND UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'ACTIVE')";
       } else if (statusUpper === "INACTIVE") {
-        statusCondition = "(UPPER(COALESCE(CUSTOMER_STATUS, '')) NOT IN ('CANCEL', 'CANCELLED') AND NOT (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES')) AND UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'INACTIVE')";
+        statusCondition = "((UPPER(COALESCE(JSON_VALUE(data, '$.STATUS'), '')) NOT IN ('CANCEL', 'CANCELLED') AND UPPER(COALESCE(CUSTOMER_STATUS, '')) NOT IN ('CANCEL', 'CANCELLED')) AND NOT (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES', 'ON VACATION', 'ON_VACATION')) AND UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'INACTIVE')";
       } else {
         statusCondition = "LOWER(CUSTOMER_STATUS) = LOWER(@customerStatus)";
         params.customerStatus = String(rawStatus).trim();
@@ -328,23 +328,119 @@ async function searchCustomersCustomerCareBigQuery(req, res) {
       conditions.push(`UPPER(COALESCE(CALL_TYPE, '')) = 'EXISTING CUSTOMER'`);
     }
 
-    // Date Range (uses added_date for DAY partition pruning)
-    if (rawStart && rawEnd) {
-      let startIso = "";
-      let endIso = "";
-      try {
-        startIso = new Date(rawStart).toISOString().split('T')[0];
-        endIso = new Date(rawEnd).toISOString().split('T')[0];
-      } catch (err) {
-        if (!isNaN(Number(rawStart))) {
-          startIso = new Date(Number(rawStart)).toISOString().split('T')[0];
-          endIso = new Date(Number(rawEnd)).toISOString().split('T')[0];
-        }
+    // Date Range (Filter based on Customer Joined Date)
+    if (rawStart || rawEnd) {
+      let startObj = rawStart ? new Date(rawStart) : null;
+      let endObj = rawEnd ? new Date(rawEnd) : null;
+      if (startObj && isNaN(startObj.getTime()) && !isNaN(Number(rawStart))) {
+        startObj = new Date(Number(rawStart));
       }
-      if (startIso && endIso) {
-        conditions.push(`added_date >= @startDate AND added_date <= @endDate`);
-        params.startDate = startIso;
-        params.endDate = endIso;
+      if (endObj && isNaN(endObj.getTime()) && !isNaN(Number(rawEnd))) {
+        endObj = new Date(Number(rawEnd));
+      }
+
+      const hasStart = startObj && !isNaN(startObj.getTime());
+      const hasEnd = endObj && !isNaN(endObj.getTime());
+
+      if (hasStart || hasEnd) {
+        let startMillis = hasStart ? startObj.getTime() : null;
+        let endMillis = hasEnd ? endObj.getTime() : null;
+        if (hasEnd && endObj.getUTCHours() === 0 && endObj.getUTCMinutes() === 0 && endObj.getUTCSeconds() === 0) {
+          endMillis += (24 * 60 * 60 * 1000) - 1;
+        }
+
+        if (hasStart && hasEnd) {
+          params.startSecs = Math.floor(startMillis / 1000);
+          params.endSecs = Math.floor(endMillis / 1000);
+          params.startMillis = startMillis;
+          params.endMillis = endMillis;
+          params.startIso = startObj.toISOString().split('T')[0];
+          params.endIso = new Date(endMillis).toISOString().split('T')[0];
+
+          conditions.push(`(
+            (JSON_VALUE(data, '$.JOINED_DATE._seconds') IS NOT NULL AND 
+             SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE._seconds') AS INT64) >= @startSecs AND 
+             SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE._seconds') AS INT64) <= @endSecs)
+            OR
+            (JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') IS NOT NULL AND 
+             SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') AS INT64) >= @startSecs AND 
+             SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') AS INT64) <= @endSecs)
+            OR
+            (JSON_VALUE(data, '$.JOINED_DATE_MILLIS') IS NOT NULL AND 
+             SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE_MILLIS') AS INT64) >= @startMillis AND 
+             SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE_MILLIS') AS INT64) <= @endMillis)
+            OR
+            (JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') IS NOT NULL AND 
+             SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') AS INT64) >= @startMillis AND 
+             SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') AS INT64) <= @endMillis)
+            OR
+            (JSON_VALUE(data, '$.JOINED_DATE') IS NOT NULL AND 
+             SUBSTR(JSON_VALUE(data, '$.JOINED_DATE'), 1, 10) >= @startIso AND 
+             SUBSTR(JSON_VALUE(data, '$.JOINED_DATE'), 1, 10) <= @endIso)
+            OR
+            (JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE') IS NOT NULL AND 
+             SUBSTR(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE'), 1, 10) >= @startIso AND 
+             SUBSTR(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE'), 1, 10) <= @endIso)
+            OR
+            (CUSTOMER_JOINED_DATE IS NOT NULL AND 
+             SUBSTR(CUSTOMER_JOINED_DATE, 1, 10) >= @startIso AND 
+             SUBSTR(CUSTOMER_JOINED_DATE, 1, 10) <= @endIso)
+          )`);
+        } else if (hasStart) {
+          params.startSecs = Math.floor(startMillis / 1000);
+          params.startMillis = startMillis;
+          params.startIso = startObj.toISOString().split('T')[0];
+
+          conditions.push(`(
+            (JSON_VALUE(data, '$.JOINED_DATE._seconds') IS NOT NULL AND 
+             SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE._seconds') AS INT64) >= @startSecs)
+            OR
+            (JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') IS NOT NULL AND 
+             SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') AS INT64) >= @startSecs)
+            OR
+            (JSON_VALUE(data, '$.JOINED_DATE_MILLIS') IS NOT NULL AND 
+             SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE_MILLIS') AS INT64) >= @startMillis)
+            OR
+            (JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') IS NOT NULL AND 
+             SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') AS INT64) >= @startMillis)
+            OR
+            (JSON_VALUE(data, '$.JOINED_DATE') IS NOT NULL AND 
+             SUBSTR(JSON_VALUE(data, '$.JOINED_DATE'), 1, 10) >= @startIso)
+            OR
+            (JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE') IS NOT NULL AND 
+             SUBSTR(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE'), 1, 10) >= @startIso)
+            OR
+            (CUSTOMER_JOINED_DATE IS NOT NULL AND 
+             SUBSTR(CUSTOMER_JOINED_DATE, 1, 10) >= @startIso)
+          )`);
+        } else if (hasEnd) {
+          params.endSecs = Math.floor(endMillis / 1000);
+          params.endMillis = endMillis;
+          params.endIso = new Date(endMillis).toISOString().split('T')[0];
+
+          conditions.push(`(
+            (JSON_VALUE(data, '$.JOINED_DATE._seconds') IS NOT NULL AND 
+             SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE._seconds') AS INT64) <= @endSecs)
+            OR
+            (JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') IS NOT NULL AND 
+             SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') AS INT64) <= @endSecs)
+            OR
+            (JSON_VALUE(data, '$.JOINED_DATE_MILLIS') IS NOT NULL AND 
+             SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE_MILLIS') AS INT64) <= @endMillis)
+            OR
+            (JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') IS NOT NULL AND 
+             SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') AS INT64) <= @endMillis)
+            OR
+            (JSON_VALUE(data, '$.JOINED_DATE') IS NOT NULL AND 
+             SUBSTR(JSON_VALUE(data, '$.JOINED_DATE'), 1, 10) <= @endIso)
+            OR
+            (JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE') IS NOT NULL AND 
+             SUBSTR(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE'), 1, 10) <= @endIso)
+            OR
+            (CUSTOMER_JOINED_DATE IS NOT NULL AND 
+             SUBSTR(CUSTOMER_JOINED_DATE, 1, 10) <= @endIso)
+          )`);
+        }
       }
     }
 
@@ -373,13 +469,20 @@ async function searchCustomersCustomerCareBigQuery(req, res) {
         ROUTE_NUMBER,
         CUSTOMER_CATEGORY,
         CASE 
-          WHEN UPPER(COALESCE(CUSTOMER_STATUS, '')) IN ('CANCEL', 'CANCELLED') THEN 'CANCELLED'
-          WHEN (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES')) THEN 'VACATION'
+          WHEN (UPPER(COALESCE(JSON_VALUE(data, '$.STATUS'), '')) IN ('CANCEL', 'CANCELLED') OR UPPER(COALESCE(CUSTOMER_STATUS, '')) IN ('CANCEL', 'CANCELLED')) THEN 'CANCELLED'
+          WHEN (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES', 'ON VACATION', 'ON_VACATION')) THEN 'VACATION'
           ELSE CUSTOMER_STATUS 
         END AS CUSTOMER_STATUS,
-        CUSTOMER_STATUS AS STATUS,
+        CASE 
+          WHEN (UPPER(COALESCE(JSON_VALUE(data, '$.STATUS'), '')) IN ('CANCEL', 'CANCELLED') OR UPPER(COALESCE(CUSTOMER_STATUS, '')) IN ('CANCEL', 'CANCELLED')) THEN 'CANCELLED'
+          WHEN (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES', 'ON VACATION', 'ON_VACATION')) THEN 'VACATION'
+          ELSE CUSTOMER_STATUS 
+        END AS STATUS,
         COALESCE(
           JSON_VALUE(data, '$.INACTIVE_DATE'),
+          IF(JSON_VALUE(data, '$.INACTIVE_DATE._seconds') IS NOT NULL,
+             CAST(TIMESTAMP_SECONDS(SAFE_CAST(JSON_VALUE(data, '$.INACTIVE_DATE._seconds') AS INT64)) AS STRING),
+             NULL),
           JSON_VALUE(data, '$.INACTIVE_DATE_MILLIS'),
           JSON_VALUE(data, '$.inactiveDate'),
           ''
@@ -405,7 +508,42 @@ async function searchCustomersCustomerCareBigQuery(req, res) {
         CREDIT_CUSTOMER,
         APPROVED_FOC_BOTTLES,
         APPROVED_MARKETING_FOC_BOTTLES,
-       CUSTOMER_JOINED_DATE,
+        COALESCE(
+          CUSTOMER_JOINED_DATE,
+          JSON_VALUE(data, '$.JOINED_DATE'),
+          JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE'),
+          IF(JSON_VALUE(data, '$.JOINED_DATE._seconds') IS NOT NULL, 
+             CAST(TIMESTAMP_SECONDS(SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE._seconds') AS INT64)) AS STRING), 
+             NULL),
+          IF(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') IS NOT NULL, 
+             CAST(TIMESTAMP_SECONDS(SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') AS INT64)) AS STRING), 
+             NULL),
+          IF(JSON_VALUE(data, '$.JOINED_DATE_MILLIS') IS NOT NULL, 
+             CAST(TIMESTAMP_MILLIS(SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE_MILLIS') AS INT64)) AS STRING), 
+             NULL),
+          IF(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') IS NOT NULL, 
+             CAST(TIMESTAMP_MILLIS(SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') AS INT64)) AS STRING), 
+             NULL),
+          ''
+        ) AS JOINED_DATE,
+        COALESCE(
+          CUSTOMER_JOINED_DATE,
+          JSON_VALUE(data, '$.JOINED_DATE'),
+          JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE'),
+          IF(JSON_VALUE(data, '$.JOINED_DATE._seconds') IS NOT NULL, 
+             CAST(TIMESTAMP_SECONDS(SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE._seconds') AS INT64)) AS STRING), 
+             NULL),
+          IF(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') IS NOT NULL, 
+             CAST(TIMESTAMP_SECONDS(SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') AS INT64)) AS STRING), 
+             NULL),
+          IF(JSON_VALUE(data, '$.JOINED_DATE_MILLIS') IS NOT NULL, 
+             CAST(TIMESTAMP_MILLIS(SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE_MILLIS') AS INT64)) AS STRING), 
+             NULL),
+          IF(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') IS NOT NULL, 
+             CAST(TIMESTAMP_MILLIS(SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') AS INT64)) AS STRING), 
+             NULL),
+          ''
+        ) AS CUSTOMER_JOINED_DATE,
         JSON_VALUE(data, '$.ADDED_BY_DATE') AS ADDED_BY_DATE,
         SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64) AS ADDED_BY_DATE_MILLIS,
         CUSTOMER_PHONE_NUMBERS,
@@ -452,10 +590,10 @@ async function searchCustomersCustomerCareBigQuery(req, res) {
 
     const countSql = `
       SELECT
-        COUNTIF(UPPER(COALESCE(CUSTOMER_STATUS, '')) IN ('CANCEL', 'CANCELLED')) AS CANCEL_COUNT,
-        COUNTIF(UPPER(COALESCE(CUSTOMER_STATUS, '')) NOT IN ('CANCEL', 'CANCELLED') AND (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES'))) AS VACATION_COUNT,
-        COUNTIF(UPPER(COALESCE(CUSTOMER_STATUS, '')) NOT IN ('CANCEL', 'CANCELLED') AND NOT (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES')) AND UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'ACTIVE') AS ACTIVE_COUNT,
-        COUNTIF(UPPER(COALESCE(CUSTOMER_STATUS, '')) NOT IN ('CANCEL', 'CANCELLED') AND NOT (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES')) AND UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'INACTIVE') AS INACTIVE_COUNT
+        COUNTIF(UPPER(COALESCE(JSON_VALUE(data, '$.STATUS'), '')) IN ('CANCEL', 'CANCELLED') OR UPPER(COALESCE(CUSTOMER_STATUS, '')) IN ('CANCEL', 'CANCELLED')) AS CANCEL_COUNT,
+        COUNTIF((UPPER(COALESCE(JSON_VALUE(data, '$.STATUS'), '')) NOT IN ('CANCEL', 'CANCELLED') AND UPPER(COALESCE(CUSTOMER_STATUS, '')) NOT IN ('CANCEL', 'CANCELLED')) AND (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES', 'ON VACATION', 'ON_VACATION'))) AS VACATION_COUNT,
+        COUNTIF((UPPER(COALESCE(JSON_VALUE(data, '$.STATUS'), '')) NOT IN ('CANCEL', 'CANCELLED') AND UPPER(COALESCE(CUSTOMER_STATUS, '')) NOT IN ('CANCEL', 'CANCELLED')) AND NOT (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES', 'ON VACATION', 'ON_VACATION')) AND UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'ACTIVE') AS ACTIVE_COUNT,
+        COUNTIF((UPPER(COALESCE(JSON_VALUE(data, '$.STATUS'), '')) NOT IN ('CANCEL', 'CANCELLED') AND UPPER(COALESCE(CUSTOMER_STATUS, '')) NOT IN ('CANCEL', 'CANCELLED')) AND NOT (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES', 'ON VACATION', 'ON_VACATION')) AND UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'INACTIVE') AS INACTIVE_COUNT
       FROM ${VIEW_REF}
       ${baseWhereClause}
     `;

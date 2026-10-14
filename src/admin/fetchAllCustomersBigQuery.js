@@ -108,7 +108,7 @@ async function fetchAllCustomersBigQuery({
         offset,
     };
 
-    // 1. DATE RANGE (ADDED DATE / ENQUIRY DATE)
+    // 1. DATE RANGE (CUSTOMER JOINED DATE)
     const effectiveStart = startDate || fromDate;
     const effectiveEnd = endDate || toDate;
 
@@ -118,6 +118,8 @@ async function fetchAllCustomersBigQuery({
         if (start && end) {
             const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())} 00:00:00`;
             const endOfDay = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())} 23:59:59`;
+            const startIso = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())}`;
+            const endIso = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())}`;
 
             const startMillis = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0).getTime();
             const endMillis = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999).getTime();
@@ -127,31 +129,37 @@ async function fetchAllCustomersBigQuery({
 
             queryParams.startOfDay = startOfDay;
             queryParams.endOfDay = endOfDay;
+            queryParams.startIso = startIso;
+            queryParams.endIso = endIso;
             queryParams.startMillis = startMillis;
             queryParams.endMillis = endMillis;
             queryParams.startTimestampSeconds = startTimestampSeconds;
             queryParams.endTimestampSeconds = endTimestampSeconds;
 
             dynamicFilters += ` AND (
-              (JSON_VALUE(data, '$.ADDED_DATE_MILLIS') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE_MILLIS') AS INT64) >= @startMillis AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE_MILLIS') AS INT64) <= @endMillis)
+              (JSON_VALUE(data, '$.JOINED_DATE._seconds') IS NOT NULL AND 
+               SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
+               SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE._seconds') AS INT64) <= @endTimestampSeconds)
               OR
-              (JSON_VALUE(data, '$.ADDED_DATE') IS NOT NULL AND 
-               JSON_VALUE(data, '$.ADDED_DATE') >= @startOfDay AND 
-               JSON_VALUE(data, '$.ADDED_DATE') <= @endOfDay)
-              OR 
-              (JSON_VALUE(data, '$.ADDED_DATE._seconds') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE._seconds') AS INT64) <= @endTimestampSeconds)
+              (JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') IS NOT NULL AND 
+               SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
+               SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') AS INT64) <= @endTimestampSeconds)
               OR
-              (JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64) >= @startMillis AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64) <= @endMillis)
+              (JSON_VALUE(data, '$.JOINED_DATE_MILLIS') IS NOT NULL AND 
+               SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE_MILLIS') AS INT64) >= @startMillis AND 
+               SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE_MILLIS') AS INT64) <= @endMillis)
               OR
-              (JSON_VALUE(data, '$.ENQUIRY_DATE_MILLIS') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ENQUIRY_DATE_MILLIS') AS INT64) >= @startMillis AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ENQUIRY_DATE_MILLIS') AS INT64) <= @endMillis)
+              (JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') IS NOT NULL AND 
+               SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') AS INT64) >= @startMillis AND 
+               SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') AS INT64) <= @endMillis)
+              OR
+              (JSON_VALUE(data, '$.JOINED_DATE') IS NOT NULL AND 
+               SUBSTR(JSON_VALUE(data, '$.JOINED_DATE'), 1, 10) >= @startIso AND 
+               SUBSTR(JSON_VALUE(data, '$.JOINED_DATE'), 1, 10) <= @endIso)
+              OR
+              (JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE') IS NOT NULL AND 
+               SUBSTR(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE'), 1, 10) >= @startIso AND 
+               SUBSTR(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE'), 1, 10) <= @endIso)
             )`;
         }
     }
@@ -194,11 +202,27 @@ async function fetchAllCustomersBigQuery({
     if (stat && stat !== "All" && stat.trim().length > 0) {
         const upper = stat.trim().toUpperCase();
         if (upper === 'ACTIVE') {
-            dynamicFilters += " AND UPPER(COALESCE(JSON_VALUE(data, '$.CUSTOMER_STATUS'), 'ACTIVE')) = 'ACTIVE'";
+            dynamicFilters += ` AND (
+                (UPPER(COALESCE(JSON_VALUE(data, '$.STATUS'), '')) NOT IN ('CANCEL', 'CANCELLED') AND UPPER(COALESCE(JSON_VALUE(data, '$.CUSTOMER_STATUS'), '')) NOT IN ('CANCEL', 'CANCELLED'))
+                AND (UPPER(COALESCE(JSON_VALUE(data, '$.CUSTOMER_STATUS'), '')) != 'VACATION' AND UPPER(COALESCE(JSON_VALUE(data, '$.VACATION_STATUS'), '')) NOT IN ('YES', 'VACATION', 'ON VACATION', 'ON_VACATION'))
+                AND UPPER(COALESCE(JSON_VALUE(data, '$.CUSTOMER_STATUS'), 'ACTIVE')) = 'ACTIVE'
+            )`;
         } else if (upper === 'INACTIVE') {
-            dynamicFilters += " AND UPPER(JSON_VALUE(data, '$.CUSTOMER_STATUS')) = 'INACTIVE'";
+            dynamicFilters += ` AND (
+                (UPPER(COALESCE(JSON_VALUE(data, '$.STATUS'), '')) NOT IN ('CANCEL', 'CANCELLED') AND UPPER(COALESCE(JSON_VALUE(data, '$.CUSTOMER_STATUS'), '')) NOT IN ('CANCEL', 'CANCELLED'))
+                AND (UPPER(COALESCE(JSON_VALUE(data, '$.CUSTOMER_STATUS'), '')) != 'VACATION' AND UPPER(COALESCE(JSON_VALUE(data, '$.VACATION_STATUS'), '')) NOT IN ('YES', 'VACATION', 'ON VACATION', 'ON_VACATION'))
+                AND UPPER(COALESCE(JSON_VALUE(data, '$.CUSTOMER_STATUS'), '')) = 'INACTIVE'
+            )`;
         } else if (upper === 'VACATION' || upper === 'ONVACATION' || upper === 'ON VACATION') {
-            dynamicFilters += " AND (UPPER(JSON_VALUE(data, '$.CUSTOMER_STATUS')) = 'VACATION' OR UPPER(JSON_VALUE(data, '$.VACATION_STATUS')) = 'YES')";
+            dynamicFilters += ` AND (
+                (UPPER(COALESCE(JSON_VALUE(data, '$.STATUS'), '')) NOT IN ('CANCEL', 'CANCELLED') AND UPPER(COALESCE(JSON_VALUE(data, '$.CUSTOMER_STATUS'), '')) NOT IN ('CANCEL', 'CANCELLED'))
+                AND (UPPER(COALESCE(JSON_VALUE(data, '$.CUSTOMER_STATUS'), '')) = 'VACATION' OR UPPER(COALESCE(JSON_VALUE(data, '$.VACATION_STATUS'), '')) IN ('YES', 'VACATION', 'ON VACATION', 'ON_VACATION'))
+            )`;
+        } else if (upper === 'CANCEL' || upper === 'CANCELLED') {
+            dynamicFilters += ` AND (
+                UPPER(COALESCE(JSON_VALUE(data, '$.STATUS'), '')) IN ('CANCEL', 'CANCELLED')
+                OR UPPER(COALESCE(JSON_VALUE(data, '$.CUSTOMER_STATUS'), '')) IN ('CANCEL', 'CANCELLED')
+            )`;
         }
     }
 

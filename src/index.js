@@ -4180,6 +4180,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
     });
 
     // Data Rows
+
     const rows = excelDataList.map((c, idx) => {
       const fiveGallonCount = pickNum(c, ["FIVE_GALLON_TOTAL_COUNT", "fiveGallonTotalCount"]);
       const totalConsumption = pickNum(c, ["FILLED_FIVE_GALLON_BOTTLE", "totalConsumption"]);
@@ -4355,7 +4356,9 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       "Floor",
       "Room Number",
       "Sales Executive",
-      "Active Date",
+      "Joined Date",
+      "Added By",
+      "Status",
       "Products",
     ];
 
@@ -4469,6 +4472,23 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       return items.length > 0 ? items.join(", ") : "-";
     };
 
+    const getCustomerStatus = (c) => {
+      const s = String(c.STATUS || c.status || "").trim().toUpperCase();
+      const cs = String(c.CUSTOMER_STATUS || c.customerStatus || "").trim().toUpperCase();
+      if (s === "CANCEL" || s === "CANCELLED" || cs === "CANCEL" || cs === "CANCELLED") {
+        return "Cancelled";
+      }
+
+      const vac = String(c.VACATION_STATUS || c.vacationStatus || "").trim().toUpperCase();
+      if (cs === "VACATION" || vac === "YES" || vac === "ON VACATION" || vac === "ON_VACATION" || vac === "VACATION") {
+        return "On Vacation";
+      }
+
+      if (cs === "INACTIVE") return "Inactive";
+      if (cs === "ACTIVE") return "Active";
+      return cs || "Active";
+    };
+
     const rows = excelDataList.map((c, idx) => {
       const addedDateRaw = c.ADDED_DATE || c.enquiryDate || c.addedDate || c.ADDED_DATE_MILLIS || c.ADDED_BY_DATE_MILLIS;
       const activeDateRaw = c.FOLLOW_UP_DATE || c.ACTIVE_DATE || c.activeDate || c.ADDED_BY_DATE;
@@ -4495,8 +4515,10 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
         pickStrVal(c, ["BUILDING_NUMBER", "buildingNumber"]),
         pickStrVal(c, ["FLOOR", "floor"]),
         pickStrVal(c, ["ROOM_NUMBER", "roomNumber"]),
-        pickStrVal(c, ["ADDED_BY_NAME", "SALES_EXECUTIVE", "salesexecutive", "salesExecutive"]),
-        fmtDateVal(activeDateRaw),
+        pickStrVal(c, ["SALES_EXECUTIVE", "salesexecutive", "salesExecutive", "salesMan", "salesman"]),
+        fmtDateVal(c.CUSTOMER_JOINED_DATE || c.customerJoinedDate || c.JOINED_DATE || c.joinedDate),
+        pickStrVal(c, ["ADDED_BY_NAME", "addedByName", "added_by_name"]),
+        getCustomerStatus(c),
         formatProducts(c),
       ];
     });
