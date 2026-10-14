@@ -406,7 +406,7 @@ async function fetchTotalProductsFromTotalSalesForCashier({
                         quantity,
                         unitPrice:
                             (productData.PRODUCT_VAT_CATEGORY || "").toString() === "EXCLUDING"
-                                ? price / 1.05
+                                ? (quantity > 0 ? price / 1.05 / quantity : price / 1.05)
                                 : price,
                         amount: lineAmount,
                         isFacility: isFacilityProduct,
