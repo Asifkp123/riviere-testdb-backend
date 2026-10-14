@@ -142,6 +142,7 @@ function startNotificationListener() {
       }
     );
 }
+
 /**
  * Handles sending phone order, ticket, and request push notifications to target staff.
  * Endpoint: POST /api/notifications/send-phone-order
@@ -155,6 +156,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       selectedStaffIds,
       targetRole,
       assignedByName,
+      addedById, // 👈 Received from updated app versions
       notificationTitle: reqTitle,
       notificationType: reqType,
       mainIssue,
@@ -169,9 +171,23 @@ async function sendPhoneOrderNotificationBackend(req, res) {
     const paymentType = reqPaymentType || payment_type || "";
     const startTime = Date.now();
 
+    // 🛡️ Safe extraction of initiator staff ID (Guaranteed null for older apps without runtime errors)
+    const rawInitiatorId = addedById || req.body.initiatorStaffId || req.body.senderStaffId;
+    const initiatorStaffId = (rawInitiatorId && typeof rawInitiatorId === "string")
+      ? rawInitiatorId.trim()
+      : (rawInitiatorId ? String(rawInitiatorId).trim() : null);
+
+    const hasInitiatorId = Boolean(
+      initiatorStaffId &&
+      initiatorStaffId.length > 0 &&
+      initiatorStaffId !== "null" &&
+      initiatorStaffId !== "undefined"
+    );
+
     console.log("\n=======================================================");
     console.log("🔔 [sendPhoneOrderNotificationBackend] INCOMING NOTIFICATION REQUEST");
     console.log("📥 Payload (req.body):", JSON.stringify(req.body, null, 2));
+    console.log(`👤 Initiator Staff ID detected: ${hasInitiatorId ? initiatorStaffId : "(None - Old App Version)"}`);
     console.log("=======================================================");
 
     // 🛡️ SKIP MONTHLY_FOC_REQUEST TO PREVENT DUPLICATE NOTIFICATIONS
@@ -245,6 +261,13 @@ async function sendPhoneOrderNotificationBackend(req, res) {
 
       for (const staffId of staffIdList) {
         const cleanId = String(staffId).trim();
+
+        // 🛡️ Skip initiator if explicitly provided
+        if (hasInitiatorId && cleanId === initiatorStaffId) {
+          console.log(`ℹ️ [backend] Skipping initiator staff from explicit staff list: ${cleanId}`);
+          continue;
+        }
+
         const staffDoc = await db.collection("STAFF_DETAILS").doc(cleanId).get();
         if (staffDoc.exists) {
           const staff = staffDoc.data();
@@ -283,7 +306,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       const cleanRouteId = String(routeId || "").trim().toLowerCase();
       const routeDigits = cleanRouteNo.replace(/\D/g, "");
 
-      // ⚡ OPTIMIZED: Filter by route in Firestore first instead of 1,824 full collection scan
+      // ⚡ Filter by route in Firestore first
       const routeSearchTerms = Array.from(
         new Set([cleanRouteNo, routeDigits, cleanRouteId, routeNo ? String(routeNo).trim() : ""].filter(Boolean))
       );
@@ -295,7 +318,9 @@ async function sendPhoneOrderNotificationBackend(req, res) {
           .where("STATUS", "==", "ACTIVE")
           .get();
         console.log(`📖 [sendPhoneOrderNotificationBackend] Queried STAFF_ROUTE for [${routeSearchTerms.join(", ")}] -> Fetched ${staffQuery.docs.length} docs`);
-
+  console.log(
+    `📖 [sendPhoneOrderNotificationBackend] Queried STAFF_ROUTE for [${routeSearchTerms.join(", ")}] -> Fetched ${staffQuery.docs.length} docs`
+  );
         if (staffQuery.empty && cleanRouteId) {
           staffQuery = await db.collection("STAFF_DETAILS")
             .where("STAFF_ROUTE_ID", "array-contains-any", [cleanRouteId])
@@ -317,6 +342,18 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         const staff = doc.data();
         const status = String(staff.STATUS || "").trim().toUpperCase();
         if (status !== "ACTIVE") return;
+
+        // 🛡️ Skip the staff member who initiated this order (New App Versions)
+        if (hasInitiatorId) {
+          const isDocIdMatch = doc.id === initiatorStaffId;
+          const staffFieldId = staff.STAFF_ID ? String(staff.STAFF_ID).trim() : "";
+          const isStaffFieldMatch = staffFieldId && staffFieldId === initiatorStaffId;
+
+          if (isDocIdMatch || isStaffFieldMatch) {
+            console.log(`ℹ️ [backend] Skipping initiator Sales Executive (${doc.id})`);
+            return;
+          }
+        }
 
         const rawRole = String(staff.STAFF_JOB_ROLE || "").trim().toLowerCase();
 
@@ -348,7 +385,6 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       console.log(`🎯 [sendPhoneOrderNotificationBackend] Target role: "${targetRole}", RegionId: "${req.body.regionId || req.body.region_id || "ALL"}"`);
       notificationJobRoles = ["Sales Manager"];
 
-      // ⚡ OPTIMIZED: Target only active Sales Managers (~21 docs instead of 1,824 full collection scan)
       const staffQuery = await db.collection("STAFF_DETAILS")
         .where("STAFF_JOB_ROLE", "in", ["Sales Manager", "sales manager", "Manager", "manager"])
         .where("STATUS", "==", "ACTIVE")
@@ -359,6 +395,18 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         const staff = doc.data();
         const status = String(staff.STATUS || "").trim().toUpperCase();
         if (status !== "ACTIVE") return;
+
+        // 🛡️ Skip the staff member who initiated this order (New App Versions)
+        if (hasInitiatorId) {
+          const isDocIdMatch = doc.id === initiatorStaffId;
+          const staffFieldId = staff.STAFF_ID ? String(staff.STAFF_ID).trim() : "";
+          const isStaffFieldMatch = staffFieldId && staffFieldId === initiatorStaffId;
+
+          if (isDocIdMatch || isStaffFieldMatch) {
+            console.log(`ℹ️ [backend] Skipping initiator Sales Manager (${doc.id})`);
+            return;
+          }
+        }
 
         const rawRole = String(staff.STAFF_JOB_ROLE || "").trim().toLowerCase();
 
@@ -382,14 +430,12 @@ async function sendPhoneOrderNotificationBackend(req, res) {
       console.log("=======================================================");
       console.log(`👉 [sendPhoneOrderNotificationBackend] BRANCH 4: Default Driver & Salesman`);
       console.log(`🎯 [sendPhoneOrderNotificationBackend] RouteNo: "${routeNo}", RouteId: "${routeId}"`);
-      // Default: Target Driver and Salesman assigned to the route
       notificationJobRoles = ["Driver", "Salesman"];
 
       const cleanRouteNo = String(routeNo || "").trim().toLowerCase();
       const cleanRouteId = String(routeId || "").trim().toLowerCase();
       const routeDigits = cleanRouteNo.replace(/\D/g, "");
 
-      // ⚡ OPTIMIZED: Query by route array in Firestore (~2-10 docs instead of 1,824 full collection scan)
       const routeSearchTerms = Array.from(
         new Set([cleanRouteNo, routeDigits, cleanRouteId, routeNo ? String(routeNo).trim() : ""].filter(Boolean))
       );
@@ -400,7 +446,7 @@ async function sendPhoneOrderNotificationBackend(req, res) {
           .where("STAFF_ROUTE", "array-contains-any", routeSearchTerms)
           .where("STATUS", "==", "ACTIVE")
           .get();
-        console.log(`📖 [sendPhoneOrderNotificationBackend] Queried STAFF_ROUTE for [${routeSearchTerms.join(", ")}] -> Fetched ${staffQuery.docs.length} docs (instead of 1,824)`);
+        console.log(`📖 [sendPhoneOrderNotificationBackend] Queried STAFF_ROUTE for [${routeSearchTerms.join(", ")}] -> Fetched ${staffQuery.docs.length} docs`);
 
         if (staffQuery.empty && cleanRouteId) {
           staffQuery = await db.collection("STAFF_DETAILS")
@@ -423,6 +469,18 @@ async function sendPhoneOrderNotificationBackend(req, res) {
         const staff = doc.data();
         const status = String(staff.STATUS || "").trim().toUpperCase();
         if (status !== "ACTIVE") return;
+
+        // 🛡️ Skip the staff member who initiated this order (New App Versions)
+        if (hasInitiatorId) {
+          const isDocIdMatch = doc.id === initiatorStaffId;
+          const staffFieldId = staff.STAFF_ID ? String(staff.STAFF_ID).trim() : "";
+          const isStaffFieldMatch = staffFieldId && staffFieldId === initiatorStaffId;
+
+          if (isDocIdMatch || isStaffFieldMatch) {
+            console.log(`ℹ️ [backend] Skipping initiator Driver/Salesman (${doc.id})`);
+            return;
+          }
+        }
 
         const rawRole = String(staff.STAFF_JOB_ROLE || "").trim().toLowerCase();
         const isDriverOrSalesman =
@@ -679,14 +737,6 @@ async function sendPhoneOrderNotificationBackend(req, res) {
     return res.status(500).json({ success: false, error: error.message });
   }
 }
-
-
-
-
-
-
-
-
 
 module.exports = {
   sendFcmNotification,
