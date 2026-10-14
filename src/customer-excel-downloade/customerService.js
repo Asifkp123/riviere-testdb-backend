@@ -118,7 +118,8 @@ async function fetchAllCustomersForExcel(params = {}) {
     }
 
     // ── Region ───────────────────────────────────────────────────────────────
-    if (regionQuery && regionQuery.trim() && regionQuery !== 'Region') {
+    if (regionQuery && regionQuery.trim() &&
+        regionQuery.trim() !== 'Region' && regionQuery.trim() !== 'All') {
       query = query.where('REGION', '==', regionQuery.trim());
     }
 
@@ -248,13 +249,35 @@ async function fetchAllCustomersForExcel(params = {}) {
       CustomerReportModel.fromMap(doc.data())
     );
 
+    // ── In-memory: FOC / MFOC filters ──────────────────────────────────────
+    if (foc && foc.trim()) {
+      const f = foc.trim();
+      if (f === 'FOC') {
+        customers = customers.filter(c => Number(c.approvedFocBottles ?? 0) > 0);
+      } else if (f !== 'All') {
+        customers = customers.filter(c => String(c.approvedFocBottles ?? '') === f);
+      }
+    }
+    if (mFoc && mFoc.trim()) {
+      const m = mFoc.trim();
+      if (m === 'MFOC') {
+        customers = customers.filter(c => Number(c.approvedMarketingFocBottles ?? 0) > 0);
+      } else if (m !== 'All') {
+        customers = customers.filter(c => String(c.approvedMarketingFocBottles ?? '') === m);
+      }
+    }
+
     // ── In-memory: text search (queryText) ──────────────────────────────────
     if (queryText && queryText.trim()) {
       const q = queryText.trim().toLowerCase();
       customers = customers.filter(c =>
         (c.customerName?.toLowerCase().includes(q)) ||
         (c.customerId?.toLowerCase().includes(q)) ||
-        (c.customerPhone?.toLowerCase().includes(q))
+        (c.customerCode?.toLowerCase().includes(q)) ||
+        (Array.isArray(c.customerPhoneNumbers)
+          ? c.customerPhoneNumbers.map(String).join(',').toLowerCase().includes(q)
+          : String(c.customerPhoneNumbers || '').toLowerCase().includes(q)) ||
+        (String(c.customerPhone || '').toLowerCase().includes(q))
       );
     }
 
