@@ -1,8 +1,16 @@
 const { bigquery } = require("../bigquery");
 
+//-------------------------------old-----------------------------------------///
+
 // const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.CUSTOMERS_FLAT_VIEW`";
-const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_latest`";
-// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_changelog`";
+// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_latest`";
+// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_hybrid_live`";
+// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_optimized`";
+
+//-------------------------------old-----------------------------------------///
+
+// Clean, fully-featured, 100% real-time hybrid search view:
+const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customers_search_live`";
 
 
 
@@ -365,8 +373,8 @@ async function searchCustomersBigQuery(req, res) {
         APPROVED_FOC_BOTTLES,
         APPROVED_MARKETING_FOC_BOTTLES,
        CUSTOMER_JOINED_DATE,
-        JSON_VALUE(data, '$.ADDED_BY_DATE') AS ADDED_BY_DATE,
-        SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64) AS ADDED_BY_DATE_MILLIS,
+        ADDED_BY_DATE,
+        ADDED_BY_DATE_MILLIS,
         CUSTOMER_PHONE_NUMBERS,
         LATITUDE,
         LONGITUDE,
@@ -411,20 +419,23 @@ async function searchCustomersBigQuery(req, res) {
     const [dataJob] = await bigquery.createQueryJob({ query: dataSql, params });
     const [rows, , dataResp] = await dataJob.getQueryResults();
 
-    const dataBytesProcessed = Number(dataJob.metadata?.statistics?.query?.totalBytesProcessed || 0);
-    const dataBytesBilled = Number(dataJob.metadata?.statistics?.query?.totalBytesBilled || 0);
+    // Fetch fresh completed job metadata to get actual scanned bytes and statistics
+    const [metadata] = await dataJob.getMetadata();
+    const queryStats = metadata?.statistics?.query || metadata?.statistics || {};
+    const dataBytesProcessed = Number(queryStats.totalBytesProcessed || metadata?.statistics?.totalBytesProcessed || 0);
+    const dataBytesBilled = Number(queryStats.totalBytesBilled || metadata?.statistics?.totalBytesBilled || 0);
     const totalBytesProcessed_MB = (dataBytesProcessed / 1024 / 1024).toFixed(4);
     const totalBytesBilled_MB = (dataBytesBilled / 1024 / 1024).toFixed(4);
-    const slotMs = dataJob.metadata?.statistics?.query?.totalSlotMs || "N/A";
-    const isCacheHit = Boolean(dataResp?.cacheHit || dataJob.metadata?.statistics?.query?.cacheHit || dataBytesProcessed === 0);
+    const slotMs = queryStats.totalSlotMs || metadata?.statistics?.totalSlotMs || "N/A";
+    const isCacheHit = Boolean(queryStats.cacheHit || dataResp?.cacheHit);
 
     console.log("📊 [searchCustomersBigQuery] BigQuery MB stats:", {
       totalBytesProcessed: dataBytesProcessed,
-      totalBytesProcessed_MB,
+      totalBytesProcessed_MB: `${totalBytesProcessed_MB} MB`,
       totalBytesBilled: dataBytesBilled,
-      totalBytesBilled_MB,
+      totalBytesBilled_MB: `${totalBytesBilled_MB} MB`,
       slotMs,
-      cached: isCacheHit ? "YES (Served from BigQuery Cache at $0 cost)" : "NO"
+      cached: isCacheHit ? "YES (Served from BigQuery Cache at $0 cost)" : "NO (Live Scanned from BigQuery Storage)"
     });
     console.log("📊 [searchCustomersBigQuery] TOTAL BigQuery MB:", {
       totalBytesProcessed_MB,

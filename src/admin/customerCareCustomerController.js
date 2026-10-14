@@ -1,8 +1,7 @@
 const { bigquery } = require("../bigquery");
 
-// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.CUSTOMERS_FLAT_VIEW`";
-const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_optimized`";
-// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_changelog`";
+// Clean, fully-featured, 100% real-time hybrid search view:
+const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customers_search_live`";
 
 
 
@@ -475,13 +474,18 @@ async function searchCustomersCustomerCareBigQuery(req, res) {
       CANCELLED: parseInt(countRow.CANCEL_COUNT || 0, 10),
     };
 
-    const dataBytes = Number(dataJob.metadata?.statistics?.query?.totalBytesProcessed || 0);
-    const countBytes = Number(countJob.metadata?.statistics?.query?.totalBytesProcessed || 0);
+    const [[dataMetadata], [countMetadata]] = await Promise.all([
+      dataJob.getMetadata(),
+      countJob.getMetadata(),
+    ]);
+
+    const dataBytes = Number(dataMetadata?.statistics?.query?.totalBytesProcessed || dataMetadata?.statistics?.totalBytesProcessed || 0);
+    const countBytes = Number(countMetadata?.statistics?.query?.totalBytesProcessed || countMetadata?.statistics?.totalBytesProcessed || 0);
     const totalBytesProcessed = dataBytes + countBytes;
     const totalBytesProcessed_MB = (totalBytesProcessed / 1024 / 1024).toFixed(4);
 
-    const dataBilled = Number(dataJob.metadata?.statistics?.query?.totalBytesBilled || 0);
-    const countBilled = Number(countJob.metadata?.statistics?.query?.totalBytesBilled || 0);
+    const dataBilled = Number(dataMetadata?.statistics?.query?.totalBytesBilled || dataMetadata?.statistics?.totalBytesBilled || 0);
+    const countBilled = Number(countMetadata?.statistics?.query?.totalBytesBilled || countMetadata?.statistics?.totalBytesBilled || 0);
     const totalBytesBilled = dataBilled + countBilled;
     const totalBytesBilled_MB = (totalBytesBilled / 1024 / 1024).toFixed(4);
 
