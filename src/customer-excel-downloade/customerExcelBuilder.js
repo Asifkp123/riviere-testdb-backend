@@ -67,6 +67,20 @@ function vacationStatusText(value) {
   return '-';
 }
 
+function serviceValue(c) {
+  const days = c.deliveryDay || c.serviceDay;
+  if (Array.isArray(days) && days.length > 0) {
+    return days.filter(Boolean).join(', ');
+  }
+  if (typeof days === 'string' && days.trim()) {
+    return days.trim();
+  }
+  if (c.lastServiceDate) {
+    return fmt(c.lastServiceDate);
+  }
+  return '';
+}
+
 async function buildCustomerDetailsExcel(filterParams = {}) {
   const customers = await fetchAllCustomersForExcel(filterParams);
   console.log(`Total customers fetched => ${customers.length}`);
@@ -134,7 +148,7 @@ async function buildCustomerDetailsExcel(filterParams = {}) {
       (c.email == null ? '' : String(c.email)),
       (c.addedByName == null ? '' : String(c.addedByName)),
       (c.customerCategory == null ? '' : String(c.customerCategory)),
-      fmt(c.lastServiceDate),
+      serviceValue(c),
       Number(c.approvedFocBottles ?? 0),
       Number(c.approvedMarketingFocBottles ?? 0),
       fiveGallonProductValue(c.fiveGallonBottle),
