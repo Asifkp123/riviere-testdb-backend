@@ -1,6 +1,7 @@
 const { bigquery } = require("./bigquery");
 
-const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.CUSTOMERS_FLAT_VIEW`";
+// Pointed to clean real-time hybrid search view
+const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customers_search_live`";
 
 module.exports = async function selectAllCustomersId(req, res) {
   const startTime = Date.now();

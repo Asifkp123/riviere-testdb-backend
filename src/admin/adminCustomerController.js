@@ -12,7 +12,28 @@ const { bigquery } = require("../bigquery");
 // Clean, fully-featured, 100% real-time hybrid search view:
 const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customers_search_live`";
 
+// In-memory LRU cache for search results (TTL: 60 seconds)
+const searchCache = new Map();
+const CACHE_TTL_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
 
+function getSearchCache(key) {
+  const entry = searchCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
+    searchCache.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
+function setSearchCache(key, data) {
+  if (searchCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = searchCache.keys().next().value;
+    searchCache.delete(oldestKey);
+  }
+  searchCache.set(key, { data, timestamp: Date.now() });
+}
 
 /**
  * Controller: Search Customers via BigQuery View
@@ -24,6 +45,14 @@ async function searchCustomersBigQuery(req, res) {
   console.log("🔍 [searchCustomersBigQuery] INCOMING REQUEST");
   console.log("📦 Payload (req.body):", JSON.stringify(req.body, null, 2));
   console.log("=======================================================");
+
+  // Fast In-Memory Cache Check for identical search/filter payloads
+  const cacheKey = JSON.stringify(req.body || {});
+  const cachedResult = getSearchCache(cacheKey);
+  if (cachedResult) {
+    console.log("⚡ [searchCustomersBigQuery] Served from Node.js In-Memory Cache (0 MB / 0ms) [CACHE HIT]");
+    return res.status(200).json(cachedResult);
+  }
 
   try {
     const {
@@ -122,17 +151,17 @@ async function searchCustomersBigQuery(req, res) {
 
       params.cleanQuery = clean;
       params.searchPattern = `%${clean}%`;
+      params.searchIndexQuery = rawQuery;
 
       const searchClauses = [
-        // Name (prefix & substring)
+        // High-Speed BigQuery Search Index (Tokenized index scan on customer_search_idx)
+        `SEARCH((CUSTOMER_NAME, CUSTOMER_PHONE, WHATSAPP_NUMBER, CUSTOMER_CODE, CUSTOMER_ID), @searchIndexQuery)`,
+
+        // Substring & Prefix fallback matching
         `CUSTOMER_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%')`,
         `CUSTOMER_NAME_LOWERCASE LIKE @searchPattern`,
-
-        // Phone & WhatsApp
         `CUSTOMER_PHONE LIKE @searchPattern`,
         `WHATSAPP_NUMBER LIKE @searchPattern`,
-
-        // Customer Code & Customer ID
         `LOWER(CUSTOMER_CODE) LIKE @searchPattern`,
         `LOWER(CUSTOMER_ID) LIKE @searchPattern`
       ];
@@ -141,8 +170,9 @@ async function searchCustomersBigQuery(req, res) {
     }
 
     // ================= 2. FILTERS =================
-    // Region
+    // Region (Dynamic Range Bucket Partitioning for < 10 MB Scans)
     if (rawRegion && rawRegion !== "All" && rawRegion !== "Region" && String(rawRegion).trim() !== "") {
+      conditions.push(`REGION_BUCKET = MOD(ABS(FARM_FINGERPRINT(UPPER(TRIM(@region)))), 100)`);
       conditions.push(`(REGION = @region OR REGION_LOWERCASE = LOWER(@region))`);
       params.region = String(rawRegion).trim();
     }
@@ -465,7 +495,7 @@ async function searchCustomersBigQuery(req, res) {
     }
     console.log("=======================================================\n");
 
-    return res.status(200).json({
+    const responsePayload = {
       success: true,
       totalCount,
       totalPages,
@@ -473,7 +503,11 @@ async function searchCustomersBigQuery(req, res) {
       data: rows,
       customersList: rows,
       results: rows,
-    });
+    };
+
+    setSearchCache(cacheKey, responsePayload);
+
+    return res.status(200).json(responsePayload);
   } catch (error) {
     console.error("❌ [searchCustomersBigQuery] BigQuery Customer Search Error:", error);
     if (!res.headersSent) {
