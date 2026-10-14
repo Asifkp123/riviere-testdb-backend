@@ -1,7 +1,7 @@
 const { bigquery } = require("../bigquery");
 
 // const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.CUSTOMERS_FLAT_VIEW`";
-const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_optimized`";
+const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_latest`";
 // const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_changelog`";
 
 
@@ -378,7 +378,12 @@ async function searchCustomersCustomerCareBigQuery(req, res) {
           ELSE CUSTOMER_STATUS 
         END AS CUSTOMER_STATUS,
         CUSTOMER_STATUS AS STATUS,
-        '' AS INACTIVE_DATE,
+        COALESCE(
+          JSON_VALUE(data, '$.INACTIVE_DATE'),
+          JSON_VALUE(data, '$.INACTIVE_DATE_MILLIS'),
+          JSON_VALUE(data, '$.inactiveDate'),
+          ''
+        ) AS INACTIVE_DATE,
         VACATION_STATUS,
         DND_STATUS,
         ENQUIRY_STATUS,
@@ -401,8 +406,8 @@ async function searchCustomersCustomerCareBigQuery(req, res) {
         APPROVED_FOC_BOTTLES,
         APPROVED_MARKETING_FOC_BOTTLES,
        CUSTOMER_JOINED_DATE,
-        ADDED_BY_DATE,
-        ADDED_BY_DATE_MILLIS,
+        JSON_VALUE(data, '$.ADDED_BY_DATE') AS ADDED_BY_DATE,
+        SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64) AS ADDED_BY_DATE_MILLIS,
         CUSTOMER_PHONE_NUMBERS,
         LATITUDE,
         LONGITUDE,
