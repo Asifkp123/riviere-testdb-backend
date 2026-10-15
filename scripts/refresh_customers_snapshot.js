@@ -24,9 +24,8 @@ async function refreshSnapshot() {
   const [meta] = await bigquery.dataset("CUSTOMERS").table("customers_snapshot_refreshed").getMetadata();
   console.log(`✅ ` + `customers_snapshot_refreshed created with ${meta.numRows} verified customers!`);
 
-  // 3. Replace base table
-  console.log("\n🔄 Step 2: Replacing `customers_snapshot` with fresh partitioned table...");
-  await bigquery.dataset("CUSTOMERS").table("customers_snapshot").delete();
+  // 3. Atomically replace base table (Zero Downtime)
+  console.log("\n🔄 Step 2: Atomically replacing `customers_snapshot` with fresh partitioned table...");
 
   const swapSql = `
     CREATE OR REPLACE TABLE \`riviere-a1ff4.CUSTOMERS.customers_snapshot\`
@@ -161,4 +160,9 @@ async function refreshSnapshot() {
   console.log("🎉 `customers_search_live` view updated with fresh cutoff! Changelog delta is now 0 MB!");
 }
 
-refreshSnapshot().catch(console.error);
+// Run directly if invoked via CLI
+if (require.main === module) {
+  refreshSnapshot().catch(console.error);
+}
+
+module.exports = { refreshSnapshot };

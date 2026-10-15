@@ -32,6 +32,9 @@ const {
 } = require("./notifications/notificationTrigger");
 startNotificationListener();
 
+// Initialize automated daily cron jobs (e.g. Customers BigQuery Snapshot at 03:00 PM UAE Time)
+const { executeCustomerSnapshotRefresh } = require("./cron/customerSnapshotCron");
+
 const todayDeliveryOverview = require("./today_delivery_overview");
 const todayDeliveryOverviewGM = require("./today_delivery_overview_gm");
 const updateFiveGallonStock = require("./stock-update");
@@ -4303,6 +4306,16 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
 // ==================== SEARCH CUSTOMERS (BIGQUERY VIEW) ====================
 app.post("/api/admin/search-customers-bigquery", (req, res) => searchCustomersBigQuery(req, res));
 app.post("/api/customer-care/search-customers-bigquery", (req, res) => searchCustomersCustomerCareBigQuery(req, res));
+
+// ==================== REFRESH CUSTOMERS SNAPSHOT (MANUAL ON-DEMAND TRIGGER) ====================
+app.post("/api/admin/refresh-customers-snapshot", async (req, res) => {
+  try {
+    const result = await executeCustomerSnapshotRefresh("MANUAL_API_TRIGGER");
+    return res.status(result.success ? 200 : 500).json(result);
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
 
 // ==================== SEARCH STAFF (BIGQUERY VIEW) ====================
 app.post("/api/admin/search-staff-bigquery", (req, res) => searchStaffBigQuery(req, res));
