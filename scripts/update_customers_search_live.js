@@ -1,7 +1,7 @@
 const { bigquery } = require("../src/bigquery");
 
 async function updateCustomersSearchLive() {
-  console.log("🚀 Updating `customers_search_live` view with deterministic snapshot cutoff (enables BigQuery Cache & drops scan to ~30 MB)...");
+  console.log("🚀 Updating `customers_search_live` view with deterministic snapshot cutoff, INACTIVE_DATE, and timestamp objects...");
   
   const createHybridLiveViewSql = `
     CREATE OR REPLACE VIEW \`riviere-a1ff4.CUSTOMERS.customers_search_live\` AS
@@ -27,6 +27,20 @@ async function updateCustomersSearchLive() {
         COALESCE(ROUTE_NUMBER, JSON_VALUE(data, '$.ROUTE_NUMBER'), '') AS ROUTE_NUMBER,
         COALESCE(CUSTOMER_CATEGORY, JSON_VALUE(data, '$.CUSTOMER_CATEGORY'), '') AS CUSTOMER_CATEGORY,
         COALESCE(CUSTOMER_STATUS, JSON_VALUE(data, '$.CUSTOMER_STATUS'), '') AS CUSTOMER_STATUS,
+        COALESCE(
+          IF(JSON_VALUE(data, '$.INACTIVE_DATE._seconds') IS NOT NULL,
+             CAST(TIMESTAMP_SECONDS(SAFE_CAST(JSON_VALUE(data, '$.INACTIVE_DATE._seconds') AS INT64)) AS STRING),
+             NULL),
+          IF(JSON_VALUE(data, '$.inactiveDate._seconds') IS NOT NULL,
+             CAST(TIMESTAMP_SECONDS(SAFE_CAST(JSON_VALUE(data, '$.inactiveDate._seconds') AS INT64)) AS STRING),
+             NULL),
+          IF(JSON_VALUE(data, '$.INACTIVE_DATE_MILLIS') IS NOT NULL,
+             CAST(TIMESTAMP_MILLIS(SAFE_CAST(JSON_VALUE(data, '$.INACTIVE_DATE_MILLIS') AS INT64)) AS STRING),
+             NULL),
+          NULLIF(JSON_VALUE(data, '$.INACTIVE_DATE'), ''),
+          NULLIF(JSON_VALUE(data, '$.inactiveDate'), ''),
+          ''
+        ) AS INACTIVE_DATE,
         COALESCE(VACATION_STATUS, JSON_VALUE(data, '$.VACATION_STATUS'), '') AS VACATION_STATUS,
         COALESCE(DND_STATUS, JSON_VALUE(data, '$.DND_STATUS'), '') AS DND_STATUS,
         COALESCE(ENQUIRY_STATUS, JSON_VALUE(data, '$.ENQUIRY_STATUS'), '') AS ENQUIRY_STATUS,
@@ -48,7 +62,24 @@ async function updateCustomersSearchLive() {
         COALESCE(CREDIT_CUSTOMER, JSON_VALUE(data, '$.CREDIT_CUSTOMER'), 'NO') AS CREDIT_CUSTOMER,
         COALESCE(APPROVED_FOC_BOTTLES, JSON_VALUE(data, '$.APPROVED_FOC_BOTTLES'), '0') AS APPROVED_FOC_BOTTLES,
         COALESCE(APPROVED_MARKETING_FOC_BOTTLES, JSON_VALUE(data, '$.APPROVED_MARKETING_FOC_BOTTLES'), '0') AS APPROVED_MARKETING_FOC_BOTTLES,
-        COALESCE(CUSTOMER_JOINED_DATE, JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE'), '') AS CUSTOMER_JOINED_DATE,
+        COALESCE(
+          IF(JSON_VALUE(data, '$.JOINED_DATE._seconds') IS NOT NULL,
+             CAST(TIMESTAMP_SECONDS(SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE._seconds') AS INT64)) AS STRING),
+             NULL),
+          IF(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') IS NOT NULL,
+             CAST(TIMESTAMP_SECONDS(SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') AS INT64)) AS STRING),
+             NULL),
+          IF(JSON_VALUE(data, '$.JOINED_DATE_MILLIS') IS NOT NULL,
+             CAST(TIMESTAMP_MILLIS(SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE_MILLIS') AS INT64)) AS STRING),
+             NULL),
+          IF(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') IS NOT NULL,
+             CAST(TIMESTAMP_MILLIS(SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') AS INT64)) AS STRING),
+             NULL),
+          NULLIF(JSON_VALUE(data, '$.JOINED_DATE'), ''),
+          NULLIF(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE'), ''),
+          CUSTOMER_JOINED_DATE,
+          ''
+        ) AS CUSTOMER_JOINED_DATE,
         COALESCE(JSON_VALUE(data, '$.CURRENT_WEEKLY_CONSUMPTION'), '') AS CURRENT_WEEKLY_CONSUMPTION,
         COALESCE(SAFE_CAST(added_date AS STRING), JSON_VALUE(data, '$.ADDED_BY_DATE'), '') AS ADDED_BY_DATE,
         COALESCE(SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64), ADDED_DATE_MILLIS, 0) AS ADDED_BY_DATE_MILLIS,
@@ -61,11 +92,12 @@ async function updateCustomersSearchLive() {
         COALESCE(NULLIF(SALES_MAN, ''), NULLIF(JSON_VALUE(data, '$.SALES_MAN'), ''), '') AS SALES_MAN,
         COALESCE(NULLIF(SALES_EXECUTIVE, ''), NULLIF(JSON_VALUE(data, '$.SALES_EXECUTIVE'), ''), '') AS SALES_EXECUTIVE,
         COALESCE(ADDED_DATE_MILLIS, SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE_MILLIS') AS INT64), 0) AS ADDED_DATE_MILLIS,
+        MOD(ABS(FARM_FINGERPRINT(UPPER(TRIM(COALESCE(REGION, JSON_VALUE(data, '$.REGION'), ''))))), 100) AS REGION_BUCKET,
         operation,
         2 AS priority,
         ROW_NUMBER() OVER(PARTITION BY document_name ORDER BY timestamp DESC) as rn
       FROM \`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_changelog\`
-      WHERE timestamp >= TIMESTAMP '2026-10-14 05:44:00 UTC'
+      WHERE timestamp >= TIMESTAMP '2026-10-14 10:19:39 UTC'
     ),
     recent_live AS (
       SELECT * EXCEPT(rn) FROM recent_changelog_latest WHERE rn = 1
@@ -75,13 +107,13 @@ async function updateCustomersSearchLive() {
         CUSTOMER_ID, CUSTOMER_CODE, CUSTOMER_NAME, CUSTOMER_NAME_LOWERCASE, CUSTOMER_PHONE, WHATSAPP_NUMBER,
         BUILDING_NAME, BUILDING_NAME_LOWERCASE, BUILDING_NUMBER, BUILDING_ID, BUILDING_LOCATION,
         LOCATION, LOCATION_LOWERCASE, ROOM_NUMBER, FLOOR, REGION, REGION_LOWERCASE, ROUTE_NUMBER,
-        CUSTOMER_CATEGORY, CUSTOMER_STATUS, VACATION_STATUS, DND_STATUS, ENQUIRY_STATUS, FOLLOWUP_STATUS,
+        CUSTOMER_CATEGORY, CUSTOMER_STATUS, INACTIVE_DATE, VACATION_STATUS, DND_STATUS, ENQUIRY_STATUS, FOLLOWUP_STATUS,
         DELIVERY_DAY, CUSTOMER_PRICE, CUSTOMER_TAX_CATEGORY, VAT_AMOUNT, REQUIRED_BOTTLES, DSR_BOTTLES,
         EMAIL_ID, STREET_NAME, MAIN_ROAD, LAND_MARK, REMARKS, SECTION, PET_BOTTLE_CUSTOMER,
         ONE_TIME_CUSTOMER, CREDIT_CUSTOMER, APPROVED_FOC_BOTTLES, APPROVED_MARKETING_FOC_BOTTLES,
         CUSTOMER_JOINED_DATE, CURRENT_WEEKLY_CONSUMPTION, ADDED_BY_DATE, ADDED_BY_DATE_MILLIS,
         CUSTOMER_PHONE_NUMBERS, LATITUDE, LONGITUDE, ADDED_ADMIN_TYPE, ADDED_BY_NAME, ADDED_BY,
-        SALES_MAN, SALES_EXECUTIVE, ADDED_DATE_MILLIS,
+        SALES_MAN, SALES_EXECUTIVE, ADDED_DATE_MILLIS, REGION_BUCKET,
         'INSERT' AS operation,
         1 AS priority
       FROM \`riviere-a1ff4.CUSTOMERS.customers_snapshot\`
@@ -92,13 +124,22 @@ async function updateCustomersSearchLive() {
     )
     SELECT * EXCEPT(priority, operation)
     FROM combined
-    QUALIFY ROW_NUMBER() OVER (PARTITION BY CUSTOMER_ID ORDER BY priority DESC) = 1
+    QUALIFY ROW_NUMBER() OVER (PARTITION BY REGION_BUCKET, CUSTOMER_ID ORDER BY priority DESC) = 1
             AND operation != 'DELETE';
   `;
 
   const [job] = await bigquery.createQueryJob({ query: createHybridLiveViewSql });
   await job.getQueryResults();
-  console.log("✅ `customers_search_live` view updated successfully!");
+  console.log("✅ View `customers_search_live` updated successfully with INACTIVE_DATE!");
 }
 
-updateCustomersSearchLive().catch(console.error);
+module.exports = { updateCustomersSearchLive };
+
+if (require.main === module) {
+  updateCustomersSearchLive()
+    .then(() => process.exit(0))
+    .catch((err) => {
+      console.error("❌ Error updating live view:", err);
+      process.exit(1);
+    });
+}
