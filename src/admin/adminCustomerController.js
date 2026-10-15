@@ -358,8 +358,10 @@ async function searchCustomersBigQuery(req, res) {
       let startMillis = 0;
       let endMillis = 0;
       try {
-        startMillis = new Date(rawStart).getTime();
-        endMillis = new Date(rawEnd).getTime();
+        const s = new Date(rawStart);
+        const e = new Date(rawEnd);
+        startMillis = new Date(Date.UTC(s.getUTCFullYear(), s.getUTCMonth(), s.getUTCDate(), 0, 0, 0, 0)).getTime();
+        endMillis = new Date(Date.UTC(e.getUTCFullYear(), e.getUTCMonth(), e.getUTCDate(), 23, 59, 59, 999)).getTime();
       } catch (err) {
         if (!isNaN(Number(rawStart))) {
           startMillis = Number(rawStart);
@@ -367,7 +369,7 @@ async function searchCustomersBigQuery(req, res) {
         }
       }
       if (startMillis && endMillis) {
-        conditions.push(`ADDED_DATE_MILLIS >= @startMillis AND ADDED_DATE_MILLIS <= @endMillis`);
+        conditions.push(`COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) >= @startMillis AND COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) <= @endMillis`);
         params.startMillis = startMillis;
         params.endMillis = endMillis;
       }
@@ -394,7 +396,7 @@ async function searchCustomersBigQuery(req, res) {
         ROUTE_NUMBER,
         CUSTOMER_CATEGORY,
         CUSTOMER_STATUS,
-        COALESCE(INACTIVE_DATE, '') AS INACTIVE_DATE,
+        '' AS INACTIVE_DATE,
         VACATION_STATUS,
         DND_STATUS,
         ENQUIRY_STATUS,
@@ -416,7 +418,13 @@ async function searchCustomersBigQuery(req, res) {
         CREDIT_CUSTOMER,
         APPROVED_FOC_BOTTLES,
         APPROVED_MARKETING_FOC_BOTTLES,
-       COALESCE(CUSTOMER_JOINED_DATE, '') AS CUSTOMER_JOINED_DATE,
+        COALESCE(
+          NULLIF(CUSTOMER_JOINED_DATE, ''),
+          NULLIF(ADDED_BY_DATE, ''),
+          NULLIF(CAST(NULLIF(ADDED_BY_DATE_MILLIS, 0) AS STRING), ''),
+          NULLIF(CAST(NULLIF(ADDED_DATE_MILLIS, 0) AS STRING), ''),
+          ''
+        ) AS CUSTOMER_JOINED_DATE,
         ADDED_BY_DATE,
         ADDED_BY_DATE_MILLIS,
         CUSTOMER_PHONE_NUMBERS,
@@ -427,7 +435,7 @@ async function searchCustomersBigQuery(req, res) {
         COALESCE(NULLIF(ADDED_BY, ''), NULLIF(ADDED_BY_NAME, ''), '') AS ADDED_BY,
         COALESCE(NULLIF(SALES_MAN, ''), NULLIF(ADDED_BY_NAME, ''), '') AS SALES_MAN,
         COALESCE(NULLIF(SALES_EXECUTIVE, ''), NULLIF(ADDED_BY_NAME, ''), '') AS SALES_EXECUTIVE,
-        ADDED_DATE_MILLIS AS ADDED_DATE,
+        COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) AS ADDED_DATE,
         COUNT(1) OVER() AS TOTAL_RECORDS_COUNT
       FROM ${VIEW_REF}
       ${whereClause}
@@ -439,8 +447,8 @@ async function searchCustomersBigQuery(req, res) {
             WHEN CUSTOMER_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%') THEN 3
             ELSE 4 
           END ASC,
-          ADDED_DATE_MILLIS DESC
-      ` : 'ORDER BY ADDED_DATE_MILLIS DESC'}
+          COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) DESC
+      ` : 'ORDER BY COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) DESC'}
       LIMIT @limitInt OFFSET @offsetInt
     `;
 
