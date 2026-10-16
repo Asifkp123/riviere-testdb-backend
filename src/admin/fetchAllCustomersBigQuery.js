@@ -166,25 +166,44 @@ async function fetchAllCustomersBigQuery(params = {}) {
     queryParams.routeNumber = String(rawRoute).trim();
   }
 
-  // 4. Customer Category
-  if (rawCategory && rawCategory !== "All" && rawCategory !== "Customer Category" && rawCategory !== "Customer Type" && String(rawCategory).trim() !== "") {
-    conditions.push(`(
-      LOWER(CUSTOMER_CATEGORY) = LOWER(@customerCategory)
-      OR LOWER(CUSTOMER_CATEGORY) LIKE CONCAT('%', LOWER(@customerCategory), '%')
-    )`);
-    queryParams.customerCategory = String(rawCategory).trim();
-  }
-
-  // 5. Customer Type (Pet Bottle / Credit / One Time)
-  if (rawType && rawType !== "All" && rawType !== "Customer Type" && String(rawType).trim() !== "") {
-    const typeStr = String(rawType).trim();
-    if (typeStr === 'Pet Bottle Customer') {
-      conditions.push(`UPPER(COALESCE(PET_BOTTLE_CUSTOMER, 'NO')) = 'YES'`);
-    } else if (typeStr === 'Credit Customer') {
-      conditions.push(`UPPER(COALESCE(CREDIT_CUSTOMER, 'NO')) = 'YES'`);
-    } else if (typeStr === 'One Time Customer') {
-      conditions.push(`UPPER(COALESCE(ONE_TIME_CUSTOMER, 'NO')) = 'YES'`);
+  // 4. Customer Category & Customer Type
+  const applyCategoryOrTypeFilter = (val, paramKey = 'customerCategory') => {
+    if (!val || val === "All" || val === "Customer Category" || val === "Customer Type" || String(val).trim() === "") {
+      return;
     }
+    const str = String(val).trim();
+    const strLower = str.toLowerCase();
+
+    if (str === 'Pet Bottle Customer') {
+      conditions.push(`UPPER(COALESCE(PET_BOTTLE_CUSTOMER, 'NO')) = 'YES'`);
+    } else if (str === 'Credit Customer') {
+      conditions.push(`(UPPER(COALESCE(CREDIT_CUSTOMER, 'NO')) = 'YES' OR LOWER(CUSTOMER_CATEGORY) LIKE '%credit%')`);
+    } else if (str === 'One Time Customer' || str === 'One - time Customer' || strLower.includes('one time') || strLower.includes('one - time')) {
+      conditions.push(`(UPPER(COALESCE(ONE_TIME_CUSTOMER, 'NO')) = 'YES' OR LOWER(CUSTOMER_CATEGORY) LIKE '%one%time%')`);
+    } else if (strLower.includes('corporate')) {
+      conditions.push(`LOWER(CUSTOMER_CATEGORY) LIKE '%corporate%'`);
+    } else if (strLower.includes('residen')) {
+      conditions.push(`LOWER(CUSTOMER_CATEGORY) LIKE '%residen%'`);
+    } else if (strLower.includes('camp')) {
+      conditions.push(`LOWER(CUSTOMER_CATEGORY) LIKE '%camp%'`);
+    } else if (strLower.includes('watch')) {
+      conditions.push(`LOWER(CUSTOMER_CATEGORY) LIKE '%watch%'`);
+    } else if (strLower.includes('shop')) {
+      conditions.push(`LOWER(CUSTOMER_CATEGORY) LIKE '%shop%'`);
+    } else {
+      conditions.push(`(
+        LOWER(CUSTOMER_CATEGORY) = LOWER(@${paramKey})
+        OR LOWER(CUSTOMER_CATEGORY) LIKE CONCAT('%', LOWER(@${paramKey}), '%')
+      )`);
+      queryParams[paramKey] = str;
+    }
+  };
+
+  if (rawCategory) {
+    applyCategoryOrTypeFilter(rawCategory, 'customerCategory');
+  }
+  if (rawType && rawType !== rawCategory) {
+    applyCategoryOrTypeFilter(rawType, 'customerTypeVal');
   }
 
   // 6. Customer Status (Full status logic including Vacation & Cancelled)
@@ -224,8 +243,19 @@ async function fetchAllCustomersBigQuery(params = {}) {
 
   // 10. Staff Type
   if (rawStaffType && rawStaffType !== "All" && rawStaffType !== "Staff Type" && String(rawStaffType).trim() !== "") {
-    conditions.push(`LOWER(ADDED_ADMIN_TYPE) = LOWER(@staffType)`);
+    const cleanStaffType = String(rawStaffType).replace(/[\s_-]+/g, "").toLowerCase();
+    const staffTypeCondition = `(
+      LOWER(ADDED_ADMIN_TYPE) = LOWER(@staffType)
+      OR LOWER(ADDED_ADMIN_TYPE) = LOWER(@cleanStaffType)
+      OR REGEXP_REPLACE(LOWER(COALESCE(ADDED_ADMIN_TYPE, '')), r'[\\s_-]+', '') = @cleanStaffType
+    )`;
+    if (rawAddedBy && rawAddedBy !== "All" && String(rawAddedBy).trim() !== "") {
+      conditions.push(`(${staffTypeCondition} OR ADDED_ADMIN_TYPE IS NULL OR TRIM(ADDED_ADMIN_TYPE) = '')`);
+    } else {
+      conditions.push(staffTypeCondition);
+    }
     queryParams.staffType = String(rawStaffType).trim();
+    queryParams.cleanStaffType = cleanStaffType;
   }
 
   // 11. Added By / Sales Executive / Sales Man

@@ -222,8 +222,19 @@ async function fetchExistingCustomersBigQuery(params = {}) {
 
   // 9. Staff Type
   if (rawStaffType && rawStaffType !== "All" && rawStaffType !== "Staff Type" && String(rawStaffType).trim() !== "") {
-    conditions.push(`LOWER(ADDED_ADMIN_TYPE) = LOWER(@staffType)`);
+    const cleanStaffType = String(rawStaffType).replace(/[\s_-]+/g, "").toLowerCase();
+    const staffTypeCondition = `(
+      LOWER(ADDED_ADMIN_TYPE) = LOWER(@staffType)
+      OR LOWER(ADDED_ADMIN_TYPE) = LOWER(@cleanStaffType)
+      OR REGEXP_REPLACE(LOWER(COALESCE(ADDED_ADMIN_TYPE, '')), r'[\\s_-]+', '') = @cleanStaffType
+    )`;
+    if (rawAddedBy && rawAddedBy !== "All" && String(rawAddedBy).trim() !== "") {
+      conditions.push(`(${staffTypeCondition} OR ADDED_ADMIN_TYPE IS NULL OR TRIM(ADDED_ADMIN_TYPE) = '')`);
+    } else {
+      conditions.push(staffTypeCondition);
+    }
     queryParams.staffType = String(rawStaffType).trim();
+    queryParams.cleanStaffType = cleanStaffType;
   }
 
   // 10. Staff Name / Sales Executive / Sales Man
