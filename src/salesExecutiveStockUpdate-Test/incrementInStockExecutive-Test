@@ -21,6 +21,7 @@ function getTodayRange() {
 // 1) incrementInStockExecutiveCore
 // ═══════════════════════════════════════════════════════════════════════
 async function incrementInStockExecutiveTest(req, res) {
+    console.log("🚀🚀 TEST FUNCTION VERSION-SKIP-V2 STARTED 🚀🚀");
   const body = req.body || {};
   const {
     transferToExecutiveId,
@@ -410,7 +411,11 @@ function getUAEDateString() {
     // LOADED stock processing
     for (const d of loadedSnapshot.docs) {
       const data = d.data();
-      const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+      
+  // ⭐ NEW: Rejected skip
+  if ((data["REJECTED_DATE"] ?? "") !== "" || (data["REJECTED_BY_ID"] ?? "") !== "") continue;
+
+  const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
       if (currentFilledBottleId !== "") {
         loadedStock[currentFilledBottleId] = (loadedStock[currentFilledBottleId] ?? 0) + filledQty;
@@ -433,10 +438,16 @@ function getUAEDateString() {
     }
 
     for (const d of unloadedSnapshot.docs) {
-      console.log(`Unloaded documentddddddddddd: ${d.id}, Data: ${JSON.stringify(d.data())}`);
-      const data = d.data();
-      const transferId = data["TRANSFER_ID"];
-      const transferStatus = data["TRANSFER_STATUS"] ?? "";
+  console.log(`Unloaded documentddddddddddd: ${d.id}, Data: ${JSON.stringify(d.data())}`);
+  const data = d.data();
+
+  if ((data["REJECTED_DATE"] ?? "") !== "" || (data["REJECTED_BY_ID"] ?? "") !== "") {
+    console.log(`Skipping REJECTED unloaded doc: ${d.id}`);
+    continue;
+  }
+
+  const transferId = data["TRANSFER_ID"];
+  const transferStatus = data["TRANSFER_STATUS"] ?? "";
       console.log(`Transfer Statussssssssssssssssssssssss: ${transferStatus}`);
       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
@@ -482,7 +493,10 @@ function getUAEDateString() {
     // SENT stock processing
     for (const d of sentSnapshot.docs) {
       const data = d.data();
-      const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+       // ⭐ NEW: Rejected skip
+  if ((data["REJECTED_DATE"] ?? "") !== "" || (data["REJECTED_BY_ID"] ?? "") !== "") continue;
+
+  const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
       if (currentFilledBottleId !== "") {
         sentStock[currentFilledBottleId] = (sentStock[currentFilledBottleId] ?? 0) + filledQty;
