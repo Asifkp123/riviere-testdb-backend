@@ -7,10 +7,10 @@ async function refreshSnapshot() {
   const currentUtcTimestamp = new Date().toISOString().replace("T", " ").replace("Z", "").slice(0, 19) + " UTC";
   console.log(`⏱️ Setting new snapshot cutoff timestamp: ${currentUtcTimestamp}`);
 
-  // 2. Create new partitioned snapshot from current live view
-  console.log("\n📦 Step 1: Baking all latest customers into `customers_snapshot_refreshed`...");
+  // 2. Atomically bake all latest customers directly into customers_snapshot
+  console.log("\n📦 Step 1: Atomically baking all latest customers into `customers_snapshot`...");
   const createSql = `
-    CREATE OR REPLACE TABLE \`riviere-a1ff4.CUSTOMERS.customers_snapshot_refreshed\`
+    CREATE OR REPLACE TABLE \`riviere-a1ff4.CUSTOMERS.customers_snapshot\`
     PARTITION BY RANGE_BUCKET(REGION_BUCKET, GENERATE_ARRAY(0, 100, 1))
     CLUSTER BY ROUTE_NUMBER, CUSTOMER_STATUS, CUSTOMER_CATEGORY
     AS
@@ -21,25 +21,8 @@ async function refreshSnapshot() {
   const [j1] = await bigquery.createQueryJob({ query: createSql });
   await j1.getQueryResults();
 
-  const [meta] = await bigquery.dataset("CUSTOMERS").table("customers_snapshot_refreshed").getMetadata();
-  console.log(`✅ ` + `customers_snapshot_refreshed created with ${meta.numRows} verified customers!`);
-
-  // 3. Atomically replace base table (Zero Downtime)
-  console.log("\n🔄 Step 2: Atomically replacing `customers_snapshot` with fresh partitioned table...");
-
-  const swapSql = `
-    CREATE OR REPLACE TABLE \`riviere-a1ff4.CUSTOMERS.customers_snapshot\`
-    PARTITION BY RANGE_BUCKET(REGION_BUCKET, GENERATE_ARRAY(0, 100, 1))
-    CLUSTER BY ROUTE_NUMBER, CUSTOMER_STATUS, CUSTOMER_CATEGORY
-    AS
-    SELECT * FROM \`riviere-a1ff4.CUSTOMERS.customers_snapshot_refreshed\`;
-  `;
-  const [j2] = await bigquery.createQueryJob({ query: swapSql });
-  await j2.getQueryResults();
-
-  // Clean up refreshed temp table
-  await bigquery.dataset("CUSTOMERS").table("customers_snapshot_refreshed").delete();
-  console.log("✅ `customers_snapshot` successfully replaced!");
+  const [meta] = await bigquery.dataset("CUSTOMERS").table("customers_snapshot").getMetadata();
+  console.log(`✅ customers_snapshot updated with ${meta.numRows} verified customers!`);
 
   // 4. Re-apply BigQuery Search Index
   console.log("\n🔍 Step 3: Re-applying Search Index `customer_search_idx`...");
