@@ -147,5 +147,6 @@ function buildEnquiryModel(map, docId) {
         ORDER_STATUS: map.ORDER_STATUS ?? "",
         PET_BOTTLE_CUSTOMER: map.PET_BOTTLE_CUSTOMER ?? "",
         IS_NEW_CUSTOMER_ENQUIRY: map.IS_NEW_CUSTOMER_ENQUIRY ?? "",
+        CUSTOMER_CODE: (map.CUSTOMER_CODE ?? "").toString(),
     };
 }
