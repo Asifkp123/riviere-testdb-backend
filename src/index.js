@@ -3206,12 +3206,12 @@ const server =
         "Customer Category",
         "Customer Type",
         "Customer Name",
-        "Customer ID",
+        "Customer Code/ID",
         "Phone Number",
         "Email",
         "Service Day",
         "DSR Bottles",
-        "Address",
+        "Location",
         "Building Name",
         "Building Number",
         "Floor",
@@ -3293,7 +3293,7 @@ const server =
           pickStr(item, ["CUSTOMER_CATEGORY", "customerCategory", "customerType"]),
           determinedCustType,
           pickStr(item, ["CUSTOMER_NAME", "customerName"]),
-          pickStr(item, ["CUSTOMER_ID", "customerId", "objectID"]),
+          pickStr(item, ["CUSTOMER_CODE", "customerCode"]) || pickStr(item, ["CUSTOMER_ID", "customerId", "objectID"]),
           pickStr(item, ["CUSTOMER_PHONE", "customerPhone"]),
           pickStr(item, ["EMAIL_ID", "customerEmail"]),
           Array.isArray(item["DELIVERY_DAY"]) ? item["DELIVERY_DAY"].join(", ") : pickStr(item, ["DELIVERY_DAY", "serviceDay"]),
@@ -4145,7 +4145,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       "Customer Joined Date",
       "Customer Type",
       "Customer Name",
-      "Customer Code",
+      "Customer Code/ID",
       "Phone Number",
       "Service Day",
       "Customer Price",
@@ -5520,7 +5520,7 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
       "Route",
       "Customer Type",
       "Customer Name",
-      "Customer Code",
+      "Customer Code/ID",
       "Phone Number",
       "Service Day",
       "DSR Bottles",
@@ -5531,8 +5531,8 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
       "Building Number",
       "Floor",
       "Room Number",
-      "Sales Executive",
       "Active Date",
+      "Added By",
       "Deposit Gallon Bottle",
       "Facility Gallon Bottle",
       "Facility Hot & Cool Dispenser",
@@ -5566,7 +5566,7 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
       const hotCoolCount = pickNum(c, ["HOT_AND_COOL_DISPENSER_COUNT", "hotAndCoolDispenserCount"]) || pickNum(fiveGallon, ["HOT_AND_COOL_DISPENSOR", "HOT_AND_COOL_DISPENSER"]);
 
       const activeDateRaw = c.ADDED_DATE || c.ADDED_BY_DATE || c.ADDED_DATE_MILLIS || c.ADDED_BY_DATE_MILLIS;
-      const staff = pickStr(c, ["SALES_EXECUTIVE", "salesExecutive", "salesexecutive", "ADDED_BY_NAME", "addedByName", "SALESMAN", "salesman"]);
+      const addedBy = pickStr(c, ["ADDED_BY_NAME", "addedByName", "ADDED_BY", "addedBy", "SALESMAN", "salesman", "SALES_MAN", "salesMan", "SALES_EXECUTIVE", "salesExecutive"]);
 
       const address = pickStr(c, ["LOCATION", "location", "ADDRESS", "address", "STREET_NAME", "street"]);
 
@@ -5587,8 +5587,8 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
         pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]),
         pickStr(c, ["FLOOR", "floor"]),
         pickStr(c, ["ROOM_NUMBER", "roomNumber", "room"]),
-        staff,
         fmtDate(activeDateRaw),
+        addedBy,
         String(depositCount),
         String(facilityCount),
         String(hotCoolCount),
