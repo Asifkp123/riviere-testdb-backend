@@ -55,63 +55,75 @@ async function searchCustomersBigQuery(req, res) {
   }
 
   try {
-    const {
-      queryText = "",
-      searchTerm,
-      query,
-      region,
-      regionQuery,
-      routeNumber,
-      route,
-      routeQuery,
-      customerCategory,
-      customerCategoryQuery,
-      customerType,
-      customerTypeQuery,
-      serviceDay,
-      serviceDayQuery,
-      customerStatus,
-      status,
-      statusQuery,
-      buildingName,
-      building,
-      buildingNumber,
-      customerLocation,
-      location,
-      staffType,
-      staffTypeQuery,
-      salesMan,
-      salesManQuery,
-      salesExecutive,
-      salesExecutiveQuery,
-      addedByName,
-      addedBy,
-      staffId,
-      staff,
-      section,
-      customerPrice,
-      price,
-      vatCategory,
-      customerVatCategory,
-      taxCategory,
-      foc,
-      focQty,
-      mFoc,
-      mfoc,
-      mFocQty,
-      fromPetBottle,
-      fromPetBottleFoc,
-      petBottleFocQty,
-      fromWhere,
-      dsrBottles,
-      dsrBottlesQuery,
-      startDate,
-      fromDate,
-      endDate,
-      toDate,
-      page = 0,
-      pageSize = 20,
+      const {
+        queryText = "",
+        searchTerm,
+        query,
+        region,
+        regionQuery,
+        routeNumber,
+        route,
+        routeQuery,
+        customerCategory,
+        customerCategoryQuery,
+        customerType,
+        customerTypeQuery,
+        serviceDay,
+        serviceDayQuery,
+        customerStatus,
+        status,
+        statusQuery,
+        buildingName,
+        building,
+        buildingNumber,
+        customerLocation,
+        location,
+        staffType,
+        staffTypeQuery,
+        salesMan,
+        salesManQuery,
+        salesExecutive,
+        salesExecutiveQuery,
+        addedByName,
+        addedBy,
+        staffId,
+        staff,
+        section,
+        customerPrice,
+        price,
+        vatCategory,
+        customerVatCategory,
+        taxCategory,
+        foc,
+        focQty,
+        mFoc,
+        mfoc,
+        mFocQty,
+        fromPetBottle,
+        fromPetBottleFoc,
+        petBottleFocQty,
+        fromWhere,
+        dsrBottles,
+        dsrBottlesQuery,
+        startDate,
+        fromDate,
+        endDate,
+        toDate,
+        page = 0,
+        pageSize = 20,
+          floor,
+      floorNumber,
+      room,
+      roomNumber,
+      streetName,
+      street,
+      mainRoad,
+      landmark,
+      landMark,
+      email,
+      emailId,
     } = req.body;
+
 
     const rawQueryText = queryText || searchTerm || query || "";
     const rawRegion = region || regionQuery || "";
@@ -137,6 +149,13 @@ async function searchCustomersBigQuery(req, res) {
     const rawStart = startDate || fromDate;
     const rawEnd = endDate || toDate;
 
+    const rawFloor = floor || floorNumber || "";
+    const rawRoom = room || roomNumber || "";
+    const rawStreet = streetName || street || "";
+    const rawMainRoad = mainRoad || "";
+    const rawLandmark = landmark || landMark || "";
+    const rawEmail = email || emailId || "";
+
     const pageInt = Math.max(0, parseInt(page, 10) || 0);
     const limitInt = Math.max(1, parseInt(pageSize, 10) || 20);
     const offsetInt = pageInt * limitInt;
@@ -153,18 +172,17 @@ async function searchCustomersBigQuery(req, res) {
       params.searchPattern = `%${clean}%`;
       params.searchIndexQuery = rawQuery;
 
-      const searchClauses = [
-        // High-Speed BigQuery Search Index (Tokenized index scan on customer_search_idx)
+            const searchClauses = [
         `SEARCH((CUSTOMER_NAME, CUSTOMER_PHONE, WHATSAPP_NUMBER, CUSTOMER_CODE, CUSTOMER_ID), @searchIndexQuery)`,
-
-        // Substring & Prefix fallback matching
         `CUSTOMER_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%')`,
         `CUSTOMER_NAME_LOWERCASE LIKE @searchPattern`,
         `CUSTOMER_PHONE LIKE @searchPattern`,
         `WHATSAPP_NUMBER LIKE @searchPattern`,
         `LOWER(CUSTOMER_CODE) LIKE @searchPattern`,
-        `LOWER(CUSTOMER_ID) LIKE @searchPattern`
+        `LOWER(CUSTOMER_ID) LIKE @searchPattern`,
+        `LOWER(EMAIL_ID) LIKE @searchPattern` // 👈 ADD THIS LINE
       ];
+
 
       conditions.push(`(${searchClauses.join(" OR ")})`);
     }
@@ -353,6 +371,36 @@ async function searchCustomersBigQuery(req, res) {
       conditions.push(`UPPER(COALESCE(CALL_TYPE, '')) = 'EXISTING CUSTOMER'`);
     }
 
+     if (rawFloor && String(rawFloor).trim() !== "") {
+      conditions.push(`LOWER(FLOOR) = LOWER(@floor)`);
+      params.floor = String(rawFloor).trim();
+    }
+    // Room Number
+    if (rawRoom && String(rawRoom).trim() !== "") {
+      conditions.push(`LOWER(ROOM_NUMBER) = LOWER(@room)`);
+      params.room = String(rawRoom).trim();
+    }
+    // Street Name (Substring match)
+    if (rawStreet && String(rawStreet).trim() !== "") {
+      conditions.push(`LOWER(STREET_NAME) LIKE CONCAT('%', LOWER(@street), '%')`);
+      params.street = String(rawStreet).trim();
+    }
+    // Main Road (Substring match)
+    if (rawMainRoad && String(rawMainRoad).trim() !== "") {
+      conditions.push(`LOWER(MAIN_ROAD) LIKE CONCAT('%', LOWER(@mainRoad), '%')`);
+      params.mainRoad = String(rawMainRoad).trim();
+    }
+    // Landmark (Substring match)
+    if (rawLandmark && String(rawLandmark).trim() !== "") {
+      conditions.push(`LOWER(LAND_MARK) LIKE CONCAT('%', LOWER(@landmark), '%')`);
+      params.landmark = String(rawLandmark).trim();
+    }
+    // Email ID
+    if (rawEmail && String(rawEmail).trim() !== "") {
+      conditions.push(`LOWER(EMAIL_ID) = LOWER(@email)`);
+      params.email = String(rawEmail).trim();
+    }
+
     // Date Range (uses ADDED_DATE_MILLIS)
     if (rawStart && rawEnd) {
       let startMillis = 0;
@@ -394,7 +442,7 @@ async function searchCustomersBigQuery(req, res) {
         ROUTE_NUMBER,
         CUSTOMER_CATEGORY,
         CUSTOMER_STATUS,
-        COALESCE(INACTIVE_DATE, '') AS INACTIVE_DATE,
+        '' AS INACTIVE_DATE,
         VACATION_STATUS,
         DND_STATUS,
         ENQUIRY_STATUS,
