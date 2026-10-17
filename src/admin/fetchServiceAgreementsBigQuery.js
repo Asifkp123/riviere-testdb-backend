@@ -56,6 +56,8 @@ function setAgreementCache(key, data) {
  * @param {string} [params.routeNumber]
  * @param {string} [params.productName]
  * @param {string} [params.staffType]
+ * @param {string} [params.addedByStaffType]
+ * @param {string} [params.addedByStaff]
  * @param {string} [params.serviceAgreementType]
  * @param {string} [params.searchText] - Full-text search term
  * @param {number|string} [params.page] - 0-indexed page number
@@ -73,6 +75,8 @@ async function fetchServiceAgreementsBigQuery({
     routeNumber,
     productName,
     staffType,
+    addedByStaffType,
+    addedByStaff,
     serviceAgreementType,
     searchText,
     page = 0,
@@ -93,6 +97,8 @@ async function fetchServiceAgreementsBigQuery({
         routeNumber,
         productName,
         staffType,
+        addedByStaffType,
+        addedByStaff,
         serviceAgreementType,
         searchText,
         page,
@@ -113,6 +119,8 @@ async function fetchServiceAgreementsBigQuery({
         routeNumber,
         productName,
         staffType,
+        addedByStaffType,
+        addedByStaff,
         serviceAgreementType,
         searchText,
         page,
@@ -202,6 +210,16 @@ async function fetchServiceAgreementsBigQuery({
         queryParams.staffType = staffType.trim();
     }
 
+    if (addedByStaff && addedByStaff !== "Added By Staff" && addedByStaff !== "Select Staff" && addedByStaff !== "All" && addedByStaff.trim().length > 0) {
+        dynamicFilters += " AND LOWER(COALESCE(JSON_VALUE(raw_data, '$.REFERAL_BY_NAME'), JSON_VALUE(raw_data, '$.referalByName'), JSON_VALUE(raw_data, '$.REFERRAL_BY_NAME'), '')) = LOWER(@addedByStaff)";
+        queryParams.addedByStaff = addedByStaff.trim();
+    }
+
+    if (addedByStaffType && addedByStaffType !== "Staff Type" && addedByStaffType !== "All" && addedByStaffType.trim().length > 0) {
+        dynamicFilters += " AND LOWER(COALESCE(JSON_VALUE(raw_data, '$.REFERAL_BY_STAFF_TYPE'), JSON_VALUE(raw_data, '$.referalByStaffType'), JSON_VALUE(raw_data, '$.REFERRAL_BY_STAFF_TYPE'), '')) = LOWER(@addedByStaffType)";
+        queryParams.addedByStaffType = addedByStaffType.trim();
+    }
+
     if (serviceDayQuery && serviceDayQuery !== "Service Day" && serviceDayQuery.trim().length > 0) {
         dynamicFilters += " AND @serviceDayQuery IN UNNEST(DELIVERY_DAY)";
         queryParams.serviceDayQuery = serviceDayQuery.trim();
@@ -221,6 +239,7 @@ async function fetchServiceAgreementsBigQuery({
             OR LOWER(BUILDING_NAME) LIKE CONCAT('%', @cleanSearch, '%')
             OR LOWER(STREET) LIKE CONCAT('%', @cleanSearch, '%')
             OR LOWER(CANCELLED_REMARKS) LIKE CONCAT('%', @cleanSearch, '%')
+            OR LOWER(COALESCE(JSON_VALUE(raw_data, '$.REFERAL_BY_NAME'), '')) LIKE CONCAT('%', @cleanSearch, '%')
             OR document_id = @searchTerm
         )`;
         queryParams.searchIndexQuery = searchTerm;
