@@ -32,8 +32,10 @@ const {
 } = require("./notifications/notificationTrigger");
 startNotificationListener();
 
-// Initialize automated daily cron jobs (e.g. Customers BigQuery Snapshot at 03:00 PM UAE Time)
+// Initialize automated daily cron jobs (e.g. Customers, Service Agreements & Bills BigQuery Snapshots at 03:00-03:10 PM UAE Time)
 const { executeCustomerSnapshotRefresh } = require("./cron/customerSnapshotCron");
+const { executeServiceAgreementSnapshotRefresh } = require("./cron/serviceAgreementSnapshotCron");
+const { executeBillsSnapshotRefresh } = require("./cron/billsSnapshotCron");
 
 const todayDeliveryOverview = require("./today_delivery_overview");
 const todayDeliveryOverviewGM = require("./today_delivery_overview_gm");
@@ -3023,6 +3025,36 @@ app.post("/api/gm/price-request-report-bigquery", async (req, res) => {
   }
 });
 
+app.post("/api/admin/refresh-customers-snapshot", async (req, res) => {
+  try {
+    const result = await executeCustomerSnapshotRefresh("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing customers snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/refresh-service-agreements-snapshot", async (req, res) => {
+  try {
+    const result = await executeServiceAgreementSnapshotRefresh("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing service agreements snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/refresh-bills-snapshot", async (req, res) => {
+  try {
+    const result = await executeBillsSnapshotRefresh("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing bills snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 app.get("/api/admin/service-agreements-report-bigquery", async (req, res) => {
   try {
     const {
@@ -3066,6 +3098,7 @@ app.get("/api/admin/service-agreements-report-bigquery", async (req, res) => {
       totalPages: result.totalPages,
       currentPage: result.currentPage,
       pageSize: result.pageSize,
+      bigQueryStats: result.bigQueryStats,
     });
   } catch (error) {
     console.error("Error in service agreements report BigQuery:", error);
