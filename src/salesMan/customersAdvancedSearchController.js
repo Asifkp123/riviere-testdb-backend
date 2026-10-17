@@ -31,15 +31,9 @@ function setSearchCache(key, data) {
  * Route: POST /api/salesman/customers-advanced-search
  */
 async function customersAdvancedSearch(req, res) {
-  const startTime = Date.now();
-  
-  console.log(" 🔍 [customersAdvancedSearch] INCOMING REQUESTPayload (req.body):", JSON.stringify(req.body, null, 2));
-  
-
   const cacheKey = JSON.stringify(req.body || {});
   const cachedResult = getSearchCache(cacheKey);
   if (cachedResult) {
-    console.log("⚡ [customersAdvancedSearch] Served from In-Memory Cache [CACHE HIT]");
     return res.status(200).json(cachedResult);
   }
 
@@ -66,6 +60,7 @@ async function customersAdvancedSearch(req, res) {
       fromWhere,
       page = 0,
       pageSize = 50,
+      limit,
     } = req.body || {};
 
     const rawRegion = region || regionQuery || "";
@@ -84,7 +79,7 @@ async function customersAdvancedSearch(req, res) {
         : null);
 
     const pageInt = Math.max(0, parseInt(page, 10) || 0);
-    const limitInt = Math.max(1, parseInt(pageSize, 10) || 50);
+    const limitInt = Math.max(1, parseInt(pageSize || limit || req.body?.pageSize || req.body?.limit || 50, 10) || 50);
     const offsetInt = pageInt * limitInt;
 
     const conditions = [];
@@ -208,7 +203,7 @@ async function customersAdvancedSearch(req, res) {
         COUNT(1) OVER() AS TOTAL_RECORDS_COUNT
       FROM ${VIEW_REF}
       ${whereClause}
-      ORDER BY COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) DESC
+      ORDER BY COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) DESC, CUSTOMER_ID DESC
       LIMIT @limitInt OFFSET @offsetInt
     `;
 
@@ -229,16 +224,15 @@ async function customersAdvancedSearch(req, res) {
       totalCount = parseInt(rows[0].TOTAL_RECORDS_COUNT, 10) || 0;
     }
 
-    const totalPages = Math.ceil(totalCount / limitInt) || 1;
-    const duration = Date.now() - startTime;
-
-    console.log(`⏱️ [customersAdvancedSearch] ${duration}ms | Total: ${totalCount} | Rows: ${rows.length} | Pages: ${totalPages}`);
+    const totalPages = totalCount > 0 ? Math.ceil(totalCount / limitInt) : 0;
 
     const responsePayload = {
       success: true,
       totalCount,
       totalPages,
       currentPage: pageInt,
+      pageSize: limitInt,
+      limit: limitInt,
       data: rows,
       customersList: rows,
       results: rows,
