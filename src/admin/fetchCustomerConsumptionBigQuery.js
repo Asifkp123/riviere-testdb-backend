@@ -98,6 +98,8 @@ async function fetchCustomerConsumptionBigQuery({
     serviceDay,
     staffType,
     staffName,
+    addedByStaffType,
+    addedByStaff,
     consumptionStatus,
     consumptionBottle,
     dsrBottles,
@@ -137,6 +139,8 @@ async function fetchCustomerConsumptionBigQuery({
         serviceDay,
         staffType,
         staffName,
+        addedByStaffType,
+        addedByStaff,
         consumptionStatus,
         consumptionBottle,
         dsrBottles,
@@ -176,6 +180,8 @@ async function fetchCustomerConsumptionBigQuery({
         serviceDay,
         staffType,
         staffName,
+        addedByStaffType,
+        addedByStaff,
         consumptionStatus,
         consumptionBottle,
         dsrBottles,
@@ -325,6 +331,18 @@ async function fetchCustomerConsumptionBigQuery({
     if (staffName && staffName.trim().length > 0) {
         dynamicFilters += " AND (ADDED_BY_NAME = @staffName OR CUSTOMER_NAME = @staffName)";
         queryParams.staffName = staffName.trim();
+    }
+
+    // 8b. ADDED BY STAFF NAME (REFERRAL BY NAME / ADDED BY NAME)
+    if (addedByStaff && addedByStaff !== "Select Staff" && addedByStaff !== "All" && addedByStaff.trim().length > 0) {
+        dynamicFilters += " AND (LOWER(COALESCE(JSON_VALUE(raw_data, '$.REFERAL_BY_NAME'), JSON_VALUE(raw_data, '$.referalByName'), JSON_VALUE(raw_data, '$.REFERRAL_BY_NAME'), JSON_VALUE(raw_data, '$.ADDED_BY_NAME'), '')) = LOWER(@addedByStaff))";
+        queryParams.addedByStaff = addedByStaff.trim();
+    }
+
+    // 8c. ADDED BY STAFF TYPE (REFERRAL BY STAFF TYPE / ADDED ADMIN TYPE)
+    if (addedByStaffType && addedByStaffType !== "Staff Type" && addedByStaffType !== "All" && addedByStaffType.trim().length > 0) {
+        dynamicFilters += " AND (LOWER(COALESCE(JSON_VALUE(raw_data, '$.REFERAL_BY_STAFF_TYPE'), JSON_VALUE(raw_data, '$.referalByStaffType'), JSON_VALUE(raw_data, '$.REFERRAL_BY_STAFF_TYPE'), JSON_VALUE(raw_data, '$.ADDED_ADMIN_TYPE'), '')) = LOWER(@addedByStaffType))";
+        queryParams.addedByStaffType = addedByStaffType.trim();
     }
 
     // 9. SERVICE DAY

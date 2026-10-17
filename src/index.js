@@ -3820,6 +3820,8 @@ app.get("/api/admin/customer-consumption-report-bigquery", async (req, res) => {
       serviceDay,
       staffType,
       staffName,
+      addedByStaffType,
+      addedByStaff,
       consumptionStatus,
       consumptionBottle,
       dsrBottles,
@@ -3857,6 +3859,8 @@ app.get("/api/admin/customer-consumption-report-bigquery", async (req, res) => {
       serviceDay,
       staffType,
       staffName,
+      addedByStaffType,
+      addedByStaff,
       consumptionStatus,
       consumptionBottle,
       dsrBottles,
@@ -3972,6 +3976,8 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       serviceDay,
       staffType,
       staffName,
+      addedByStaffType,
+      addedByStaff,
       consumptionStatus,
       consumptionBottle,
       dsrBottles,
@@ -4006,6 +4012,8 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       serviceDay,
       staffType,
       staffName,
+      addedByStaffType,
+      addedByStaff,
       consumptionStatus,
       consumptionBottle,
       dsrBottles,
@@ -4186,8 +4194,10 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       "Route",
       "Staff Type",
       "Staff Name",
-      "Total Consumption",
-      "Customer Joined Date",
+"Added By Staff Type",
+"Added By Staff Name",
+"Total Consumption",
+"Joined Date",
       "Customer Type",
       "Customer Name",
       "Customer Code/ID",
@@ -4239,7 +4249,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       const products = pickProductList(c);
       const coupons = pickCouponList(c);
       const activeDateRaw = pickStr(c, ["ADDED_BY_DATE", "activeDate"]) || c["ADDED_BY_DATE_MILLIS"] || (c["ADDED_BY_DATE"] && c["ADDED_BY_DATE"]["_seconds"] ? c["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
-      const customerJoinedDateRaw = c.JOINED_DATE || c.CUSTOMER_JOINED_DATE;
+      const customerJoinedDateRaw = c.JOINED_DATE || c.CUSTOMER_JOINED_DATE || c.CUSTOMER_CREATED_DATE;
 
       const formatServiceDay = (day) => {
         if (!day || !String(day).trim()) return "-";
@@ -4254,6 +4264,8 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       const staffTypeVal = pickStr(c, ["ADDED_BY_DESIGNATION"]);
       const staffNameVal = pickStr(c, ["ADDED_BY_NAME"]);
 
+const addedByStaffTypeVal = pickStr(c, ["REFERAL_BY_STAFF_TYPE", "referalByStaffType", "REFERRAL_BY_STAFF_TYPE", "referralByStaffType"]) || "-";
+const addedByStaffNameVal = pickStr(c, ["REFERAL_BY_NAME", "referalByName", "REFERRAL_BY_NAME", "referralByName"]) || "-";
       const rowData = [
         String(idx + 1),
         fmtDate(activeDateRaw),
@@ -4261,6 +4273,8 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
         pickStr(c, ["ROUTE_NUMBER", "route"]),
         staffTypeVal,
         staffNameVal,
+  addedByStaffTypeVal,
+  addedByStaffNameVal,
         totalConsumption ? String(totalConsumption) : "0",
         fmtDate(customerJoinedDateRaw),
         pickStr(c, ["CUSTOMER_CATEGORY", "customerType"]),
