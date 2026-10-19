@@ -1,7 +1,18 @@
 const cron = require("node-cron");
 const { refreshSnapshot } = require("../../scripts/refresh_customers_snapshot");
+const { refreshReactiveCustomersSnapshot } = require("../../scripts/refresh_reactive_customers_snapshot");
 
 let isRefreshInProgress = false;
+
+// Dynamically access clearReActiveReportCache to avoid circular dependencies
+function getClearCacheFn() {
+  try {
+    const { clearReActiveReportCache } = require("../admin/fetchReActiveReportBigQuery");
+    return clearReActiveReportCache;
+  } catch (e) {
+    return null;
+  }
+}
 
 /**
  * Daily Customer Snapshot Auto-Refresh Cron Job
@@ -27,6 +38,16 @@ async function executeCustomerSnapshotRefresh(triggerType = "SCHEDULED_CRON") {
 
   try {
     await refreshSnapshot();
+
+    // Also refresh Re-Active Customers snapshot
+    try {
+      await refreshReactiveCustomersSnapshot();
+      const clearCache = getClearCacheFn();
+      if (typeof clearCache === "function") clearCache();
+    } catch (err) {
+      console.error("⚠️ Failed to refresh Re-Active Customers snapshot in cron:", err);
+    }
+
     const duration = ((Date.now() - startTime) / 1000).toFixed(1);
     console.log(`🎉 [CRON: ${triggerType}] Customers Snapshot Refresh SUCCEEDED in ${duration}s!`);
     console.log("=================================================================\n");
