@@ -73,6 +73,7 @@ async function fetchDepositReportBigQuery({
     endDate,
     regionQuery,
     routeQuery,
+    customerCategoryQuery,
     customerTypeQuery,
     serviceDay,
     staffType,
@@ -93,6 +94,7 @@ async function fetchDepositReportBigQuery({
         endDate,
         regionQuery,
         routeQuery,
+        customerCategoryQuery,
         customerTypeQuery,
         serviceDay,
         staffType,
@@ -113,6 +115,7 @@ async function fetchDepositReportBigQuery({
         endDate,
         regionQuery,
         routeQuery,
+        customerCategoryQuery,
         customerTypeQuery,
         serviceDay,
         staffType,
@@ -187,10 +190,21 @@ async function fetchDepositReportBigQuery({
         queryParams.regionQuery = regionQuery.trim();
     }
 
-    // 4. CUSTOMER TYPE
-    if (customerTypeQuery && customerTypeQuery !== "Customer Type" && customerTypeQuery.trim().length > 0) {
-        dynamicFilters += " AND CUSTOMER_CATEGORY = @customerTypeQuery";
-        queryParams.customerTypeQuery = customerTypeQuery.trim();
+    // 4. CUSTOMER CATEGORY
+    if (customerCategoryQuery && customerCategoryQuery !== "Customer Category" && customerCategoryQuery !== "All" && customerCategoryQuery.trim().length > 0) {
+        dynamicFilters += " AND LOWER(CUSTOMER_CATEGORY) = LOWER(@customerCategoryQuery)";
+        queryParams.customerCategoryQuery = customerCategoryQuery.trim();
+    }
+
+    // 4b. CUSTOMER TYPE
+    if (customerTypeQuery && customerTypeQuery !== "Customer Type" && customerTypeQuery !== "All" && customerTypeQuery.trim().length > 0) {
+        const ct = customerTypeQuery.trim().toLowerCase();
+        if (ct === "credit customer") {
+            dynamicFilters += " AND (UPPER(COALESCE(JSON_VALUE(raw_data, '$.CREDIT_CUSTOMER'), 'NO')) = 'YES' OR LOWER(CUSTOMER_CATEGORY) LIKE '%credit%')";
+        } else {
+            dynamicFilters += " AND LOWER(CUSTOMER_CATEGORY) = LOWER(@customerTypeQuery)";
+            queryParams.customerTypeQuery = customerTypeQuery.trim();
+        }
     }
 
     // 5. STAFF TYPE

@@ -18,6 +18,7 @@ const fetchAllCustomersBigQuery = require('./admin/fetchAllCustomersBigQuery');
 const fetchDepositReportBigQuery = require('./admin/fetchDepositReportBigQuery');
 const { generateDepositReportExcel } = require('./admin/adminDepositReportExcel');
 const { searchCustomersBigQuery } = require('./admin/adminCustomerController');
+const { customersAdvancedSearch } = require('./salesMan/customersAdvancedSearchController');
 const { searchCustomersCustomerCareBigQuery } = require('./admin/customerCareCustomerController');
 const { searchStaffBigQuery } = require('./admin/adminStaffController');
 const express = require("express");
@@ -306,6 +307,12 @@ app.post("/api/fetch-sales-clearance", (req, res) => fetchSalesClearance(req, re
 app.post("/api/delete-sale", (req, res) => deleteSaleBackend(req, res));
 app.post("/api/decrement-in-stocks-test", (req, res) => decrementInStockTest(req, res));
 app.post("/api/search-customers", (req, res) => searchCustomersOrBuildingInDriver(req, res)); // ADD THIS LINE
+app.post("/api/customers-advanced-search", (req, res) => customersAdvancedSearch(req, res));
+app.post("/api/salesman/customers-advanced-search", (req, res) => customersAdvancedSearch(req, res));
+app.post("/api/admin/search-customers-bigquery", (req, res) => searchCustomersBigQuery(req, res));
+app.post("/api/search-customers-bigquery", (req, res) => searchCustomersBigQuery(req, res));
+app.post("/api/salesman/search-customers-bigquery", (req, res) => searchCustomersBigQuery(req, res));
+app.post("/api/customer-care/search-customers-bigquery", (req, res) => searchCustomersCustomerCareBigQuery(req, res));
 app.post("/api/select-all-customers-id", (req, res) => selectAllCustomersId(req, res));
 app.post("/api/coupon-customers/initial", (req, res) => fetchInitialCouponCustomers(req, res)); // ADD THIS LINE
 app.post("/api/coupon-customers/page", (req, res) => fetchCouponCustomerAtPage(req, res)); // ADD THIS LINE
@@ -3744,7 +3751,8 @@ app.get("/api/admin/existing-customers-bigquery", async (req, res) => {
       endDate,
       regionQuery,
       routeQuery,
-      customerTypeQuery,
+      customerCategoryQuery,
+        customerTypeQuery,
       serviceDay,
       staffType,
       staffName,
@@ -3773,7 +3781,8 @@ app.get("/api/admin/existing-customers-bigquery", async (req, res) => {
       endDate,
       regionQuery,
       routeQuery,
-      customerTypeQuery,
+      customerCategoryQuery,
+        customerTypeQuery,
       serviceDay,
       staffType,
       staffName,
@@ -3908,6 +3917,7 @@ app.get("/api/admin/deposit-report-bigquery", async (req, res) => {
       endDate,
       regionQuery,
       routeQuery,
+      customerCategoryQuery,
       customerTypeQuery,
       serviceDay,
       staffType,
@@ -3926,6 +3936,7 @@ app.get("/api/admin/deposit-report-bigquery", async (req, res) => {
       endDate,
       regionQuery,
       routeQuery,
+      customerCategoryQuery,
       customerTypeQuery,
       serviceDay,
       staffType,
@@ -5458,7 +5469,8 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
       endDate,
       regionQuery,
       routeQuery,
-      customerTypeQuery,
+      customerCategoryQuery,
+        customerTypeQuery,
       serviceDay,
       staffType,
       staffName,
@@ -5485,7 +5497,8 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
       endDate,
       regionQuery,
       routeQuery,
-      customerTypeQuery,
+      customerCategoryQuery,
+        customerTypeQuery,
       serviceDay,
       staffType,
       staffName,

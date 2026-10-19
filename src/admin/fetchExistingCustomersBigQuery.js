@@ -107,7 +107,8 @@ async function fetchExistingCustomersBigQuery(params = {}) {
   const rawQueryText = queryText || searchTerm || query || "";
   const rawRegion = regionQuery || region || "";
   const rawRoute = routeQuery || routeNumber || route || "";
-  const rawCategory = customerCategory || customerCategoryQuery || customerTypeQuery || customerType || "";
+  const rawCategory = customerCategory || customerCategoryQuery || "";
+  const rawType = customerTypeQuery || customerType || "";
   const rawStatus = customerStatus || statusQuery || status || "";
   const rawServiceDay = serviceDayQuery || serviceDay || "";
   const rawBuilding = buildingName || building || "";
@@ -169,21 +170,31 @@ async function fetchExistingCustomersBigQuery(params = {}) {
     queryParams.routeNumber = String(rawRoute).trim();
   }
 
-  // 4. Customer Category / Customer Type
-  if (rawCategory && rawCategory !== "All" && rawCategory !== "Customer Category" && rawCategory !== "Customer Type" && String(rawCategory).trim() !== "") {
+  // 4a. Customer Category
+  if (rawCategory && rawCategory !== "All" && rawCategory !== "Customer Category" && String(rawCategory).trim() !== "") {
     const catStr = String(rawCategory).trim();
-    if (catStr === 'Pet Bottle Customer') {
+    conditions.push(`(
+      LOWER(CUSTOMER_CATEGORY) = LOWER(@customerCategory)
+      OR LOWER(CUSTOMER_CATEGORY) LIKE CONCAT('%', LOWER(@customerCategory), '%')
+    )`);
+    queryParams.customerCategory = catStr;
+  }
+
+  // 4b. Customer Type
+  if (rawType && rawType !== "All" && rawType !== "Customer Type" && String(rawType).trim() !== "") {
+    const typeStr = String(rawType).trim();
+    if (typeStr === 'Pet Bottle Customer') {
       conditions.push(`UPPER(COALESCE(PET_BOTTLE_CUSTOMER, 'NO')) = 'YES'`);
-    } else if (catStr === 'Credit Customer') {
+    } else if (typeStr === 'Credit Customer') {
       conditions.push(`UPPER(COALESCE(CREDIT_CUSTOMER, 'NO')) = 'YES'`);
-    } else if (catStr === 'One Time Customer' || catStr === 'One - time Customer') {
+    } else if (typeStr === 'One Time Customer' || typeStr === 'One - time Customer') {
       conditions.push(`UPPER(COALESCE(ONE_TIME_CUSTOMER, 'NO')) = 'YES'`);
-    } else {
+    } else if (!rawCategory) {
       conditions.push(`(
-        LOWER(CUSTOMER_CATEGORY) = LOWER(@customerCategory)
-        OR LOWER(CUSTOMER_CATEGORY) LIKE CONCAT('%', LOWER(@customerCategory), '%')
+        LOWER(CUSTOMER_CATEGORY) = LOWER(@customerType)
+        OR LOWER(CUSTOMER_CATEGORY) LIKE CONCAT('%', LOWER(@customerType), '%')
       )`);
-      queryParams.customerCategory = catStr;
+      queryParams.customerType = typeStr;
     }
   }
 
