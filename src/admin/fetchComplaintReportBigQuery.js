@@ -17,42 +17,40 @@ function toInt(v, defaultVal = 0) {
   return Number.isFinite(n) ? n : defaultVal;
 }
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_LOGS = `\`${BQ_PROJECT}.CUSTOMER_CARE_LOGS.CUSTOMER_CARE_LOGS_raw_changelog\``;
+const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
+// Use the high-performance partitioned & clustered hybrid live view
+const T_COMPLAINTS = `\`${BQ_PROJECT}.CUSTOMER_CARE_LOGS.complaints_search_live\``;
 
-const COMPLAINT_CALL_TYPES = [
-  "TICKET",
-  "QUALITY",
-  "SERVICE ISSUE",
-  "EQUIPMENT ISSUE",
-  "SUPPORT AGENT",
-  "REPLACEMENT",
-  "OTHER",
-  "COMPLAINT",
-  "CUSTOMER COMPLAINT",
-  "MAINTENANCE"
-];
+// In-memory LRU cache for Complaints Report results (TTL: 60 seconds)
+const complaintCache = new Map();
+const CACHE_TTL_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
+
+function getComplaintCache(key) {
+  const entry = complaintCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
+    complaintCache.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
+function setComplaintCache(key, data) {
+  if (complaintCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = complaintCache.keys().next().value;
+    complaintCache.delete(oldestKey);
+  }
+  complaintCache.set(key, { data, timestamp: Date.now() });
+}
+
+function clearComplaintCache() {
+  complaintCache.clear();
+}
 
 /**
+ * High-performance BigQuery fetch for Complaints Report
  * @param {Object} params
- * @param {string|Date} [params.startDate]
- * @param {string|Date} [params.endDate]
- * @param {string} [params.regionQuery]
- * @param {string} [params.routeQuery]
- * @param {string} [params.customerTypeQuery]
- * @param {string} [params.complaintType]
- * @param {string} [params.staffType]
- * @param {string} [params.staffName]
- * @param {string} [params.status]
- * @param {string} [params.location]
- * @param {string} [params.buildingName]
- * @param {string} [params.buildingNumber]
- * @param {string} [params.queryText]
- * @param {number|string} [params.page]
- * @param {number|string} [params.pageSize]
- * @param {boolean} [params.isExport]
- * @param {boolean} [params.isIndividual]
- * @param {boolean} [params.exactMatch]
  */
 async function fetchComplaintReportBigQuery({
   startDate,
@@ -74,176 +72,179 @@ async function fetchComplaintReportBigQuery({
   isExport = false,
   isIndividual = false,
   exactMatch = false,
-}) {
+} = {}) {
+  const startTime = Date.now();
+  console.log("\n=======================================================");
+  console.log("🔍 [fetchComplaintReportBigQuery] INCOMING REQUEST");
+  console.log("📦 Query Params:", JSON.stringify({
+    startDate,
+    endDate,
+    regionQuery,
+    routeQuery,
+    customerTypeQuery,
+    complaintType,
+    staffType,
+    staffName,
+    status,
+    serviceStatus,
+    location,
+    buildingName,
+    buildingNumber,
+    queryText,
+    page,
+    pageSize,
+    isExport,
+    isIndividual,
+    exactMatch,
+  }, null, 2));
+  console.log("=======================================================");
+
   const currentPage = Math.max(0, toInt(page, 0));
   const limit = Math.max(1, toInt(pageSize, 50));
   const offset = currentPage * limit;
 
-  let dynamicFilters = "";
+  // Check LRU Cache for repeat queries (non-export)
+  const cacheKey = JSON.stringify({
+    currentPage,
+    limit,
+    startDate,
+    endDate,
+    regionQuery,
+    routeQuery,
+    customerTypeQuery,
+    complaintType,
+    staffType,
+    staffName,
+    status,
+    serviceStatus,
+    location,
+    buildingName,
+    buildingNumber,
+    queryText,
+    isExport,
+    isIndividual,
+    exactMatch,
+  });
+
+  if (!isExport) {
+    const cachedResult = getComplaintCache(cacheKey);
+    if (cachedResult) {
+      console.log("⚡ [fetchComplaintReportBigQuery] Served from Node.js In-Memory Cache (0 MB / 0ms) [CACHE HIT]");
+      return cachedResult;
+    }
+  }
+
+  const conditions = [];
   const queryParams = {
     limit,
     offset,
   };
 
-  const timestampLimit = "2020-01-01 00:00:00 UTC";
-
-  // 1. DATE RANGE
+  // 1. DATE RANGE (Partition Pruning + Millisecond Bounds)
   if (startDate && endDate) {
     const start = toDateObj(startDate);
     const end = toDateObj(endDate);
     if (start && end) {
-      const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())} 00:00:00`;
-      const endOfDay = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())} 23:59:59`;
-
       const startMillis = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0).getTime();
       const endMillis = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999).getTime();
-
-      const startTimestampSeconds = Math.floor(startMillis / 1000);
-      const endTimestampSeconds = Math.floor(endMillis / 1000);
 
       const startDateStr = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())}`;
       const endDateStr = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())}`;
 
-      dynamicFilters += ` AND (
-        (JSON_VALUE(data, '$.CREATED_AT_MILLIS') IS NOT NULL AND 
-         SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT_MILLIS') AS INT64) >= @startMillis AND 
-         SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT_MILLIS') AS INT64) <= @endMillis)
-        OR
-        (JSON_VALUE(data, '$.TIME_MILLIS') IS NOT NULL AND 
-         SAFE_CAST(JSON_VALUE(data, '$.TIME_MILLIS') AS INT64) >= @startMillis AND 
-         SAFE_CAST(JSON_VALUE(data, '$.TIME_MILLIS') AS INT64) <= @endMillis)
-        OR
-        (JSON_VALUE(data, '$.CREATED_AT._seconds') IS NOT NULL AND 
-         SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT._seconds') AS INT64) >= @startTimestampSeconds AND 
-         SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT._seconds') AS INT64) <= @endTimestampSeconds)
-        OR 
-        (JSON_VALUE(data, '$.CREATED_AT') IS NOT NULL AND 
-         JSON_VALUE(data, '$.CREATED_AT') >= @startOfDay AND 
-         JSON_VALUE(data, '$.CREATED_AT') <= @endOfDay)
-        OR
-        (JSON_VALUE(data, '$.DATE') IS NOT NULL AND 
-         JSON_VALUE(data, '$.DATE') >= @startDateStr AND 
-         JSON_VALUE(data, '$.DATE') <= @endDateStr)
-      )`;
-
-      queryParams.startMillis = startMillis;
-      queryParams.endMillis = endMillis;
-      queryParams.startTimestampSeconds = startTimestampSeconds;
-      queryParams.endTimestampSeconds = endTimestampSeconds;
-      queryParams.startOfDay = startOfDay;
-      queryParams.endOfDay = endOfDay;
       queryParams.startDateStr = startDateStr;
       queryParams.endDateStr = endDateStr;
+      queryParams.startMillis = startMillis;
+      queryParams.endMillis = endMillis;
+
+      // Match either DATE field (log_date) OR CREATED_AT timestamp (created_date / created_millis)
+      // exactly matching the legacy query logic so NO complaints are ever missed
+      conditions.push(`(
+        (log_date IS NOT NULL AND log_date >= PARSE_DATE('%Y-%m-%d', @startDateStr) AND log_date <= PARSE_DATE('%Y-%m-%d', @endDateStr))
+        OR
+        (created_date IS NOT NULL AND created_date >= PARSE_DATE('%Y-%m-%d', @startDateStr) AND created_date <= PARSE_DATE('%Y-%m-%d', @endDateStr))
+        OR
+        (created_millis IS NOT NULL AND created_millis >= @startMillis AND created_millis <= @endMillis)
+        OR
+        (complaint_date >= PARSE_DATE('%Y-%m-%d', @startDateStr) AND complaint_date <= PARSE_DATE('%Y-%m-%d', @endDateStr))
+      )`);
     }
   }
 
-  // 2. REGION
+  // 2. REGION (Clustered)
   if (regionQuery && regionQuery !== "Region" && regionQuery !== "All" && regionQuery.trim().length > 0) {
-    dynamicFilters += ` AND (
-      LOWER(JSON_VALUE(data, '$.REGION')) = LOWER(@regionQuery) OR
-      LOWER(JSON_VALUE(data, '$.CUSTOMER_REGION')) = LOWER(@regionQuery) OR
-      LOWER(JSON_VALUE(data, '$.region')) = LOWER(@regionQuery)
-    )`;
+    conditions.push(`LOWER(REGION) = LOWER(@regionQuery)`);
     queryParams.regionQuery = regionQuery.trim();
   }
 
-  // 3. ROUTE
+  // 3. ROUTE (Clustered)
   if (routeQuery && routeQuery !== "Route" && routeQuery !== "All" && routeQuery.trim().length > 0) {
-    dynamicFilters += ` AND (
-      JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeQuery OR
-      JSON_VALUE(data, '$.ROUTE') = @routeQuery OR
-      JSON_VALUE(data, '$.route') = @routeQuery OR
-      JSON_VALUE(data, '$.routeNumber') = @routeQuery
-    )`;
+    conditions.push(`ROUTE_NUMBER = @routeQuery`);
     queryParams.routeQuery = routeQuery.trim();
   }
 
   // 4. CUSTOMER TYPE
   if (customerTypeQuery && customerTypeQuery !== "Customer Type" && customerTypeQuery !== "All" && customerTypeQuery.trim().length > 0) {
-    dynamicFilters += ` AND (
-      LOWER(JSON_VALUE(data, '$.CUSTOMER_CATEGORY')) = LOWER(@customerTypeQuery) OR
-      LOWER(JSON_VALUE(data, '$.CUSTOMER_TYPE')) = LOWER(@customerTypeQuery) OR
-      LOWER(JSON_VALUE(data, '$.customerType')) = LOWER(@customerTypeQuery)
-    )`;
+    conditions.push(`LOWER(CUSTOMER_CATEGORY) = LOWER(@customerTypeQuery)`);
     queryParams.customerTypeQuery = customerTypeQuery.trim();
   }
 
-  // 5. COMPLAINT TYPE / CATEGORY
+  // 5. COMPLAINT TYPE / CATEGORY (Clustered)
   if (complaintType && complaintType !== "Complaint Type" && complaintType !== "Complaint" && complaintType !== "All" && complaintType.trim().length > 0) {
-    dynamicFilters += ` AND (
-      LOWER(COALESCE(JSON_VALUE(data, '$.MAIN_ISSUE'), '')) LIKE @complaintTypePattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.SUB_ISSUE'), '')) LIKE @complaintTypePattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.SUB_DETAILS_ISSUE'), '')) LIKE @complaintTypePattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.COMPLAINT_TITLE'), '')) LIKE @complaintTypePattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.COMPLAINT_CATEGORY'), '')) LIKE @complaintTypePattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.CALL_TYPE'), '')) LIKE @complaintTypePattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.MAIN_ISSUE_ID'), '')) LIKE @complaintTypePattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.complaintCategory'), '')) LIKE @complaintTypePattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.COMPLAINT_BRIEF'), '')) LIKE @complaintTypePattern
-    )`;
+    conditions.push(`(
+      LOWER(MAIN_ISSUE) LIKE @complaintTypePattern OR
+      LOWER(COMPLAINT_BRIEF) LIKE @complaintTypePattern OR
+      LOWER(CALL_TYPE) LIKE @complaintTypePattern
+    )`);
     queryParams.complaintTypePattern = `%${complaintType.trim().toLowerCase()}%`;
   }
 
   // 6. STAFF TYPE / ASSIGNED STAFF ROLE
   if (staffType && staffType !== "Staff Type" && staffType !== "All" && staffType.trim().length > 0) {
-    dynamicFilters += ` AND (
-      UPPER(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE')) = @staffType OR
-      UPPER(JSON_VALUE(data, '$.ASSIGNED_TO')) = @staffType OR
-      UPPER(JSON_VALUE(data, '$.ROLE')) = @staffType OR
-      UPPER(JSON_VALUE(data, '$.staff')) = @staffType OR
+    conditions.push(`(
+      ADDED_ADMIN_TYPE = @staffType OR
+      UPPER(ASSIGNED_TO) = @staffType OR
       EXISTS(
-        SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.ADDED_ADMIN_TYPE')) AS st
+        SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(raw_data, '$.ADDED_ADMIN_TYPE')) AS st
         WHERE UPPER(TRIM(CAST(st AS STRING), '"')) = @staffType
       )
-    )`;
+    )`);
     queryParams.staffType = staffType.trim().toUpperCase();
   }
 
   // 7. STAFF NAME / SALES EXECUTIVE
   if (staffName && staffName !== "Staff" && staffName !== "Staff Name" && staffName !== "All" && staffName.trim().length > 0) {
-    dynamicFilters += ` AND (
-      LOWER(JSON_VALUE(data, '$.ADDED_ADMIN_NAME')) = LOWER(@staffName) OR
-      LOWER(JSON_VALUE(data, '$.ADDED_BY_NAME')) = LOWER(@staffName) OR
-      LOWER(JSON_VALUE(data, '$.STAFF_NAME')) = LOWER(@staffName) OR
-      LOWER(JSON_VALUE(data, '$.CUSTOMER_NAME')) = LOWER(@staffName) OR
-      LOWER(JSON_VALUE(data, '$.salesExecutive')) = LOWER(@staffName) OR
+    conditions.push(`(
+      LOWER(STAFF_NAME) = LOWER(@staffName) OR
       EXISTS(
-        SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.ASSIGNED_STAFF_NAME')) AS asn
+        SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(raw_data, '$.ASSIGNED_STAFF_NAME')) AS asn
         WHERE LOWER(TRIM(CAST(asn AS STRING), '"')) = LOWER(@staffName)
       )
-    )`;
+    )`);
     queryParams.staffName = staffName.trim();
   }
 
-  // 8. STATUS / CALL TYPE STATUS / COMPLAINT STATUS
+  // 8. STATUS / CALL TYPE STATUS / COMPLAINT STATUS (Clustered)
   const effectiveStatus = status || serviceStatus;
   if (effectiveStatus && effectiveStatus !== "Status" && effectiveStatus !== "Service Status" && effectiveStatus !== "All" && effectiveStatus.trim().length > 0) {
-    dynamicFilters += ` AND (
-      UPPER(COALESCE(JSON_VALUE(data, '$.COMPLAINT_STATUS'), '')) = @status OR
-      UPPER(COALESCE(JSON_VALUE(data, '$.STATUS'), '')) = @status OR
-      UPPER(COALESCE(JSON_VALUE(data, '$.CALL_TYPE_STATUS'), '')) = @status OR
-      UPPER(COALESCE(JSON_VALUE(data, '$.CALLED_STATUS'), '')) = @status OR
-      UPPER(COALESCE(JSON_VALUE(data, '$.ACKNOWLEDGMENT_STATUS'), '')) = @status OR
-      UPPER(COALESCE(JSON_VALUE(data, '$.status'), '')) = @status
-    )`;
+    conditions.push(`(STATUS = @status OR CALL_TYPE_STATUS = @status)`);
     queryParams.status = effectiveStatus.trim().toUpperCase();
   }
 
   // 9. LOCATION
   if (location && location.trim().length > 0) {
-    dynamicFilters += " AND LOWER(JSON_VALUE(data, '$.LOCATION')) LIKE @locationPattern";
+    conditions.push(`LOWER(LOCATION) LIKE @locationPattern`);
     queryParams.locationPattern = `%${location.trim().toLowerCase()}%`;
   }
 
   // 10. BUILDING NAME
   if (buildingName && buildingName.trim().length > 0) {
-    dynamicFilters += " AND LOWER(JSON_VALUE(data, '$.BUILDING_NAME')) LIKE @buildingNamePattern";
+    conditions.push(`LOWER(BUILDING_NAME) LIKE @buildingNamePattern`);
     queryParams.buildingNamePattern = `%${buildingName.trim().toLowerCase()}%`;
   }
 
   // 11. BUILDING NUMBER
   if (buildingNumber && buildingNumber.trim().length > 0) {
-    dynamicFilters += " AND LOWER(JSON_VALUE(data, '$.BUILDING_NUMBER')) LIKE @buildingNumberPattern";
+    conditions.push(`LOWER(BUILDING_NUMBER) LIKE @buildingNumberPattern`);
     queryParams.buildingNumberPattern = `%${buildingNumber.trim().toLowerCase()}%`;
   }
 
@@ -251,86 +252,68 @@ async function fetchComplaintReportBigQuery({
   if (queryText && queryText.trim().length > 0) {
     const cleanQuery = queryText.trim().toLowerCase();
     if (isIndividual || exactMatch) {
-      dynamicFilters += ` AND (
-        LOWER(JSON_VALUE(data, '$.CUSTOMER_ID')) = @exactQuery OR
-        LOWER(JSON_VALUE(data, '$.CUSTOMER_CODE')) = @exactQuery OR
-        LOWER(JSON_VALUE(data, '$.CUSTOMER_NAME')) = @exactQuery OR
-        LOWER(JSON_VALUE(data, '$.CUSTOMER_PHONE')) = @exactQuery OR
-        LOWER(JSON_VALUE(data, '$.PHONE_NUMBER')) = @exactQuery OR
-        LOWER(JSON_VALUE(data, '$.TICKET_ID')) = @exactQuery OR
-        LOWER(JSON_VALUE(data, '$.ORDER_NUMBER')) = @exactQuery
-      )`;
+      conditions.push(`(
+        LOWER(CUSTOMER_ID) = @exactQuery OR
+        LOWER(CUSTOMER_CODE) = @exactQuery OR
+        CUSTOMER_NAME_LOWERCASE = @exactQuery OR
+        CUSTOMER_PHONE = @exactQuery OR
+        PHONE_NUMBER = @exactQuery OR
+        LOWER(TICKET_ID) = @exactQuery OR
+        LOWER(ORDER_NUMBER) = @exactQuery
+      )`);
       queryParams.exactQuery = cleanQuery;
     } else {
-      dynamicFilters += ` AND (
-        LOWER(COALESCE(JSON_VALUE(data, '$.CUSTOMER_NAME'), '')) LIKE @queryPattern OR
-        LOWER(COALESCE(JSON_VALUE(data, '$.CUSTOMER_PHONE'), '')) LIKE @queryPattern OR
-        LOWER(COALESCE(JSON_VALUE(data, '$.PHONE_NUMBER'), '')) LIKE @queryPattern OR
-        LOWER(COALESCE(JSON_VALUE(data, '$.CUSTOMER_ID'), '')) LIKE @queryPattern OR
-        LOWER(COALESCE(JSON_VALUE(data, '$.CUSTOMER_CODE'), '')) LIKE @queryPattern OR
-        LOWER(COALESCE(JSON_VALUE(data, '$.TICKET_ID'), '')) LIKE @queryPattern OR
-        LOWER(COALESCE(JSON_VALUE(data, '$.MAIN_ISSUE'), '')) LIKE @queryPattern OR
-        LOWER(COALESCE(JSON_VALUE(data, '$.COMPLAINT_BRIEF'), '')) LIKE @queryPattern OR
-        LOWER(COALESCE(JSON_VALUE(data, '$.BUILDING_NAME'), '')) LIKE @queryPattern OR
-        LOWER(COALESCE(JSON_VALUE(data, '$.BUILDING_NUMBER'), '')) LIKE @queryPattern OR
-        LOWER(COALESCE(JSON_VALUE(data, '$.REGION'), '')) LIKE @queryPattern OR
-        LOWER(COALESCE(JSON_VALUE(data, '$.ROUTE_NUMBER'), '')) LIKE @queryPattern OR
-        EXISTS(
-          SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.ASSIGNED_STAFF_NAME')) AS asn
-          WHERE LOWER(CAST(asn AS STRING)) LIKE @queryPattern
-        ) OR
-        EXISTS(
-          SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.SEARCHABLE_FIELD')) AS sf
-          WHERE LOWER(JSON_VALUE(sf)) LIKE @queryPattern
-        )
-      )`;
-      queryParams.queryPattern = `%${cleanQuery}%`;
+      conditions.push(`(
+        SEARCH(raw_data, @queryText) OR
+        CUSTOMER_PHONE LIKE CONCAT('%', @queryText, '%') OR
+        PHONE_NUMBER LIKE CONCAT('%', @queryText, '%') OR
+        CUSTOMER_ID = @queryText OR
+        CUSTOMER_CODE = @queryText OR
+        TICKET_ID = @queryText OR
+        ORDER_NUMBER = @queryText OR
+        CUSTOMER_NAME_LOWERCASE LIKE CONCAT('%', LOWER(@queryText), '%')
+      )`);
+      queryParams.queryText = queryText.trim();
     }
   }
 
+  const dynamicWhere = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  console.log("🔍 [fetchComplaintReportBigQuery] Generated dynamicFilters:\n", dynamicWhere || "(No dynamic filters)");
+
   const paginationClause = isExport ? "" : "LIMIT @limit OFFSET @offset";
 
+  // High-performance single-pass query with COUNT(1) OVER()
   const query = `
-    WITH LatestLogs AS (
-      SELECT 
-        SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
-        ARRAY_AGG(data ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] AS data
-      FROM ${T_LOGS}
-      WHERE timestamp >= TIMESTAMP('${timestampLimit}')
-        AND (
-          UPPER(TRIM(COALESCE(JSON_VALUE(data, '$.CALL_TYPE'), ''))) IN ('TICKET', 'QUALITY', 'SERVICE ISSUE', 'EQUIPMENT ISSUE', 'SUPPORT AGENT', 'REPLACEMENT', 'OTHER', 'COMPLAINT', 'CUSTOMER COMPLAINT', 'MAINTENANCE')
-          OR JSON_VALUE(data, '$.MAIN_ISSUE') IS NOT NULL
-          OR JSON_VALUE(data, '$.COMPLAINT_BRIEF') IS NOT NULL
-          OR JSON_VALUE(data, '$.TICKET_ID') IS NOT NULL
-        )
-        ${dynamicFilters}
-      GROUP BY document_name
-      HAVING ARRAY_AGG(operation ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] != 'DELETE'
-    ),
-    TotalCount AS (
-      SELECT COUNT(1) AS total_count FROM LatestLogs
-    )
     SELECT 
-      L.document_id,
-      L.data,
-      T.total_count
-    FROM LatestLogs L
-    CROSS JOIN TotalCount T
-    ORDER BY COALESCE(
-      SAFE_CAST(JSON_VALUE(L.data, '$.CREATED_AT_MILLIS') AS INT64),
-      SAFE_CAST(JSON_VALUE(L.data, '$.CREATED_AT._seconds') AS INT64) * 1000,
-      SAFE_CAST(JSON_VALUE(L.data, '$.TIME_MILLIS') AS INT64),
-      0
-    ) DESC
+      document_id,
+      raw_data,
+      COALESCE(created_millis, complaint_date_millis, 0) AS complaint_date_millis,
+      COUNT(1) OVER() AS total_count
+    FROM ${T_COMPLAINTS}
+    ${dynamicWhere}
+    ORDER BY COALESCE(created_millis, complaint_date_millis, 0) DESC
     ${paginationClause}
   `;
 
-  const bqOptions = {
-    query: query,
-    params: queryParams,
-  };
+  const [dataJob] = await bigquery.createQueryJob({ query, params: queryParams });
+  const [rows] = await dataJob.getQueryResults();
 
-  const [rows] = await bigquery.query(bqOptions);
+  // Diagnostics and Stats Logging
+  const [metadata] = await dataJob.getMetadata();
+  const queryStats = metadata?.statistics?.query || metadata?.statistics || {};
+  const dataBytesProcessed = Number(queryStats.totalBytesProcessed || metadata?.statistics?.totalBytesProcessed || 0);
+  const dataBytesBilled = Number(queryStats.totalBytesBilled || metadata?.statistics?.totalBytesBilled || 0);
+  const totalBytesProcessed_MB = (dataBytesProcessed / 1024 / 1024).toFixed(4);
+  const totalBytesBilled_MB = (dataBytesBilled / 1024 / 1024).toFixed(4);
+  const slotMs = queryStats.totalSlotMs || metadata?.statistics?.totalSlotMs || "N/A";
+  const isCacheHit = Boolean(queryStats.cacheHit || dataBytesProcessed === 0);
+
+  console.log("\n=================== BIGQUERY MB STATS ===================");
+  console.log(`🔥 TOTAL BYTES SCANNED : ${totalBytesProcessed_MB} MB (${dataBytesProcessed} bytes)`);
+  console.log(`💳 TOTAL BYTES BILLED  : ${totalBytesBilled_MB} MB (${dataBytesBilled} bytes)`);
+  console.log(`⚡ BigQuery Cache Hit   : ${isCacheHit ? "YES ($0.00 cost)" : "NO (Live Scanned from BigQuery Storage)"}`);
+  console.log(`⏱️ Total Slot Millis    : ${slotMs}`);
+  console.log("=========================================================\n");
 
   let totalCount = 0;
   const resultList = [];
@@ -339,9 +322,9 @@ async function fetchComplaintReportBigQuery({
     if (totalCount === 0 && row.total_count) {
       totalCount = Number(row.total_count) || 0;
     }
-    if (!row.data) continue;
+    if (!row.raw_data) continue;
     try {
-      const dataObj = JSON.parse(row.data);
+      const dataObj = typeof row.raw_data === "string" ? JSON.parse(row.raw_data) : row.raw_data;
       dataObj.id = row.document_id;
       dataObj.objectID = row.document_id;
       resultList.push(dataObj);
@@ -350,39 +333,41 @@ async function fetchComplaintReportBigQuery({
     }
   }
 
-  if (rows.length === 0 && !isExport && offset > 0) {
-    const countQuery = `
-      SELECT COUNT(1) AS total_count
-      FROM (
-        SELECT 1
-        FROM ${T_LOGS}
-        WHERE timestamp >= TIMESTAMP('${timestampLimit}')
-          AND (
-            UPPER(TRIM(COALESCE(JSON_VALUE(data, '$.CALL_TYPE'), ''))) IN ('TICKET', 'QUALITY', 'SERVICE ISSUE', 'EQUIPMENT ISSUE', 'SUPPORT AGENT', 'REPLACEMENT', 'OTHER', 'COMPLAINT', 'CUSTOMER COMPLAINT', 'MAINTENANCE')
-            OR JSON_VALUE(data, '$.MAIN_ISSUE') IS NOT NULL
-            OR JSON_VALUE(data, '$.COMPLAINT_BRIEF') IS NOT NULL
-            OR JSON_VALUE(data, '$.TICKET_ID') IS NOT NULL
-          )
-          ${dynamicFilters}
-        GROUP BY document_name
-        HAVING ARRAY_AGG(operation ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] != 'DELETE'
-      )
-    `;
-    const [countRows] = await bigquery.query({ query: countQuery, params: queryParams });
-    if (countRows.length > 0) {
-      totalCount = Number(countRows[0].total_count) || 0;
-    }
+  const totalPages = Math.ceil(totalCount / limit);
+  const duration = Date.now() - startTime;
+
+  console.log(`⏱️ [fetchComplaintReportBigQuery] Execution completed in ${duration}ms`);
+  console.log(`📊 [fetchComplaintReportBigQuery] Result: totalCount = ${totalCount}, rowsReturned = ${resultList.length}, totalPages = ${totalPages}`);
+
+  if (resultList.length > 0) {
+    console.log("🎯 [fetchComplaintReportBigQuery] First row preview:", {
+      id: resultList[0].id,
+      CUSTOMER_NAME: resultList[0].CUSTOMER_NAME,
+      REGION: resultList[0].REGION,
+      ROUTE_NUMBER: resultList[0].ROUTE_NUMBER,
+      MAIN_ISSUE: resultList[0].MAIN_ISSUE,
+      STATUS: resultList[0].CALL_TYPE_STATUS || resultList[0].STATUS,
+    });
+  } else {
+    console.log("⚠️ [fetchComplaintReportBigQuery] 0 rows matched the query and filters.");
   }
 
-  const totalPages = Math.ceil(totalCount / limit);
-
-  return {
+  const finalResponse = {
     data: resultList,
     totalCount,
     totalPages,
     currentPage,
     pageSize: limit,
   };
+
+  // Cache response in memory for 60 seconds
+  if (!isExport) {
+    setComplaintCache(cacheKey, finalResponse);
+  }
+
+  return finalResponse;
 }
 
 module.exports = fetchComplaintReportBigQuery;
+module.exports.fetchComplaintReportBigQuery = fetchComplaintReportBigQuery;
+module.exports.clearComplaintCache = clearComplaintCache;
