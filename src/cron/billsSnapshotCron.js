@@ -3,6 +3,16 @@ const { refreshBillsSnapshot } = require("../../scripts/refresh_bills_snapshot")
 
 let isRefreshInProgress = false;
 
+// Dynamically access clearDepositCache to avoid circular dependencies
+function getClearCacheFn() {
+  try {
+    const { clearDepositCache } = require("../admin/fetchDepositReportBigQuery");
+    return clearDepositCache;
+  } catch (e) {
+    return null;
+  }
+}
+
 /**
  * Daily Bills / Customer Consumption Snapshot Auto-Refresh Cron Job
  * Schedule: 03:10 PM (15:10) every day - right after service agreements snapshot refresh (15:05)
@@ -27,6 +37,13 @@ async function executeBillsSnapshotRefresh(triggerType = "SCHEDULED_CRON") {
 
   try {
     await refreshBillsSnapshot();
+
+    const clearDeposit = getClearCacheFn();
+    if (typeof clearDeposit === "function") {
+      clearDeposit();
+      console.log("🧹 [CRON] In-memory Deposit Report cache invalidated!");
+    }
+
     const duration = ((Date.now() - startTime) / 1000).toFixed(1);
     console.log(`🎉 [CRON: ${triggerType}] Bills Snapshot Refresh SUCCEEDED in ${duration}s!`);
     console.log("=================================================================\n");

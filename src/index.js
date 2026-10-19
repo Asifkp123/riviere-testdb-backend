@@ -45,6 +45,7 @@ const { executeLostAdjustmentSnapshotRefresh } = require("./cron/lostAdjustmentS
 const { executePriceRequestSnapshotRefresh } = require("./cron/priceRequestSnapshotCron");
 const { executeFocRequestSnapshotRefresh } = require("./cron/focRequestSnapshotCron");
 const { executeCancelledDsrSnapshotRefresh } = require("./cron/cancelledDsrSnapshotCron");
+const { executeReactiveCustomersSnapshotRefresh } = require("./cron/reactiveCustomersSnapshotCron");
 
 const todayDeliveryOverview = require("./today_delivery_overview");
 const todayDeliveryOverviewGM = require("./today_delivery_overview_gm");
@@ -3166,6 +3167,16 @@ app.post("/api/admin/refresh-cancelled-dsr-snapshot", async (req, res) => {
     res.status(200).json(result);
   } catch (error) {
     console.error("Error refreshing cancelled DSR snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/refresh-reactive-customers-snapshot", async (req, res) => {
+  try {
+    const result = await executeReactiveCustomersSnapshotRefresh("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing reactive customers snapshot:", error);
     res.status(500).json({ success: false, error: error.message });
   }
 });
