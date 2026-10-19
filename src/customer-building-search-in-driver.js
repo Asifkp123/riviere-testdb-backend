@@ -72,7 +72,7 @@ function setCachedResult(key, data) {
 module.exports = async function searchCustomers(req, res) {
     console.log("🔥 API HIT SUCCESS - searchCustomers (BigQuery)");
     try {
-        const { fromWhere, userId, regionId, route, queryText, limit } = req.body || {};
+        const { fromWhere, userId, regionId, route, queryText, limit, offset } = req.body || {};
 
         const query = (queryText || "").trim();
 
@@ -82,14 +82,20 @@ module.exports = async function searchCustomers(req, res) {
                 success: true,
                 totalCount: 0,
                 customersList: [],
+                hasMore: false,
             });
         }
+
+        const maxLimit = Math.min(parseInt(limit, 10) || 100, 500);
+        const pageOffset = Math.max(parseInt(offset, 10) || 0, 0);
 
         const cacheKey = JSON.stringify({
             fromWhere: fromWhere || "",
             regionId: regionId || "",
             route: route || "",
             query: query.toLowerCase(),
+            limit: maxLimit,
+            offset: pageOffset,
         });
         const cached = getCachedResult(cacheKey);
         if (cached) {
@@ -142,7 +148,8 @@ module.exports = async function searchCustomers(req, res) {
                         WHEN LOWER(CUSTOMER_CODE) = @cleanQuery THEN 4
                         ELSE 5
                     END ASC,
-                    CUSTOMER_NAME_LOWERCASE ASC
+                    CUSTOMER_NAME_LOWERCASE ASC,
+                    CUSTOMER_ID ASC
             `;
         } else if (fromWhere === "Building") {
             conditions.push(`(
@@ -159,7 +166,8 @@ module.exports = async function searchCustomers(req, res) {
                         WHEN BUILDING_NUMBER LIKE @rawPrefixPattern THEN 3
                         ELSE 4
                     END ASC,
-                    BUILDING_NAME_LOWERCASE ASC
+                    BUILDING_NAME_LOWERCASE ASC,
+                    BUILDING_ID ASC
             `;
         } else {
             // General / unselected search: check building and customer fields
@@ -183,12 +191,13 @@ module.exports = async function searchCustomers(req, res) {
                         WHEN CUSTOMER_NAME_LOWERCASE LIKE @prefixPattern THEN 4
                         ELSE 5
                     END ASC,
-                    CUSTOMER_NAME_LOWERCASE ASC
+                    CUSTOMER_NAME_LOWERCASE ASC,
+                    CUSTOMER_ID ASC
             `;
         }
 
-        const maxLimit = Math.min(parseInt(limit, 10) || 200, 500);
         params.limit = maxLimit;
+        params.offset = pageOffset;
 
         const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
@@ -237,7 +246,7 @@ module.exports = async function searchCustomers(req, res) {
             FROM ${VIEW_REF}
             ${whereSql}
             ${orderByClause}
-            LIMIT @limit
+            LIMIT @limit OFFSET @offset
         `;
 
         const [rows] = await bigquery.query({
@@ -247,12 +256,15 @@ module.exports = async function searchCustomers(req, res) {
 
         const customersList = (rows || []).map((row) => buildEnquiryModel(row));
 
-        console.log(`=======${customersList.length} customer(s) matched (BigQuery)`);
+        console.log(`=======${customersList.length} customer(s) matched (BigQuery, limit=${maxLimit}, offset=${pageOffset})`);
 
         const responsePayload = {
             success: true,
             totalCount: customersList.length,
             customersList,
+            hasMore: customersList.length === maxLimit,
+            limit: maxLimit,
+            offset: pageOffset,
         };
 
         setCachedResult(cacheKey, responsePayload);
