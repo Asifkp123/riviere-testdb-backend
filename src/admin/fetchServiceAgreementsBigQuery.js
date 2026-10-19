@@ -344,3 +344,8 @@ async function fetchServiceAgreementsBigQuery({
 }
 
 module.exports = fetchServiceAgreementsBigQuery;
+module.exports.fetchServiceAgreementsBigQuery = fetchServiceAgreementsBigQuery;
+module.exports.clearAgreementCache = function clearAgreementCache() {
+    agreementCache.clear();
+    console.log("🧹 In-memory Service Agreements cache cleared.");
+};
