@@ -3,6 +3,20 @@ const { refreshServiceAgreementsSnapshot } = require("../../scripts/refresh_serv
 
 let isRefreshInProgress = false;
 
+// Dynamically access cache invalidation helpers to avoid circular dependencies
+function getClearCacheFns() {
+  const fns = [];
+  try {
+    const { clearAgreementCache } = require("../admin/fetchServiceAgreementsBigQuery");
+    if (typeof clearAgreementCache === "function") fns.push(clearAgreementCache);
+  } catch (e) {}
+  try {
+    const { clearPerformanceReportCache } = require("../admin/fetchPerformanceReportBigQuery");
+    if (typeof clearPerformanceReportCache === "function") fns.push(clearPerformanceReportCache);
+  } catch (e) {}
+  return fns;
+}
+
 /**
  * Daily Service Agreements Snapshot Auto-Refresh Cron Job
  * Schedule: 03:05 PM (15:05) every day - right after customer snapshot refresh
@@ -27,6 +41,13 @@ async function executeServiceAgreementSnapshotRefresh(triggerType = "SCHEDULED_C
 
   try {
     await refreshServiceAgreementsSnapshot();
+    
+    // Invalidate in-memory caches
+    const clearFns = getClearCacheFns();
+    clearFns.forEach((fn) => {
+      try { fn(); } catch (err) {}
+    });
+
     const duration = ((Date.now() - startTime) / 1000).toFixed(1);
     console.log(`🎉 [CRON: ${triggerType}] Service Agreements Snapshot Refresh SUCCEEDED in ${duration}s!`);
     console.log("=================================================================\n");

@@ -43,6 +43,8 @@ const { executeServiceRequestSnapshotRefresh } = require("./cron/serviceRequestS
 const { executeComplaintsSnapshotRefresh } = require("./cron/complaintsSnapshotCron");
 const { executeLostAdjustmentSnapshotRefresh } = require("./cron/lostAdjustmentSnapshotCron");
 const { executePriceRequestSnapshotRefresh } = require("./cron/priceRequestSnapshotCron");
+const { executeFocRequestSnapshotRefresh } = require("./cron/focRequestSnapshotCron");
+const { executeCancelledDsrSnapshotRefresh } = require("./cron/cancelledDsrSnapshotCron");
 
 const todayDeliveryOverview = require("./today_delivery_overview");
 const todayDeliveryOverviewGM = require("./today_delivery_overview_gm");
@@ -3124,6 +3126,46 @@ app.post("/api/admin/refresh-complaints-snapshot", async (req, res) => {
     res.status(200).json(result);
   } catch (error) {
     console.error("Error refreshing complaints snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/refresh-lost-adjustment-snapshot", async (req, res) => {
+  try {
+    const result = await executeLostAdjustmentSnapshotRefresh("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing lost adjustment snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/refresh-price-request-snapshot", async (req, res) => {
+  try {
+    const result = await executePriceRequestSnapshotRefresh("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing price request snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/refresh-foc-request-snapshot", async (req, res) => {
+  try {
+    const result = await executeFocRequestSnapshotRefresh("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing FOC request snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/refresh-cancelled-dsr-snapshot", async (req, res) => {
+  try {
+    const result = await executeCancelledDsrSnapshotRefresh("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing cancelled DSR snapshot:", error);
     res.status(500).json({ success: false, error: error.message });
   }
 });
