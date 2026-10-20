@@ -180,6 +180,14 @@ const fetchCreditAmount = require("./salesMan/fetchCreditAmount");
 const getDriverStockHome = require("./salesMan/getDriverStockHome");
 const fetchServiceAgreementsForSalesMan = require("./salesMan/fetchServiceAgreementsForSalesMan");
 const decrementInStockBigquery = require("./decrementInStockBigquery");
+const couponSaleStockModule = require("./CouponNewLogic/couponSaleStock");
+console.log("couponSaleStock module keys:", Object.keys(couponSaleStockModule));
+const couponSaleStock =
+  typeof couponSaleStockModule === "function"
+    ? couponSaleStockModule
+    : couponSaleStockModule.couponSaleStock;
+console.log("couponSaleStock:", typeof couponSaleStock);
+
 
 console.log("fetchSalesReport:", typeof fetchSalesReport);
 console.log("fetchCreditAmount:", typeof fetchCreditAmount);
@@ -222,6 +230,7 @@ app.post("/api/fetch-sales-report", fetchSalesReport);
 app.post("/api/fetch-credit-amount", fetchCreditAmount);
 app.post("/api/get-driver-stock-home", getDriverStockHome);
 app.post("/api/fetch-service-agreements-salesman", fetchServiceAgreementsForSalesMan);
+app.post("/api/coupon-sale-stock", couponSaleStock);
 
 
 app.use(compression({
