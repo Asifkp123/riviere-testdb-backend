@@ -33,10 +33,19 @@ const {
 } = require("./notifications/notificationTrigger");
 startNotificationListener();
 
-// Initialize automated daily cron jobs (e.g. Customers, Service Agreements & Bills BigQuery Snapshots at 03:00-03:10 PM UAE Time)
+// Initialize automated daily cron jobs (e.g. Customers, Service Agreements, Bills & Shifted Customers BigQuery Snapshots at 03:00-03:15 PM UAE Time)
 const { executeCustomerSnapshotRefresh } = require("./cron/customerSnapshotCron");
 const { executeServiceAgreementSnapshotRefresh } = require("./cron/serviceAgreementSnapshotCron");
 const { executeBillsSnapshotRefresh } = require("./cron/billsSnapshotCron");
+const { executeShiftedCustomersSnapshotRefresh } = require("./cron/shiftedCustomersSnapshotCron");
+const { executeEnquiriesSnapshotRefresh } = require("./cron/enquiriesSnapshotCron");
+const { executeServiceRequestSnapshotRefresh } = require("./cron/serviceRequestSnapshotCron");
+const { executeComplaintsSnapshotRefresh } = require("./cron/complaintsSnapshotCron");
+const { executeLostAdjustmentSnapshotRefresh } = require("./cron/lostAdjustmentSnapshotCron");
+const { executePriceRequestSnapshotRefresh } = require("./cron/priceRequestSnapshotCron");
+const { executeFocRequestSnapshotRefresh } = require("./cron/focRequestSnapshotCron");
+const { executeCancelledDsrSnapshotRefresh } = require("./cron/cancelledDsrSnapshotCron");
+const { executeReactiveCustomersSnapshotRefresh } = require("./cron/reactiveCustomersSnapshotCron");
 
 const todayDeliveryOverview = require("./today_delivery_overview");
 const todayDeliveryOverviewGM = require("./today_delivery_overview_gm");
@@ -2350,6 +2359,16 @@ app.post("/api/admin/lost-adjustment-report-bigquery", async (req, res) => {
   }
 });
 
+app.post("/api/admin/refresh-lost-adjustment-snapshot", async (req, res) => {
+  try {
+    const result = await executeLostAdjustmentSnapshotRefresh("MANUAL_API_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing lost adjustment snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 app.all("/api/admin/lost-adjustment-report-bigquery/excel", async (req, res) => {
   try {
     const params = { ...(req.query || {}), ...(req.body || {}) };
@@ -2914,6 +2933,16 @@ app.post("/api/admin/price-request-report-bigquery", async (req, res) => {
   }
 });
 
+app.post("/api/admin/refresh-price-request-snapshot", async (req, res) => {
+  try {
+    const result = await executePriceRequestSnapshotRefresh("MANUAL_API_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing price request snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 app.get("/api/admin/price-request-report-bigquery/excel", (req, res) => adminPriceRequestReportExcel.generatePriceRequestReportExcel(req, res));
 app.get("/api/admin/price-request-report/excel", (req, res) => adminPriceRequestReportExcel.generatePriceRequestReportExcel(req, res));
 app.get("/api/general-manager/price-request-report-bigquery/excel", (req, res) => adminPriceRequestReportExcel.generatePriceRequestReportExcel(req, res));
@@ -3067,6 +3096,96 @@ app.post("/api/admin/refresh-bills-snapshot", async (req, res) => {
     res.status(200).json(result);
   } catch (error) {
     console.error("Error refreshing bills snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/refresh-shifted-customers-snapshot", async (req, res) => {
+  try {
+    const result = await executeShiftedCustomersSnapshotRefresh("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing shifted customers snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/refresh-enquiries-snapshot", async (req, res) => {
+  try {
+    const result = await executeEnquiriesSnapshotRefresh("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing enquiries snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/refresh-service-request-snapshot", async (req, res) => {
+  try {
+    const result = await executeServiceRequestSnapshotRefresh("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing service request snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/refresh-complaints-snapshot", async (req, res) => {
+  try {
+    const result = await executeComplaintsSnapshotRefresh("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing complaints snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/refresh-lost-adjustment-snapshot", async (req, res) => {
+  try {
+    const result = await executeLostAdjustmentSnapshotRefresh("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing lost adjustment snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/refresh-price-request-snapshot", async (req, res) => {
+  try {
+    const result = await executePriceRequestSnapshotRefresh("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing price request snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/refresh-foc-request-snapshot", async (req, res) => {
+  try {
+    const result = await executeFocRequestSnapshotRefresh("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing FOC request snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/refresh-cancelled-dsr-snapshot", async (req, res) => {
+  try {
+    const result = await executeCancelledDsrSnapshotRefresh("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing cancelled DSR snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/refresh-reactive-customers-snapshot", async (req, res) => {
+  try {
+    const result = await executeReactiveCustomersSnapshotRefresh("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error refreshing reactive customers snapshot:", error);
     res.status(500).json({ success: false, error: error.message });
   }
 });
@@ -3834,6 +3953,7 @@ app.get("/api/admin/customer-consumption-report-bigquery", async (req, res) => {
       purchaseEndDate,
       regionQuery,
       routeQuery,
+        customerCategoryQuery,
       customerTypeQuery,
       serviceDay,
       staffType,
@@ -3873,6 +3993,7 @@ app.get("/api/admin/customer-consumption-report-bigquery", async (req, res) => {
       purchaseEndDate,
       regionQuery,
       routeQuery,
+        customerCategoryQuery,
       customerTypeQuery,
       serviceDay,
       staffType,
@@ -3992,6 +4113,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       purchaseEndDate,
       regionQuery,
       routeQuery,
+        customerCategoryQuery,
       customerTypeQuery,
       serviceDay,
       staffType,
@@ -4028,6 +4150,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       purchaseEndDate,
       regionQuery,
       routeQuery,
+        customerCategoryQuery,
       customerTypeQuery,
       serviceDay,
       staffType,
@@ -4218,7 +4341,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
 "Added By Staff Name",
 "Total Consumption",
 "Joined Date",
-      "Customer Type",
+      "Customer Category",
       "Customer Name",
       "Customer Code/ID",
       "Phone Number",

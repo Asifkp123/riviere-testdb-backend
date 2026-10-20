@@ -58,6 +58,7 @@ function clearConsumptionCache() {
  * @param {string|Date} [params.purchaseEndDate]
  * @param {string} [params.regionQuery]
  * @param {string} [params.routeQuery]
+ * @param {string} [params.customerCategoryQuery]
  * @param {string} [params.customerTypeQuery]
  * @param {string} [params.serviceDay]
  * @param {string} [params.staffType]
@@ -94,6 +95,7 @@ async function fetchCustomerConsumptionBigQuery({
     purchaseEndDate,
     regionQuery,
     routeQuery,
+    customerCategoryQuery,
     customerTypeQuery,
     serviceDay,
     staffType,
@@ -135,6 +137,7 @@ async function fetchCustomerConsumptionBigQuery({
         purchaseEndDate,
         regionQuery,
         routeQuery,
+        customerCategoryQuery,
         customerTypeQuery,
         serviceDay,
         staffType,
@@ -176,6 +179,7 @@ async function fetchCustomerConsumptionBigQuery({
         purchaseEndDate,
         regionQuery,
         routeQuery,
+        customerCategoryQuery,
         customerTypeQuery,
         serviceDay,
         staffType,
@@ -315,10 +319,25 @@ async function fetchCustomerConsumptionBigQuery({
         queryParams.regionQuery = regionQuery.trim();
     }
 
-    // 6. CUSTOMER TYPE
-    if (customerTypeQuery && customerTypeQuery !== "Customer Type" && customerTypeQuery.trim().length > 0) {
-        dynamicFilters += " AND CUSTOMER_CATEGORY = @customerTypeQuery";
-        queryParams.customerTypeQuery = customerTypeQuery.trim();
+    // 6a. CUSTOMER CATEGORY
+    if (customerCategoryQuery && customerCategoryQuery !== "Customer Category" && customerCategoryQuery !== "All" && customerCategoryQuery.trim().length > 0) {
+        dynamicFilters += " AND LOWER(CUSTOMER_CATEGORY) = LOWER(@customerCategoryQuery)";
+        queryParams.customerCategoryQuery = customerCategoryQuery.trim();
+    }
+
+    // 6b. CUSTOMER TYPE
+    if (customerTypeQuery && customerTypeQuery !== "Customer Type" && customerTypeQuery !== "All" && customerTypeQuery.trim().length > 0) {
+        const ct = customerTypeQuery.trim().toLowerCase();
+        if (ct === "credit customer") {
+            dynamicFilters += " AND (UPPER(COALESCE(JSON_VALUE(raw_data, '$.CREDIT_CUSTOMER'), 'NO')) = 'YES' OR LOWER(CUSTOMER_CATEGORY) LIKE '%credit%')";
+        } else if (ct === "pet bottle customer") {
+            dynamicFilters += " AND (PET_BOTTLE_CUSTOMER = 'YES' OR UPPER(COALESCE(JSON_VALUE(raw_data, '$.PET_BOTTLE_CUSTOMER'), 'NO')) = 'YES')";
+        } else if (ct === "one time customer" || ct === "one - time customer" || ct.includes("one time") || ct.includes("one - time")) {
+            dynamicFilters += " AND (UPPER(COALESCE(JSON_VALUE(raw_data, '$.ONE_TIME_CUSTOMER'), 'NO')) = 'YES' OR LOWER(CUSTOMER_CATEGORY) LIKE '%one%time%')";
+        } else if (!customerCategoryQuery) {
+            dynamicFilters += " AND LOWER(CUSTOMER_CATEGORY) = LOWER(@customerTypeQuery)";
+            queryParams.customerTypeQuery = customerTypeQuery.trim();
+        }
     }
 
     // 7. STAFF TYPE

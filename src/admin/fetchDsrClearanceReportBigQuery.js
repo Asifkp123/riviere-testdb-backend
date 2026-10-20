@@ -1,7 +1,34 @@
-﻿const { bigquery: defaultBigQuery } = require("../bigquery");
+const { bigquery: defaultBigQuery } = require("../bigquery");
 
 const BQ_PROJECT = "riviere-a1ff4";
 const T_DSR_CLEARANCE = `\`${BQ_PROJECT}.DSR_CLEARANCE_REQUESTS.DSR_CLEARANCE_REQUESTS_raw_changelog\``;
+
+// In-memory LRU cache for DSR Clearance Report results (TTL: 60 seconds)
+const dsrClearanceCache = new Map();
+const CACHE_TTL_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
+
+function getDsrClearanceCache(key) {
+  const entry = dsrClearanceCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
+    dsrClearanceCache.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
+function setDsrClearanceCache(key, data) {
+  if (dsrClearanceCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = dsrClearanceCache.keys().next().value;
+    dsrClearanceCache.delete(oldestKey);
+  }
+  dsrClearanceCache.set(key, { data, timestamp: Date.now() });
+}
+
+function clearDsrClearanceCache() {
+  dsrClearanceCache.clear();
+}
 
 function pad2(n) {
   return n.toString().padStart(2, "0");
@@ -79,6 +106,26 @@ async function fetchDsrClearanceReportBigQuery(arg1, arg2) {
 
   console.log("========== fetchDsrClearanceReportBigQuery ==========");
   console.log("Filters received:", JSON.stringify(filters));
+
+  const cacheKey = JSON.stringify({
+    effectiveFromDate,
+    effectiveToDate,
+    effectiveRegion,
+    effectiveRoute,
+    effectiveStatus,
+    effectiveStaff,
+    effectiveCustomerType,
+    queryText: (queryText || "").trim(),
+    effectivePage,
+    effectivePageSize,
+    isExport,
+  });
+
+  const cachedResult = getDsrClearanceCache(cacheKey);
+  if (cachedResult) {
+    console.log("⚡ [fetchDsrClearanceReportBigQuery] Served from Node.js In-Memory Cache (0 MB / 0ms) [CACHE HIT]");
+    return cachedResult;
+  }
 
   const timestampLimit = "2020-01-01 00:00:00 UTC";
 
@@ -305,7 +352,7 @@ async function fetchDsrClearanceReportBigQuery(arg1, arg2) {
 
   const totalPages = Math.ceil(totalCount / effectivePageSize);
 
-  return {
+  const result = {
     success: true,
     data: resultList,
     totalCount: totalCount,
@@ -313,7 +360,12 @@ async function fetchDsrClearanceReportBigQuery(arg1, arg2) {
     currentPage: effectivePage,
     pageSize: effectivePageSize,
   };
+
+  setDsrClearanceCache(cacheKey, result);
+  return result;
 }
 
 module.exports = fetchDsrClearanceReportBigQuery;
 module.exports.fetchDsrClearanceReportBigQuery = fetchDsrClearanceReportBigQuery;
+module.exports.clearDsrClearanceCache = clearDsrClearanceCache;
+module.exports.default = fetchDsrClearanceReportBigQuery;
