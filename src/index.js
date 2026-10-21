@@ -2370,6 +2370,13 @@ app.post("/api/admin/refresh-lost-adjustment-snapshot", async (req, res) => {
 });
 
 app.all("/api/admin/lost-adjustment-report-bigquery/excel", async (req, res) => {
+  console.log("📥 [LA EXCEL ROUTE HIT]", JSON.stringify(req.query));
+  req.setTimeout(0);
+  res.setTimeout(0);
+  const hb = setInterval(() => {
+    console.log(`⏳ [LA EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+  }, 5000);
+
   try {
     const params = { ...(req.query || {}), ...(req.body || {}) };
     const result = await fetchLostAdjustmentReportBigQuery({
@@ -2378,8 +2385,8 @@ app.all("/api/admin/lost-adjustment-report-bigquery/excel", async (req, res) => 
     });
 
     const excelDataList = result.data || [];
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("Lost Adjustment Report");
+    console.log(`📊 [LA EXCEL] data rows: ${excelDataList.length}`);
+    const tBuild = Date.now();
 
     const pick = (obj, keys) => {
       for (const k of keys) {
@@ -2429,29 +2436,56 @@ app.all("/api/admin/lost-adjustment-report-bigquery/excel", async (req, res) => 
       return `${dd}-${mm}-${yyyy} ${String(hours).padStart(2, "0")}:${minutes} ${ampm}`;
     };
 
-    sheet.columns = [
-      { header: "SL", key: "sl", width: 8 },
-      { header: "Date & Time", key: "dateTime", width: 22 },
-      { header: "Region", key: "region", width: 18 },
-      { header: "Route", key: "route", width: 14 },
-      { header: "Staff Type", key: "staffType", width: 18 },
-      { header: "Staff Name", key: "staffName", width: 22 },
-      { header: "Customer Type", key: "customerType", width: 20 },
-      { header: "Customer Name", key: "customerName", width: 24 },
-      { header: "Customer Code/ID", key: "customerId", width: 18 },
-      { header: "Phone Number", key: "phone", width: 18 },
-      { header: "Service Day", key: "serviceDay", width: 18 },
-      { header: "Product", key: "product", width: 24 },
-      { header: "Quantity", key: "quantity", width: 14 },
+    const columns = [
+      { header: "SL", width: 8 },
+      { header: "Date & Time", width: 22 },
+      { header: "Region", width: 18 },
+      { header: "Route", width: 14 },
+      { header: "Staff Type", width: 18 },
+      { header: "Staff Name", width: 22 },
+      { header: "Customer Type", width: 20 },
+      { header: "Customer Name", width: 24 },
+      { header: "Customer Code/ID", width: 18 },
+      { header: "Phone Number", width: 18 },
+      { header: "Service Day", width: 18 },
+      { header: "Product", width: 24 },
+      { header: "Quantity", width: 14 },
     ];
 
-    sheet.getRow(1).eachCell((cell) => {
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      "attachment; filename=" + "Lost_Adjustment_Report.xlsx"
+    );
+
+    // STREAMING WRITER
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream: res,
+      useStyles: true,
+      useSharedStrings: false,
+    });
+    const sheet = workbook.addWorksheet("Lost Adjustment Report");
+    sheet.columns = columns.map((c) => ({ width: c.width }));
+
+    // Header row (row 1)
+    const headerRow = sheet.getRow(1);
+    columns.forEach((c, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = c.header;
       cell.font = { bold: true };
       cell.alignment = { vertical: "middle", horizontal: "center" };
     });
+    headerRow.commit();
 
     let slCount = 1;
-    excelDataList.forEach((doc) => {
+    let excelRowNo = 2; // data starts at row 2 (one doc can produce several Excel rows)
+
+    for (let r = 0; r < excelDataList.length; r++) {
+      const doc = excelDataList[r];
+
       const serviceDayRaw = pick(doc, ["DELIVERY_DAY", "DELIVERY_DAYS", "SERVICE_DAY", "SERVICE_DAYS", "serviceDay"]);
       let serviceDayStr = "-";
       if (Array.isArray(serviceDayRaw)) {
@@ -2491,59 +2525,73 @@ app.all("/api/admin/lost-adjustment-report-bigquery/excel", async (req, res) => 
         ? String(custCode).trim()
         : (custId && String(custId).trim() !== "" && String(custId).trim() !== "-" ? String(custId).trim() : "-");
 
+      const region = pickStr(doc, ["REGION", "region"]);
+      const route = pickStr(doc, ["ROUTE_NUMBER", "ROUTE", "route"]);
+      const staffType = pickStr(doc, ["ADDED_ADMIN_TYPE", "STAFF_TYPE", "staffType", "staff"]);
+      const staffName = pickStr(doc, ["ADDED_BY_NAME", "SALES_EXECUTIVE", "STAFF_NAME", "staffName"]);
+      const customerType = pickStr(doc, ["CUSTOMER_CATEGORY", "CUSTOMER_TYPE", "customerType"]);
+      const customerName = pickStr(doc, ["CUSTOMER_NAME", "customerName"]);
+      const phone = pickStr(doc, ["CUSTOMER_PHONE", "PHONE_NUMBER", "phoneNumber"]);
+
       if (productList.length === 0) {
-        sheet.addRow({
-          sl: slCount++,
-          dateTime: dateTimeStr,
-          region: pickStr(doc, ["REGION", "region"]),
-          route: pickStr(doc, ["ROUTE_NUMBER", "ROUTE", "route"]),
-          staffType: pickStr(doc, ["ADDED_ADMIN_TYPE", "STAFF_TYPE", "staffType", "staff"]),
-          staffName: pickStr(doc, ["ADDED_BY_NAME", "SALES_EXECUTIVE", "STAFF_NAME", "staffName"]),
-          customerType: pickStr(doc, ["CUSTOMER_CATEGORY", "CUSTOMER_TYPE", "customerType"]),
-          customerName: pickStr(doc, ["CUSTOMER_NAME", "customerName"]),
-          customerId: customerCodeOrId,
-          phone: pickStr(doc, ["CUSTOMER_PHONE", "PHONE_NUMBER", "phoneNumber"]),
-          serviceDay: serviceDayStr,
-          product: "-",
-          quantity: "-",
-        });
+        const row = sheet.getRow(excelRowNo++);
+        row.values = [
+          slCount++,
+          dateTimeStr,
+          region,
+          route,
+          staffType,
+          staffName,
+          customerType,
+          customerName,
+          customerCodeOrId,
+          phone,
+          serviceDayStr,
+          "-",
+          "-",
+        ];
+        row.commit();
       } else {
-        productList.forEach((prod, pIdx) => {
-          sheet.addRow({
-            sl: pIdx === 0 ? slCount++ : "",
-            dateTime: pIdx === 0 ? dateTimeStr : "",
-            region: pIdx === 0 ? pickStr(doc, ["REGION", "region"]) : "",
-            route: pIdx === 0 ? pickStr(doc, ["ROUTE_NUMBER", "ROUTE", "route"]) : "",
-            staffType: pIdx === 0 ? pickStr(doc, ["ADDED_ADMIN_TYPE", "STAFF_TYPE", "staffType", "staff"]) : "",
-            staffName: pIdx === 0 ? pickStr(doc, ["ADDED_BY_NAME", "SALES_EXECUTIVE", "STAFF_NAME", "staffName"]) : "",
-            customerType: pIdx === 0 ? pickStr(doc, ["CUSTOMER_CATEGORY", "CUSTOMER_TYPE", "customerType"]) : "",
-            customerName: pIdx === 0 ? pickStr(doc, ["CUSTOMER_NAME", "customerName"]) : "",
-            customerId: pIdx === 0 ? customerCodeOrId : "",
-            phone: pIdx === 0 ? pickStr(doc, ["CUSTOMER_PHONE", "PHONE_NUMBER", "phoneNumber"]) : "",
-            serviceDay: pIdx === 0 ? serviceDayStr : "",
-            product: pickStr(prod, ["PRODUCT_NAME", "productName", "PRODUCT_ID", "name"]),
-            quantity: Number(pick(prod, ["QUANTITY", "quantity", "NOT_GIVEN_QUANTITY"])) || 0,
-          });
-        });
+        for (let pIdx = 0; pIdx < productList.length; pIdx++) {
+          const prod = productList[pIdx];
+          const row = sheet.getRow(excelRowNo++);
+          row.values = [
+            pIdx === 0 ? slCount++ : "",
+            pIdx === 0 ? dateTimeStr : "",
+            pIdx === 0 ? region : "",
+            pIdx === 0 ? route : "",
+            pIdx === 0 ? staffType : "",
+            pIdx === 0 ? staffName : "",
+            pIdx === 0 ? customerType : "",
+            pIdx === 0 ? customerName : "",
+            pIdx === 0 ? customerCodeOrId : "",
+            pIdx === 0 ? phone : "",
+            pIdx === 0 ? serviceDayStr : "",
+            pickStr(prod, ["PRODUCT_NAME", "productName", "PRODUCT_ID", "name"]),
+            Number(pick(prod, ["QUANTITY", "quantity", "NOT_GIVEN_QUANTITY"])) || 0,
+          ];
+          row.commit();
+        }
       }
-    });
 
-    res.setHeader(
-      "Content-Type",
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    );
-    res.setHeader(
-      "Content-Disposition",
-      "attachment; filename=" + "Lost_Adjustment_Report.xlsx"
-    );
+      if (r > 0 && r % 5000 === 0) {
+        console.log(`✍️ [LA EXCEL] written ${r}/${excelDataList.length} docs (excel rows=${excelRowNo - 2}) heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
 
-    await workbook.xlsx.write(res);
-    res.end();
+    sheet.commit();
+    await workbook.commit();
+    console.log(`✅ [LA EXCEL] DONE docs=${excelDataList.length} excelRows=${excelRowNo - 2} total=${Date.now() - tBuild}ms`);
   } catch (error) {
-    console.error("Error in lost adjustment report BigQuery Excel export:", error);
+    console.error("❌ [LA EXCEL ERROR] lost adjustment BigQuery Excel export:", error.message, error.stack);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message });
+    } else {
+      res.destroy(error);
     }
+  } finally {
+    clearInterval(hb);
   }
 });
 
@@ -2580,6 +2628,13 @@ app.post("/api/admin/performance-report-bigquery", async (req, res) => {
 });
 
 app.all("/api/admin/performance-report-bigquery/excel", async (req, res) => {
+  console.log("📥 [PF EXCEL ROUTE HIT]", JSON.stringify(req.query));
+  req.setTimeout(0);
+  res.setTimeout(0);
+  const hb = setInterval(() => {
+    console.log(`⏳ [PF EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+  }, 5000);
+
   try {
     const params = { ...(req.query || {}), ...(req.body || {}) };
     const result = await fetchPerformanceReportBigQuery({
@@ -2588,8 +2643,8 @@ app.all("/api/admin/performance-report-bigquery/excel", async (req, res) => {
     });
 
     const data = result.data || [];
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("Performance Report");
+    console.log(`📊 [PF EXCEL] data rows: ${data.length}`);
+    const tBuild = Date.now();
 
     // Collect all distinct product names and coupon categories
     const uniquePetSet = new Set();
@@ -2618,67 +2673,90 @@ app.all("/api/admin/performance-report-bigquery/excel", async (req, res) => {
     const accStart = couponEnd + 1;
     const accEnd = accStart + accessoryCols.length - 1;
     const totalCols = accEnd;
+    console.log(`📝 [PF EXCEL] columns planned: ${totalCols} (+${Date.now() - tBuild}ms)`);
 
-    // 1. TITLE ROW
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      "attachment; filename=Performance_Report_Detailed.xlsx"
+    );
+
+    // STREAMING WRITER
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream: res,
+      useStyles: true,
+      useSharedStrings: false,
+    });
+    const sheet = workbook.addWorksheet("Performance Report");
+
+    // Column widths + center alignment for every data cell (column-level style, no per-cell loop)
+    sheet.columns = Array.from({ length: totalCols }, (_, i) => {
+      const c = i + 1;
+      let width = 20;
+      if (c === 1) width = 16;
+      else if (c === 2) width = 20;
+      else if (c === 3) width = 24;
+      else if (c === 4) width = 18;
+      else if (c === 5) width = 16;
+      return { width, style: { alignment: { horizontal: "center", vertical: "middle" } } };
+    });
+
+    // ---- ALL MERGES FIRST (before any row is committed) ----
     sheet.mergeCells(1, 1, 1, totalCols);
-    const titleCell = sheet.getCell(1, 1);
+    sheet.mergeCells(2, 1, 3, 1);
+    sheet.mergeCells(2, 2, 3, 2);
+    sheet.mergeCells(2, 3, 3, 3);
+    sheet.mergeCells(2, 4, 2, 5);
+    if (petEnd >= petStart) sheet.mergeCells(2, petStart, 2, petEnd);
+    if (oneTimeEnd >= oneTimeStart) sheet.mergeCells(2, oneTimeStart, 2, oneTimeEnd);
+    if (couponEnd >= couponStart) sheet.mergeCells(2, couponStart, 2, couponEnd);
+    if (accEnd >= accStart) sheet.mergeCells(2, accStart, 2, accEnd);
+
+    // ---- Row 1: title ----
+    const row1 = sheet.getRow(1);
+    const titleCell = row1.getCell(1);
     titleCell.value = "Performance Report (Detailed)";
     titleCell.font = { bold: true, size: 14 };
     titleCell.alignment = { horizontal: "center", vertical: "middle" };
+    row1.commit();
 
-    // 2. TOP HEADER ROW
-    sheet.mergeCells(2, 1, 3, 1);
-    sheet.getCell(2, 1).value = "DATE";
-    sheet.mergeCells(2, 2, 3, 2);
-    sheet.getCell(2, 2).value = "Staff Type";
-    sheet.mergeCells(2, 3, 3, 3);
-    sheet.getCell(2, 3).value = "Staff Name";
-    sheet.mergeCells(2, 4, 2, 5);
-    sheet.getCell(2, 4).value = "Total New Customer Count";
+    // ---- Row 2: top header ----
+    const row2 = sheet.getRow(2);
+    row2.getCell(1).value = "DATE";
+    row2.getCell(2).value = "Staff Type";
+    row2.getCell(3).value = "Staff Name";
+    row2.getCell(4).value = "Total New Customer Count";
+    if (petEnd >= petStart) row2.getCell(petStart).value = "PET";
+    if (oneTimeEnd >= oneTimeStart) row2.getCell(oneTimeStart).value = "One Time Sale";
+    if (couponEnd >= couponStart) row2.getCell(couponStart).value = "Coupons";
+    if (accEnd >= accStart) row2.getCell(accStart).value = "Accessories";
 
-    if (petEnd >= petStart) {
-      sheet.mergeCells(2, petStart, 2, petEnd);
-      sheet.getCell(2, petStart).value = "PET";
-    }
-    if (oneTimeEnd >= oneTimeStart) {
-      sheet.mergeCells(2, oneTimeStart, 2, oneTimeEnd);
-      sheet.getCell(2, oneTimeStart).value = "One Time Sale";
-    }
-    if (couponEnd >= couponStart) {
-      sheet.mergeCells(2, couponStart, 2, couponEnd);
-      sheet.getCell(2, couponStart).value = "Coupons";
-    }
-    if (accEnd >= accStart) {
-      sheet.mergeCells(2, accStart, 2, accEnd);
-      sheet.getCell(2, accStart).value = "Accessories";
-    }
+    // ---- Row 3: sub-header ----
+    const row3 = sheet.getRow(3);
+    row3.getCell(4).value = "5 Gallon Facility";
+    row3.getCell(5).value = "5 Gallon Deposit";
+    petCols.forEach((colName, i) => { row3.getCell(petStart + i).value = colName; });
+    oneTimeCols.forEach((colName, i) => { row3.getCell(oneTimeStart + i).value = colName; });
+    couponCols.forEach((colName, i) => { row3.getCell(couponStart + i).value = colName; });
+    accessoryCols.forEach((colName, i) => { row3.getCell(accStart + i).value = colName; });
 
-    // 3. SUB-HEADER ROW
-    sheet.getCell(3, 4).value = "5 Gallon Facility";
-    sheet.getCell(3, 5).value = "5 Gallon Deposit";
-
-    petCols.forEach((colName, i) => {
-      sheet.getCell(3, petStart + i).value = colName;
-    });
-    oneTimeCols.forEach((colName, i) => {
-      sheet.getCell(3, oneTimeStart + i).value = colName;
-    });
-    couponCols.forEach((colName, i) => {
-      sheet.getCell(3, couponStart + i).value = colName;
-    });
-    accessoryCols.forEach((colName, i) => {
-      sheet.getCell(3, accStart + i).value = colName;
+    // bold + center for header rows 2 and 3 (all columns)
+    [row2, row3].forEach((r) => {
+      for (let c = 1; c <= totalCols; c++) {
+        const cell = r.getCell(c);
+        cell.font = { bold: true };
+        cell.alignment = { horizontal: "center", vertical: "middle" };
+      }
+      r.commit();
     });
 
-    [2, 3].forEach((rowNum) => {
-      const row = sheet.getRow(rowNum);
-      row.font = { bold: true };
-      row.alignment = { horizontal: "center", vertical: "middle" };
-    });
+    // ---- DATA ROWS (start row 4) ----
+    for (let rIdx = 0; rIdx < data.length; rIdx++) {
+      const item = data[rIdx];
 
-    // 4. DATA ROWS
-    data.forEach((item, rIdx) => {
-      const rowNum = rIdx + 4;
       let dateStr = "-";
       if (item.dateString) {
         const parts = item.dateString.split("-");
@@ -2694,54 +2772,40 @@ app.all("/api/admin/performance-report-bigquery/excel", async (req, res) => {
         }
       }
 
-      sheet.getCell(rowNum, 1).value = dateStr;
-      sheet.getCell(rowNum, 2).value = item.staffType || "-";
-      sheet.getCell(rowNum, 3).value = item.staffName || "-";
-      sheet.getCell(rowNum, 4).value = Number(item.fiveGallonFacilityCount) || 0;
-      sheet.getCell(rowNum, 5).value = Number(item.fiveGallonDepositCount) || 0;
+      const values = [
+        dateStr,
+        item.staffType || "-",
+        item.staffName || "-",
+        Number(item.fiveGallonFacilityCount) || 0,
+        Number(item.fiveGallonDepositCount) || 0,
+      ];
+      petCols.forEach((colName) => values.push(Number(item.petProducts?.[colName]) || 0));
+      oneTimeCols.forEach((colName) => values.push(Number(item.oneTimeSaleProducts?.[colName]) || 0));
+      couponCols.forEach((colName) => values.push(Number(item.couponCategories?.[colName]) || 0));
+      accessoryCols.forEach((colName) => values.push(Number(item.accessoriesProducts?.[colName]) || 0));
 
-      petCols.forEach((colName, i) => {
-        sheet.getCell(rowNum, petStart + i).value = Number(item.petProducts?.[colName]) || 0;
-      });
-      oneTimeCols.forEach((colName, i) => {
-        sheet.getCell(rowNum, oneTimeStart + i).value = Number(item.oneTimeSaleProducts?.[colName]) || 0;
-      });
-      couponCols.forEach((colName, i) => {
-        sheet.getCell(rowNum, couponStart + i).value = Number(item.couponCategories?.[colName]) || 0;
-      });
-      accessoryCols.forEach((colName, i) => {
-        sheet.getCell(rowNum, accStart + i).value = Number(item.accessoriesProducts?.[colName]) || 0;
-      });
+      const row = sheet.getRow(4 + rIdx);
+      row.values = values;
+      row.commit();
 
-      const row = sheet.getRow(rowNum);
-      row.alignment = { horizontal: "center", vertical: "middle" };
-    });
-
-    sheet.getColumn(1).width = 16;
-    sheet.getColumn(2).width = 20;
-    sheet.getColumn(3).width = 24;
-    sheet.getColumn(4).width = 18;
-    sheet.getColumn(5).width = 16;
-    for (let c = 6; c <= totalCols; c++) {
-      sheet.getColumn(c).width = 20;
+      if (rIdx > 0 && rIdx % 5000 === 0) {
+        console.log(`✍️ [PF EXCEL] written ${rIdx}/${data.length} heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
     }
 
-    res.setHeader(
-      "Content-Type",
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    );
-    res.setHeader(
-      "Content-Disposition",
-      "attachment; filename=Performance_Report_Detailed.xlsx"
-    );
-
-    await workbook.xlsx.write(res);
-    res.end();
+    sheet.commit();
+    await workbook.commit();
+    console.log(`✅ [PF EXCEL] DONE rows=${data.length} total=${Date.now() - tBuild}ms`);
   } catch (error) {
-    console.error("Error in performance report BigQuery Excel export:", error);
+    console.error("❌ [PF EXCEL ERROR] performance report BigQuery Excel export:", error.message, error.stack);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message });
+    } else {
+      res.destroy(error);
     }
+  } finally {
+    clearInterval(hb);
   }
 });
 
@@ -3251,9 +3315,16 @@ const PORT = process.env.PORT || 8080;
 
 const server =
   // =========================================================================
-  // SERVICE AGREEMENTS BIGQUERY EXCEL EXPORT (Direct Binary Stream)
+  // SERVICE AGREEMENTS BIGQUERY EXCEL EXPORT (Streaming)
   // =========================================================================
   app.get("/api/admin/service-agreements-report-bigquery/excel", async (req, res) => {
+    console.log("📥 [SA EXCEL ROUTE HIT]", JSON.stringify(req.query));
+    req.setTimeout(0);
+    res.setTimeout(0);
+    const hb = setInterval(() => {
+      console.log(`⏳ [SA EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+    }, 5000);
+
     try {
       const {
         startDate,
@@ -3291,11 +3362,9 @@ const server =
       });
 
       const exportData = result.data || [];
+      console.log(`📊 [SA EXCEL] data rows: ${exportData.length}`);
+      const tBuild = Date.now();
 
-      const workbook = new ExcelJS.Workbook();
-      const sheet = workbook.addWorksheet("Service Agreements Report");
-
-      // Helper pick functions
       const pickStr = (obj, keys) => {
         for (const k of keys) {
           if (obj && obj[k] !== undefined && obj[k] !== null) return String(obj[k]).trim();
@@ -3343,8 +3412,6 @@ const server =
         if (Number(fiveGallon.DEPOSIT || 0) > 0) productNamesSet.add("Five Gallon - Deposit");
         if (Number(fiveGallon.FACILITY || 0) > 0) productNamesSet.add("Five Gallon - Facility");
 
-
-
         const rawProds = item.PRODUCTS || item.products;
         if (rawProds) {
           if (Array.isArray(rawProds)) {
@@ -3363,13 +3430,12 @@ const server =
           }
         }
       }
-
       const dynamicProductColumns = Array.from(productNamesSet).sort();
+      console.log(`📝 [SA EXCEL] product columns collected (+${Date.now() - tBuild}ms)`);
 
       const agrTypeUpper = String(serviceAgreementType || "").trim().toUpperCase();
       const isLostOrCancel = agrTypeUpper === "LOST" || agrTypeUpper === "CANCEL" || agrTypeUpper === "CANCELLED";
 
-      // Fixed Headers
       const headers = [
         "Sl",
         "Region",
@@ -3396,37 +3462,28 @@ const server =
         "Room Number",
       ];
 
-      const totalCols = headers.length + dynamicProductColumns.length;
+      const allHeaderLabels = [...headers, ...dynamicProductColumns];
+      const totalCols = allHeaderLabels.length;
       const lastColumn = getExcelColName(totalCols);
 
-      // Title Block
-      sheet.mergeCells(`A1:${lastColumn}1`);
-      sheet.getCell("A1").value = "Service Agreements Report";
-      sheet.getCell("A1").font = { bold: true, size: 14 };
-
-      // Header Row (Row 3)
-      const headerRow = sheet.getRow(3);
-      headers.forEach((h, i) => {
-        const cell = headerRow.getCell(i + 1);
-        cell.value = h;
-        cell.font = { bold: true };
-        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
-      });
-
-      // Dynamic Product Header Columns
-      const dynamicStartCol = headers.length + 1;
-      dynamicProductColumns.forEach((name, i) => {
-        const cell = headerRow.getCell(dynamicStartCol + i);
-        cell.value = name;
-        cell.font = { bold: true };
-        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
-      });
+      const checkOneTime = (prods) => {
+        if (!prods) return false;
+        const isOT = (p) => {
+          const plan = String(p?.PLAN || p?.plan || "").trim().toLowerCase();
+          return plan === "one time" || plan === "one-time";
+        };
+        if (Array.isArray(prods)) return prods.some(isOT);
+        if (typeof prods === "object") return Object.values(prods).some(isOT);
+        return false;
+      };
 
       // Data Rows
       const rows = exportData.map((item, idx) => {
-        const rawDate = pickStr(item, ["ADDED_BY_DATE", "addedByDate"]) || item["ADDED_BY_DATE_MILLIS"] || (item["ADDED_BY_DATE"] && item["ADDED_BY_DATE"]["_seconds"] ? item["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
+        const rawDate =
+          pickStr(item, ["ADDED_BY_DATE", "addedByDate"]) ||
+          item["ADDED_BY_DATE_MILLIS"] ||
+          (item["ADDED_BY_DATE"] && item["ADDED_BY_DATE"]["_seconds"] ? item["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
 
-        // Determine Customer Type
         const petBottleCust = pickStr(item, ["PET_BOTTLE_CUSTOMER", "petBottleCustomer"]).toUpperCase();
         const creditCust = pickStr(item, ["CREDIT_CUSTOMER", "creditCustomer"]).toUpperCase();
         let determinedCustType = "";
@@ -3434,29 +3491,11 @@ const server =
           determinedCustType = "Pet Customer";
         } else if (creditCust === "YES") {
           determinedCustType = "Credit Customer";
-        } else {
-          const checkOneTime = (prods) => {
-            if (!prods) return false;
-            if (Array.isArray(prods)) {
-              return prods.some((p) => {
-                const plan = String(p?.PLAN || p?.plan || "").trim().toLowerCase();
-                return plan === "one time" || plan === "one-time";
-              });
-            } else if (typeof prods === "object") {
-              return Object.values(prods).some((p) => {
-                const plan = String(p?.PLAN || p?.plan || "").trim().toLowerCase();
-                return plan === "one time" || plan === "one-time";
-              });
-            }
-            return false;
-          };
-
-          const isOneTime =
-            checkOneTime(item.PRODUCTS || item.products) ||
-            checkOneTime(item.PET_BOTTLE_PRODUCTS || item.petBottleProducts);
-          if (isOneTime) {
-            determinedCustType = "One Time Customer";
-          }
+        } else if (
+          checkOneTime(item.PRODUCTS || item.products) ||
+          checkOneTime(item.PET_BOTTLE_PRODUCTS || item.petBottleProducts)
+        ) {
+          determinedCustType = "One Time Customer";
         }
 
         const rowData = [
@@ -3487,50 +3526,30 @@ const server =
 
         const productQtyMap = {};
         const fiveGallon = item.FIVE_GALLON_BOTTLE || item.fiveGallonBottle || {};
-        if (Number(fiveGallon.DEPOSIT || 0) > 0) {
-          productQtyMap["Five Gallon - Deposit"] = String(fiveGallon.DEPOSIT);
-        }
-        if (Number(fiveGallon.FACILITY || 0) > 0) {
-          productQtyMap["Five Gallon - Facility"] = String(fiveGallon.FACILITY);
-        }
-
+        if (Number(fiveGallon.DEPOSIT || 0) > 0) productQtyMap["Five Gallon - Deposit"] = String(fiveGallon.DEPOSIT);
+        if (Number(fiveGallon.FACILITY || 0) > 0) productQtyMap["Five Gallon - Facility"] = String(fiveGallon.FACILITY);
 
         const rawProds = item.PRODUCTS || item.products;
         if (rawProds) {
-          if (Array.isArray(rawProds)) {
-            for (const p of rawProds) {
-              if (!p) continue;
-              const name = String(p.NAME || p.name || p.PRODUCT_NAME || "").trim();
-              const qty = Number(p.QUANTITY || p.quantity || p.COUNT || 0);
-              if (name && qty > 0) productQtyMap[name] = String(qty);
-            }
-          } else if (typeof rawProds === "object") {
-            for (const key of Object.keys(rawProds)) {
-              const p = rawProds[key];
-              if (!p) continue;
-              const name = String(p.NAME || p.name || p.PRODUCT_NAME || key || "").trim();
-              const qty = Number(p.QUANTITY || p.quantity || p.COUNT || 0);
-              if (name && qty > 0) productQtyMap[name] = String(qty);
-            }
+          const entries = Array.isArray(rawProds)
+            ? rawProds.map((p) => [null, p])
+            : typeof rawProds === "object"
+            ? Object.entries(rawProds)
+            : [];
+          for (const [key, p] of entries) {
+            if (!p) continue;
+            const name = String(p.NAME || p.name || p.PRODUCT_NAME || key || "").trim();
+            const qty = Number(p.QUANTITY || p.quantity || p.COUNT || 0);
+            if (name && qty > 0) productQtyMap[name] = String(qty);
           }
         }
 
         const productCells = dynamicProductColumns.map((name) => productQtyMap[name] ?? "");
         return [...rowData, ...productCells];
       });
+      console.log(`📝 [SA EXCEL] rows built: ${rows.length} (+${Date.now() - tBuild}ms)`);
 
-      sheet.addRows(rows, "i");
-
-      const dataStartRow = 4;
-      const dataEndRow = dataStartRow + rows.length - 1;
-      for (let r = dataStartRow; r <= dataEndRow; r++) {
-        const row = sheet.getRow(r);
-        for (let col = 1; col <= totalCols; col++) {
-          row.getCell(col).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFFF" } };
-        }
-      }
-
-      const allHeaderLabels = [...headers, ...dynamicProductColumns];
+      // Column widths
       const colWidths = allHeaderLabels.map((label, colIdx) => {
         let maxLen = String(label || "").length;
         for (const row of rows) {
@@ -3540,10 +3559,7 @@ const server =
         }
         return Math.max(maxLen + 2, 12);
       });
-
-      allHeaderLabels.forEach((_, i) => {
-        sheet.getColumn(i + 1).width = colWidths[i];
-      });
+      console.log(`📝 [SA EXCEL] widths done (+${Date.now() - tBuild}ms)`);
 
       const todayStr = fmtDate(new Date()).split(" ")[0].replace(/\//g, "-");
       const fileName = `service_agreements_report_${todayStr}.xlsx`;
@@ -3551,13 +3567,59 @@ const server =
       res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
       res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
 
-      await workbook.xlsx.write(res);
-      res.end();
+      // STREAMING WRITER
+      const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+        stream: res,
+        useStyles: true,
+        useSharedStrings: false,
+      });
+      const sheet = workbook.addWorksheet("Service Agreements Report");
+      sheet.columns = allHeaderLabels.map((_, i) => ({ width: colWidths[i] }));
+
+      // Title (row 1)
+      sheet.mergeCells(`A1:${lastColumn}1`);
+      const titleRow = sheet.getRow(1);
+      titleRow.getCell(1).value = "Service Agreements Report";
+      titleRow.getCell(1).font = { bold: true, size: 14 };
+      titleRow.commit();
+
+      // Empty row 2
+      sheet.getRow(2).commit();
+
+      // Header row (row 3)
+      const headerRow = sheet.getRow(3);
+      allHeaderLabels.forEach((h, i) => {
+        const cell = headerRow.getCell(i + 1);
+        cell.value = h;
+        cell.font = { bold: true };
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
+      });
+      headerRow.commit();
+
+      // Data rows (start row 4)
+      for (let i = 0; i < rows.length; i++) {
+        const row = sheet.getRow(4 + i);
+        row.values = rows[i];
+        row.commit();
+
+        if (i > 0 && i % 5000 === 0) {
+          console.log(`✍️ [SA EXCEL] written ${i}/${rows.length} heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+      }
+
+      sheet.commit();
+      await workbook.commit();
+      console.log(`✅ [SA EXCEL] DONE rows=${rows.length} total=${Date.now() - tBuild}ms`);
     } catch (error) {
-      console.error("Error in service agreements BigQuery Excel export:", error);
+      console.error("❌ [SA EXCEL ERROR] service agreements BigQuery Excel export:", error.message, error.stack);
       if (!res.headersSent) {
         res.status(500).json({ success: false, message: error.message });
+      } else {
+        res.destroy(error);
       }
+    } finally {
+      clearInterval(hb);
     }
   });
 
@@ -3639,6 +3701,13 @@ app.get("/api/admin/service-report-bigquery", async (req, res) => {
 });
 
 app.get("/api/admin/service-report-bigquery/excel", async (req, res) => {
+  console.log("📥 [SR EXCEL ROUTE HIT]", JSON.stringify(req.query));
+  req.setTimeout(0);
+  res.setTimeout(0);
+  const hb = setInterval(() => {
+    console.log(`⏳ [SR EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+  }, 5000);
+
   try {
     const {
       startDate,
@@ -3688,9 +3757,8 @@ app.get("/api/admin/service-report-bigquery/excel", async (req, res) => {
     });
 
     const exportData = result.data || [];
-
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("Service Report");
+    console.log(`📊 [SR EXCEL] data rows: ${exportData.length}`);
+    const tBuild = Date.now();
 
     const fmtDate = (dLike) => {
       if (!dLike) return "-";
@@ -3740,33 +3808,8 @@ app.get("/api/admin/service-report-bigquery/excel", async (req, res) => {
       "Service Amount",
     ];
 
-    const headerRow = sheet.addRow(headers);
-    headerRow.height = 26;
-    headerRow.eachCell((cell) => {
-      cell.fill = {
-        type: "pattern",
-        pattern: "solid",
-        fgColor: { argb: "FF304BA5" },
-      };
-      cell.font = {
-        name: "Calibri",
-        size: 11,
-        bold: true,
-        color: { argb: "FFFFFFFF" },
-      };
-      cell.alignment = {
-        vertical: "middle",
-        horizontal: "center",
-      };
-      cell.border = {
-        top: { style: "thin", color: { argb: "FFCCCCCC" } },
-        bottom: { style: "thin", color: { argb: "FFCCCCCC" } },
-        left: { style: "thin", color: { argb: "FFCCCCCC" } },
-        right: { style: "thin", color: { argb: "FFCCCCCC" } },
-      };
-    });
-
-    exportData.forEach((item, index) => {
+    // Build all row values
+    const rows = exportData.map((item, index) => {
       const sparePartsList = item.SPARE_PARTS_LIST;
       let sparePartsStr = "-";
       if (Array.isArray(sparePartsList) && sparePartsList.length > 0) {
@@ -3785,7 +3828,7 @@ app.get("/api/admin/service-report-bigquery/excel", async (req, res) => {
       const serialNo = item.SERIAL_NUMBER || item.productSerialNumber || productsObj.SERIAL_NUMBER || "-";
       const prodType = productsObj.SALE_TYPE || productsObj.saleType || item.SALE_TYPE || "-";
 
-      const rowValues = [
+      return [
         index + 1,
         prodName,
         serialNo,
@@ -3808,44 +3851,20 @@ app.get("/api/admin/service-report-bigquery/excel", async (req, res) => {
         sparePartsStr,
         item.SERVICE_AMOUNT || item.serviceAmount || "-",
       ];
-
-      const row = sheet.addRow(rowValues);
-      row.height = 22;
-      const isEven = index % 2 === 1;
-      row.eachCell((cell, colNumber) => {
-        cell.fill = {
-          type: "pattern",
-          pattern: "solid",
-          fgColor: { argb: isEven ? "FFF9FAFB" : "FFFFFFFF" },
-        };
-        cell.font = {
-          name: "Calibri",
-          size: 10,
-          color: { argb: "FF333333" },
-        };
-        cell.alignment = {
-          vertical: "middle",
-          horizontal: colNumber === 1 ? "center" : "left",
-        };
-        cell.border = {
-          top: { style: "thin", color: { argb: "FFE5E7EB" } },
-          bottom: { style: "thin", color: { argb: "FFE5E7EB" } },
-          left: { style: "thin", color: { argb: "FFE5E7EB" } },
-          right: { style: "thin", color: { argb: "FFE5E7EB" } },
-        };
-      });
     });
+    console.log(`📝 [SR EXCEL] rows built: ${rows.length} (+${Date.now() - tBuild}ms)`);
 
-    sheet.columns.forEach((column) => {
-      let maxLength = 0;
-      column.eachCell({ includeEmpty: true }, (cell) => {
-        const columnLength = cell.value ? String(cell.value).length : 0;
-        if (columnLength > maxLength) {
-          maxLength = columnLength;
-        }
-      });
-      column.width = Math.max(maxLength + 4, 12);
+    // Column widths (header + data, +4, min 12)
+    const colWidths = headers.map((label, colIdx) => {
+      let maxLen = String(label).length;
+      for (const row of rows) {
+        const v = row[colIdx];
+        const len = v ? String(v).length : 0;
+        if (len > maxLen) maxLen = len;
+      }
+      return Math.max(maxLen + 4, 12);
     });
+    console.log(`📝 [SR EXCEL] widths done (+${Date.now() - tBuild}ms)`);
 
     const now = new Date();
     const pad = (n) => String(n).padStart(2, "0");
@@ -3861,16 +3880,86 @@ app.get("/api/admin/service-report-bigquery/excel", async (req, res) => {
       `attachment; filename="${fileName}"`
     );
 
-    await workbook.xlsx.write(res);
-    res.end();
+    // STREAMING WRITER
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream: res,
+      useStyles: true,
+      useSharedStrings: false,
+    });
+    const sheet = workbook.addWorksheet("Service Report");
+
+    const dataBorder = {
+      top: { style: "thin", color: { argb: "FFE5E7EB" } },
+      bottom: { style: "thin", color: { argb: "FFE5E7EB" } },
+      left: { style: "thin", color: { argb: "FFE5E7EB" } },
+      right: { style: "thin", color: { argb: "FFE5E7EB" } },
+    };
+    const whiteFill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFFF" } };
+    const stripeFill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF9FAFB" } };
+
+    // Column-level style: font + border + alignment + white fill (no per-cell loop)
+    sheet.columns = headers.map((_, i) => ({
+      width: colWidths[i],
+      style: {
+        font: { name: "Calibri", size: 10, color: { argb: "FF333333" } },
+        fill: whiteFill,
+        border: dataBorder,
+        alignment: { vertical: "middle", horizontal: i === 0 ? "center" : "left" },
+      },
+    }));
+
+    // Header row (row 1)
+    const headerRow = sheet.getRow(1);
+    headerRow.height = 26;
+    headers.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h;
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF304BA5" } };
+      cell.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
+      cell.alignment = { vertical: "middle", horizontal: "center" };
+      cell.border = {
+        top: { style: "thin", color: { argb: "FFCCCCCC" } },
+        bottom: { style: "thin", color: { argb: "FFCCCCCC" } },
+        left: { style: "thin", color: { argb: "FFCCCCCC" } },
+        right: { style: "thin", color: { argb: "FFCCCCCC" } },
+      };
+    });
+    headerRow.commit();
+
+    // Data rows (start row 2)
+    for (let i = 0; i < rows.length; i++) {
+      const row = sheet.getRow(2 + i);
+      row.height = 22;
+      row.values = rows[i];
+
+      // Zebra stripe: only odd-index rows get the light grey fill
+      if (i % 2 === 1) {
+        for (let c = 1; c <= headers.length; c++) {
+          row.getCell(c).fill = stripeFill;
+        }
+      }
+      row.commit();
+
+      if (i > 0 && i % 5000 === 0) {
+        console.log(`✍️ [SR EXCEL] written ${i}/${rows.length} heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+
+    sheet.commit();
+    await workbook.commit();
+    console.log(`✅ [SR EXCEL] DONE rows=${rows.length} total=${Date.now() - tBuild}ms`);
   } catch (error) {
-    console.error("Error in service report BigQuery Excel export:", error);
+    console.error("❌ [SR EXCEL ERROR] service report BigQuery Excel export:", error.message, error.stack);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message });
+    } else {
+      res.destroy(error);
     }
+  } finally {
+    clearInterval(hb);
   }
 });
-
 
 app.get("/api/admin/existing-customers-bigquery", async (req, res) => {
   try {
@@ -4103,6 +4192,13 @@ app.get("/api/admin/deposit-report-bigquery/excel", (req, res) => {
 
 
 app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res) => {
+  console.log("📥 [EXCEL ROUTE HIT]", JSON.stringify(req.query));
+  req.setTimeout(0);
+  res.setTimeout(0);
+  const hb = setInterval(() => {
+    console.log(`⏳ [EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+  }, 5000);
+
   try {
     const {
       startDate,
@@ -4113,7 +4209,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       purchaseEndDate,
       regionQuery,
       routeQuery,
-        customerCategoryQuery,
+      customerCategoryQuery,
       customerTypeQuery,
       serviceDay,
       staffType,
@@ -4150,7 +4246,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       purchaseEndDate,
       regionQuery,
       routeQuery,
-        customerCategoryQuery,
+      customerCategoryQuery,
       customerTypeQuery,
       serviceDay,
       staffType,
@@ -4180,9 +4276,8 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
     });
 
     const excelDataList = result.data || [];
-
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("Customer Consumption Report");
+    console.log(`📊 [EXCEL] data rows: ${excelDataList.length}`);
+    const tBuild = Date.now();
 
     // Helper pick functions
     const pickStr = (obj, keys) => {
@@ -4323,6 +4418,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
         allProductNames.add(cp.name);
       }
     }
+    console.log(`📝 [EXCEL] product columns collected (+${Date.now() - tBuild}ms)`);
 
     const productColumns = ["Five Gallon"];
     if (hasFoc) productColumns.push("FOC");
@@ -4337,10 +4433,10 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       "Route",
       "Staff Type",
       "Staff Name",
-"Added By Staff Type",
-"Added By Staff Name",
-"Total Consumption",
-"Joined Date",
+      "Added By Staff Type",
+      "Added By Staff Name",
+      "Total Consumption",
+      "Joined Date",
       "Customer Category",
       "Customer Name",
       "Customer Code/ID",
@@ -4357,48 +4453,23 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
     const totalCols = headers.length + productColumns.length;
     const lastColumn = getExcelColName(totalCols);
 
-    // Title
-    sheet.mergeCells(`A1:${lastColumn}1`);
-    sheet.getCell("A1").value = "Customer Consumption Report";
-    sheet.getCell("A1").font = { bold: true, size: 14 };
-
-    // Fixed Header Row
-    const headerRow = sheet.getRow(3);
-    headers.forEach((h, i) => {
-      const cell = headerRow.getCell(i + 1);
-      cell.value = h;
-      cell.font = { bold: true };
-      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
-    });
-
-    // Product Header Row
-    const dynamicStartCol = headers.length + 1;
-    productColumns.forEach((name, i) => {
-      const cell = headerRow.getCell(dynamicStartCol + i);
-      cell.value = name;
-      cell.font = { bold: true };
-      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
-    });
+    const formatServiceDay = (day) => {
+      if (!day || !String(day).trim()) return "-";
+      const parts = String(day).split(",").map(e => e.trim()).filter(Boolean);
+      return parts.map(d => (d.length <= 3 ? d : d.substring(0, 3))).join(", ");
+    };
 
     // Data Rows
-
     const rows = excelDataList.map((c, idx) => {
       const fiveGallonCount = pickNum(c, ["FIVE_GALLON_TOTAL_COUNT", "fiveGallonTotalCount"]);
       const totalConsumption = pickNum(c, ["FILLED_FIVE_GALLON_BOTTLE", "totalConsumption"]);
       const displayValue = fiveGallonCount > 0 ? fiveGallonCount : totalConsumption;
-      const agreementType = pickStr(c, ["AGREEMENT_TYPE", "agreementType"]);
       const focBottles = pickNum(c, ["FOC_BOTTLES", "focBottles"]);
       const mFocBottles = pickNum(c, ["M_FOC_BOTTLES", "mFocBottles"]);
       const products = pickProductList(c);
       const coupons = pickCouponList(c);
       const activeDateRaw = pickStr(c, ["ADDED_BY_DATE", "activeDate"]) || c["ADDED_BY_DATE_MILLIS"] || (c["ADDED_BY_DATE"] && c["ADDED_BY_DATE"]["_seconds"] ? c["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
       const customerJoinedDateRaw = c.JOINED_DATE || c.CUSTOMER_JOINED_DATE || c.CUSTOMER_CREATED_DATE;
-
-      const formatServiceDay = (day) => {
-        if (!day || !String(day).trim()) return "-";
-        const parts = String(day).split(",").map(e => e.trim()).filter(Boolean);
-        return parts.map(d => (d.length <= 3 ? d : d.substring(0, 3))).join(", ");
-      };
 
       const customerCodeVal = pickStr(c, ["CUSTOMER_CODE", "customerCode"]);
       const customerIdVal = pickStr(c, ["CUSTOMER_ID", "customerID", "objectID"]);
@@ -4407,8 +4478,9 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       const staffTypeVal = pickStr(c, ["ADDED_BY_DESIGNATION"]);
       const staffNameVal = pickStr(c, ["ADDED_BY_NAME"]);
 
-const addedByStaffTypeVal = pickStr(c, ["REFERAL_BY_STAFF_TYPE", "referalByStaffType", "REFERRAL_BY_STAFF_TYPE", "referralByStaffType"]) || "-";
-const addedByStaffNameVal = pickStr(c, ["REFERAL_BY_NAME", "referalByName", "REFERRAL_BY_NAME", "referralByName"]) || "-";
+      const addedByStaffTypeVal = pickStr(c, ["REFERAL_BY_STAFF_TYPE", "referalByStaffType", "REFERRAL_BY_STAFF_TYPE", "referralByStaffType"]) || "-";
+      const addedByStaffNameVal = pickStr(c, ["REFERAL_BY_NAME", "referalByName", "REFERRAL_BY_NAME", "referralByName"]) || "-";
+
       const rowData = [
         String(idx + 1),
         fmtDate(activeDateRaw),
@@ -4416,8 +4488,8 @@ const addedByStaffNameVal = pickStr(c, ["REFERAL_BY_NAME", "referalByName", "REF
         pickStr(c, ["ROUTE_NUMBER", "route"]),
         staffTypeVal,
         staffNameVal,
-  addedByStaffTypeVal,
-  addedByStaffNameVal,
+        addedByStaffTypeVal,
+        addedByStaffNameVal,
         totalConsumption ? String(totalConsumption) : "0",
         fmtDate(customerJoinedDateRaw),
         pickStr(c, ["CUSTOMER_CATEGORY", "customerType"]),
@@ -4461,18 +4533,9 @@ const addedByStaffNameVal = pickStr(c, ["REFERAL_BY_NAME", "referalByName", "REF
 
       return [...rowData, ...productCells];
     });
+    console.log(`📝 [EXCEL] rows built: ${rows.length} (+${Date.now() - tBuild}ms)`);
 
-    sheet.addRows(rows, "i");
-
-    const dataStartRow = 4;
-    const dataEndRow = dataStartRow + rows.length - 1;
-    for (let r = dataStartRow; r <= dataEndRow; r++) {
-      const row = sheet.getRow(r);
-      for (let col = 1; col <= totalCols; col++) {
-        row.getCell(col).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFFF" } };
-      }
-    }
-
+    // Column widths
     const allHeaderLabels = [...headers, ...productColumns];
     const colWidths = allHeaderLabels.map((label, colIdx) => {
       let maxLen = String(label || "").length;
@@ -4483,10 +4546,7 @@ const addedByStaffNameVal = pickStr(c, ["REFERAL_BY_NAME", "referalByName", "REF
       }
       return Math.max(maxLen + 2, 10);
     });
-
-    allHeaderLabels.forEach((_, i) => {
-      sheet.getColumn(i + 1).width = colWidths[i];
-    });
+    console.log(`📝 [EXCEL] widths done (+${Date.now() - tBuild}ms)`);
 
     const todayStr = fmtDate(new Date()).replace(/\//g, "-");
     const fileName = `customer_consumption_report_${todayStr}.xlsx`;
@@ -4494,13 +4554,60 @@ const addedByStaffNameVal = pickStr(c, ["REFERAL_BY_NAME", "referalByName", "REF
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
 
-    await workbook.xlsx.write(res);
-    res.end();
+    // STREAMING WRITER: rows go to the response as they are committed
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream: res,
+      useStyles: true,
+      useSharedStrings: false,
+    });
+    const sheet = workbook.addWorksheet("Customer Consumption Report");
+
+    sheet.columns = allHeaderLabels.map((_, i) => ({ width: colWidths[i] }));
+
+    // Title (row 1)
+    sheet.mergeCells(`A1:${lastColumn}1`);
+    const titleRow = sheet.getRow(1);
+    titleRow.getCell(1).value = "Customer Consumption Report";
+    titleRow.getCell(1).font = { bold: true, size: 14 };
+    titleRow.commit();
+
+    // Empty row 2
+    sheet.getRow(2).commit();
+
+    // Header row (row 3)
+    const headerRow = sheet.getRow(3);
+    allHeaderLabels.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
+    });
+    headerRow.commit();
+
+    // Data rows (start row 4)
+    for (let i = 0; i < rows.length; i++) {
+      const row = sheet.getRow(4 + i);
+      row.values = rows[i];
+      row.commit();
+
+      if (i > 0 && i % 5000 === 0) {
+        console.log(`✍️ [EXCEL] written ${i}/${rows.length} heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+
+    sheet.commit();
+    await workbook.commit();
+    console.log(`✅ [EXCEL] DONE rows=${rows.length} total=${Date.now() - tBuild}ms`);
   } catch (error) {
-    console.error("Error in customer consumption BigQuery Excel export:", error);
+    console.error("❌ [EXCEL ERROR] customer consumption BigQuery Excel export:", error.message, error.stack);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message });
+    } else {
+      res.destroy(error);
     }
+  } finally {
+    clearInterval(hb);
   }
 });
 
@@ -4544,13 +4651,19 @@ app.get("/api/admin/all-customers-report-bigquery", async (req, res) => {
 });
 
 app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
+  console.log("📥 [AC EXCEL ROUTE HIT]", JSON.stringify(req.query));
+  req.setTimeout(0);
+  res.setTimeout(0);
+  const hb = setInterval(() => {
+    console.log(`⏳ [AC EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+  }, 5000);
+
   try {
     const params = { ...req.query, isExport: true };
     const result = await fetchAllCustomersBigQuery(params);
     const excelDataList = result.data || [];
-
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("All Customers Report");
+    console.log(`📊 [AC EXCEL] data rows: ${excelDataList.length}`);
+    const tBuild = Date.now();
 
     const headers = [
       "Sl",
@@ -4590,8 +4703,6 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
     };
     const lastCol = getColName(totalCols);
 
-    sheet.views = [{ showGridLines: true }];
-
     const thinBorder = {
       top: { style: "thin", color: { argb: "FFD3D3D3" } },
       left: { style: "thin", color: { argb: "FFD3D3D3" } },
@@ -4605,22 +4716,6 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       bottom: { style: "medium", color: { argb: "FF666666" } },
       right: { style: "thin", color: { argb: "FF999999" } },
     };
-
-    sheet.mergeCells("A1:" + lastCol + "1");
-    const titleCell = sheet.getCell("A1");
-    titleCell.value = "All Customers Report";
-    titleCell.font = { bold: true, size: 14 };
-    titleCell.alignment = { vertical: "middle" };
-
-    const headerRow = sheet.getRow(3);
-    headerRow.height = 24;
-    headers.forEach((h, i) => {
-      const cell = headerRow.getCell(i + 1);
-      cell.value = h;
-      cell.font = { bold: true, color: { argb: "FF000000" } };
-      cell.border = headerBorder;
-      cell.alignment = { vertical: "middle", horizontal: "center" };
-    });
 
     const pickStrVal = (obj, keys) => {
       if (!obj) return "";
@@ -4706,7 +4801,6 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
 
     const rows = excelDataList.map((c, idx) => {
       const addedDateRaw = c.ADDED_DATE || c.enquiryDate || c.addedDate || c.ADDED_DATE_MILLIS || c.ADDED_BY_DATE_MILLIS;
-      const activeDateRaw = c.FOLLOW_UP_DATE || c.ACTIVE_DATE || c.activeDate || c.ADDED_BY_DATE;
       const serviceDayRaw = c.DELIVERY_DAY || c.serviceDay;
       const serviceDayStr = Array.isArray(serviceDayRaw)
         ? serviceDayRaw.join(", ")
@@ -4737,20 +4831,7 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
         formatProducts(c),
       ];
     });
-
-    sheet.addRows(rows, "i");
-
-    const dataStartRow = 4;
-    const dataEndRow = dataStartRow + rows.length - 1;
-    for (let r = dataStartRow; r <= dataEndRow; r++) {
-      const row = sheet.getRow(r);
-      row.height = 20;
-      for (let col = 1; col <= totalCols; col++) {
-        const cell = row.getCell(col);
-        cell.border = thinBorder;
-        cell.alignment = { vertical: "middle", horizontal: col === 1 ? "center" : "left" };
-      }
-    }
+    console.log(`📝 [AC EXCEL] rows built: ${rows.length} (+${Date.now() - tBuild}ms)`);
 
     const colWidths = headers.map((label, colIdx) => {
       let maxLen = String(label || "").length;
@@ -4761,10 +4842,7 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       }
       return Math.max(maxLen + 3, 12);
     });
-
-    headers.forEach((_, i) => {
-      sheet.getColumn(i + 1).width = colWidths[i];
-    });
+    console.log(`📝 [AC EXCEL] widths done (+${Date.now() - tBuild}ms)`);
 
     const today = new Date();
     const dd = String(today.getDate()).padStart(2, "0");
@@ -4773,18 +4851,79 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
     const fileName = "all_customers_report_" + dd + "-" + mm + "-" + yyyy + ".xlsx";
 
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
 
-    await workbook.xlsx.write(res);
-    res.end();
+    // STREAMING WRITER
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream: res,
+      useStyles: true,
+      useSharedStrings: false,
+    });
+    const sheet = workbook.addWorksheet("All Customers Report", {
+      views: [{ showGridLines: true }],
+    });
+
+    // Column-level style = border + alignment for every data cell (no per-cell loop)
+    sheet.columns = headers.map((_, i) => ({
+      width: colWidths[i],
+      style: {
+        border: thinBorder,
+        alignment: { vertical: "middle", horizontal: i === 0 ? "center" : "left" },
+      },
+    }));
+
+    // Title (row 1)
+    sheet.mergeCells(`A1:${lastCol}1`);
+    const titleRow = sheet.getRow(1);
+    const titleCell = titleRow.getCell(1);
+    titleCell.value = "All Customers Report";
+    titleCell.font = { bold: true, size: 14 };
+    titleCell.border = {};
+    titleCell.alignment = { vertical: "middle" };
+    titleRow.commit();
+
+    // Empty row 2
+    sheet.getRow(2).commit();
+
+    // Header row (row 3)
+    const headerRow = sheet.getRow(3);
+    headerRow.height = 24;
+    headers.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true, color: { argb: "FF000000" } };
+      cell.border = headerBorder;
+      cell.alignment = { vertical: "middle", horizontal: "center" };
+    });
+    headerRow.commit();
+
+    // Data rows (start row 4)
+    for (let i = 0; i < rows.length; i++) {
+      const row = sheet.getRow(4 + i);
+      row.height = 20;
+      row.values = rows[i];
+      row.commit();
+
+      if (i > 0 && i % 5000 === 0) {
+        console.log(`✍️ [AC EXCEL] written ${i}/${rows.length} heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+
+    sheet.commit();
+    await workbook.commit();
+    console.log(`✅ [AC EXCEL] DONE rows=${rows.length} total=${Date.now() - tBuild}ms`);
   } catch (error) {
-    console.error("Error in all customers report BigQuery Excel export:", error);
+    console.error("❌ [AC EXCEL ERROR] all customers BigQuery Excel export:", error.message, error.stack);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message });
+    } else {
+      res.destroy(error);
     }
+  } finally {
+    clearInterval(hb);
   }
 });
-
 
 
 
@@ -4839,6 +4978,13 @@ app.get("/api/admin/shifted-customers-bigquery", async (req, res) => {
 });
 
 app.get("/api/admin/shifted-customers-bigquery/excel", async (req, res) => {
+  console.log("📥 [SH EXCEL ROUTE HIT]", JSON.stringify(req.query));
+  req.setTimeout(0);
+  res.setTimeout(0);
+  const hb = setInterval(() => {
+    console.log(`⏳ [SH EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+  }, 5000);
+
   try {
     const {
       startDate,
@@ -4868,8 +5014,8 @@ app.get("/api/admin/shifted-customers-bigquery/excel", async (req, res) => {
     });
 
     const excelDataList = result.data || [];
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("Shifted Customer Report");
+    console.log(`📊 [SH EXCEL] data rows: ${excelDataList.length}`);
+    const tBuild = Date.now();
 
     const pick = (obj, keys) => {
       for (const k of keys) {
@@ -4926,6 +5072,8 @@ app.get("/api/admin/shifted-customers-bigquery/excel", async (req, res) => {
     };
 
     const dateRange = startDate && endDate ? `${startDate} - ${endDate}` : "-";
+    const titleText = "Shifted Customer Report";
+    const dateRangeText = `Date Range: ${dateRange}`;
 
     const headers = [
       "SL",
@@ -4952,14 +5100,6 @@ app.get("/api/admin/shifted-customers-bigquery/excel", async (req, res) => {
       "Shifted Room Number",
     ];
 
-    // Title (B1)
-    sheet.getCell("B1").value = "Shifted Customer Report";
-    sheet.getCell("B1").font = { bold: true, size: 14 };
-
-    // Date range (B2)
-    sheet.getCell("B2").value = `Date Range: ${dateRange}`;
-    sheet.getCell("B2").font = { bold: true };
-
     const borderStyle = {
       top: { style: "thin", color: { argb: "FFD3D3D3" } },
       left: { style: "thin", color: { argb: "FFD3D3D3" } },
@@ -4973,16 +5113,6 @@ app.get("/api/admin/shifted-customers-bigquery/excel", async (req, res) => {
       bottom: { style: "thin", color: { argb: "FF999999" } },
       right: { style: "thin", color: { argb: "FF999999" } },
     };
-
-    // Header row (row 4)
-    const headerRow = sheet.getRow(4);
-    headers.forEach((h, i) => {
-      const cell = headerRow.getCell(i + 1);
-      cell.value = h;
-      cell.font = { bold: true };
-      cell.alignment = { horizontal: "center", vertical: "middle" };
-      cell.border = headerBorderStyle;
-    });
 
     // Data rows
     const rows = excelDataList.map((c, idx) => {
@@ -5014,29 +5144,21 @@ app.get("/api/admin/shifted-customers-bigquery/excel", async (req, res) => {
         pickStr(c, ["SHIFTED_ROOM_NUMBER", "shiftedRoomNumber"]),
       ];
     });
+    console.log(`📝 [SH EXCEL] rows built: ${rows.length} (+${Date.now() - tBuild}ms)`);
 
-    sheet.addRows(rows);
-
-    const dataStartRow = 5;
-    const dataEndRow = dataStartRow + rows.length - 1;
-    for (let r = dataStartRow; r <= dataEndRow; r++) {
-      const row = sheet.getRow(r);
-      for (let c = 1; c <= headers.length; c++) {
-        const cell = row.getCell(c);
-        cell.border = borderStyle;
-      }
-    }
-
-    sheet.views = [{ showGridLines: true }];
-
-    sheet.columns.forEach((col) => {
-      let maxLen = 10;
-      col.eachCell({ includeEmpty: true }, (cell) => {
-        const len = cell.value ? String(cell.value).length : 0;
+    // Column widths (header + data; column B also counts title and date range, as before)
+    const colWidths = headers.map((label, colIdx) => {
+      let maxLen = Math.max(10, String(label).length);
+      for (const row of rows) {
+        const len = row[colIdx] ? String(row[colIdx]).length : 0;
         if (len > maxLen) maxLen = len;
-      });
-      col.width = maxLen + 2;
+      }
+      if (colIdx === 1) {
+        maxLen = Math.max(maxLen, titleText.length, dateRangeText.length);
+      }
+      return maxLen + 2;
     });
+    console.log(`📝 [SH EXCEL] widths done (+${Date.now() - tBuild}ms)`);
 
     const todayStr = new Date().toISOString().slice(0, 10);
     const fileName = `shifted_customer_report_${todayStr}.xlsx`;
@@ -5044,13 +5166,76 @@ app.get("/api/admin/shifted-customers-bigquery/excel", async (req, res) => {
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
 
-    await workbook.xlsx.write(res);
-    res.end();
+    // STREAMING WRITER
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream: res,
+      useStyles: true,
+      useSharedStrings: false,
+    });
+    const sheet = workbook.addWorksheet("Shifted Customer Report", {
+      views: [{ showGridLines: true }],
+    });
+
+    // Column-level style: border for data cells (no per-cell loop)
+    sheet.columns = headers.map((_, i) => ({
+      width: colWidths[i],
+      style: { border: borderStyle },
+    }));
+
+    // Row 1: title in B1
+    const row1 = sheet.getRow(1);
+    const titleCell = row1.getCell(2);
+    titleCell.value = titleText;
+    titleCell.font = { bold: true, size: 14 };
+    titleCell.border = {};
+    row1.commit();
+
+    // Row 2: date range in B2
+    const row2 = sheet.getRow(2);
+    const rangeCell = row2.getCell(2);
+    rangeCell.value = dateRangeText;
+    rangeCell.font = { bold: true };
+    rangeCell.border = {};
+    row2.commit();
+
+    // Row 3: empty
+    sheet.getRow(3).commit();
+
+    // Row 4: header
+    const headerRow = sheet.getRow(4);
+    headers.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true };
+      cell.alignment = { horizontal: "center", vertical: "middle" };
+      cell.border = headerBorderStyle;
+    });
+    headerRow.commit();
+
+    // Data rows (start row 5)
+    for (let i = 0; i < rows.length; i++) {
+      const row = sheet.getRow(5 + i);
+      row.values = rows[i];
+      row.commit();
+
+      if (i > 0 && i % 5000 === 0) {
+        console.log(`✍️ [SH EXCEL] written ${i}/${rows.length} heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+
+    sheet.commit();
+    await workbook.commit();
+    console.log(`✅ [SH EXCEL] DONE rows=${rows.length} total=${Date.now() - tBuild}ms`);
   } catch (error) {
-    console.error("Error in shifted customers BigQuery Excel export:", error);
+    console.error("❌ [SH EXCEL ERROR] shifted customers BigQuery Excel export:", error.message, error.stack);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message });
+    } else {
+      res.destroy(error);
     }
+  } finally {
+    clearInterval(hb);
   }
 });
 
@@ -5143,6 +5328,13 @@ app.all("/api/admin/new-enquiries-bigquery", async (req, res) => {
 });
 
 app.all("/api/admin/new-enquiries-bigquery/excel", async (req, res) => {
+  console.log("📥 [NE EXCEL ROUTE HIT]", JSON.stringify(req.query));
+  req.setTimeout(0);
+  res.setTimeout(0);
+  const hb = setInterval(() => {
+    console.log(`⏳ [NE EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+  }, 5000);
+
   try {
     const params = { ...(req.query || {}), ...(req.body || {}) };
     const {
@@ -5205,8 +5397,8 @@ app.all("/api/admin/new-enquiries-bigquery/excel", async (req, res) => {
     });
 
     const excelDataList = result.data || [];
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("New Enquiries Report");
+    console.log(`📊 [NE EXCEL] data rows: ${excelDataList.length}`);
+    const tBuild = Date.now();
 
     const pick = (obj, keys) => {
       for (const k of keys) {
@@ -5279,72 +5471,31 @@ app.all("/api/admin/new-enquiries-bigquery/excel", async (req, res) => {
       return `${dd}-${mm}-${yyyy} ${String(hours).padStart(2, "0")}:${minutes} ${ampm}`;
     };
 
-    sheet.columns = [
-      { header: "SL", key: "sl", width: 8 },
-      { header: "Region", key: "region", width: 18 },
-      { header: "Route", key: "route", width: 14 },
-      { header: "Date & Time", key: "dateTime", width: 22 },
-      { header: "Staff Type", key: "staffType", width: 18 },
-      { header: "Staff Name", key: "staffName", width: 22 },
-      { header: "Customer Type", key: "customerType", width: 20 },
-      { header: "Customer Name", key: "customerName", width: 24 },
-      { header: "Customer ID", key: "customerId", width: 18 },
-      { header: "Phone Number", key: "phone", width: 18 },
-      { header: "Service Day", key: "serviceDay", width: 18 },
-      { header: "DSR Bottles", key: "dsrBottles", width: 14 },
-      { header: "FOC", key: "foc", width: 12 },
-      { header: "M-FOC", key: "mFoc", width: 12 },
-      { header: "Location", key: "location", width: 22 },
-      { header: "Building Name", key: "buildingName", width: 22 },
-      { header: "Building Number", key: "buildingNumber", width: 18 },
-      { header: "Floor", key: "floor", width: 12 },
-      { header: "Room Number", key: "roomNumber", width: 14 },
-      { header: "Enquiry Status", key: "enquiryStatus", width: 18 },
-      { header: "One Time Customer", key: "oneTimeCustomer", width: 18 },
-      { header: "Pet Bottle Customer", key: "petBottleCustomer", width: 18 },
-      { header: "Pet Bottle FOC", key: "petBottleFoc", width: 16 },
+    const columns = [
+      { header: "SL", width: 8 },
+      { header: "Region", width: 18 },
+      { header: "Route", width: 14 },
+      { header: "Date & Time", width: 22 },
+      { header: "Staff Type", width: 18 },
+      { header: "Staff Name", width: 22 },
+      { header: "Customer Type", width: 20 },
+      { header: "Customer Name", width: 24 },
+      { header: "Customer ID", width: 18 },
+      { header: "Phone Number", width: 18 },
+      { header: "Service Day", width: 18 },
+      { header: "DSR Bottles", width: 14 },
+      { header: "FOC", width: 12 },
+      { header: "M-FOC", width: 12 },
+      { header: "Location", width: 22 },
+      { header: "Building Name", width: 22 },
+      { header: "Building Number", width: 18 },
+      { header: "Floor", width: 12 },
+      { header: "Room Number", width: 14 },
+      { header: "Enquiry Status", width: 18 },
+      { header: "One Time Customer", width: 18 },
+      { header: "Pet Bottle Customer", width: 18 },
+      { header: "Pet Bottle FOC", width: 16 },
     ];
-
-    sheet.getRow(1).eachCell((cell) => {
-      cell.font = { bold: true };
-      cell.alignment = { vertical: "middle", horizontal: "center" };
-    });
-
-    excelDataList.forEach((doc, idx) => {
-      const serviceDayRaw = pick(doc, ["DELIVERY_DAY", "serviceDay"]);
-      let serviceDayStr = "-";
-      if (Array.isArray(serviceDayRaw)) {
-        serviceDayStr = serviceDayRaw.join(", ");
-      } else if (serviceDayRaw) {
-        serviceDayStr = String(serviceDayRaw);
-      }
-
-      sheet.addRow({
-        sl: idx + 1,
-        region: pickStr(doc, ["REGION", "region"]),
-        route: pickStr(doc, ["ROUTE_NUMBER", "ROUTE", "route"]),
-        dateTime: fmtDate(pick(doc, ["ENQUIRY_DATE", "CREATED_AT", "ENQUIRY_DATE_MILLIS", "ADDED_BY_DATE_MILLIS"])),
-        staffType: pickStr(doc, ["ADDED_ADMIN_TYPE", "staff"]),
-        staffName: pickStr(doc, ["ADDED_BY_NAME", "salesExecutive", "STAFF_NAME", "staffName"]),
-        customerType: pickStr(doc, ["CUSTOMER_CATEGORY", "customerType"]),
-        customerName: pickStr(doc, ["CUSTOMER_NAME", "customerName"]),
-        customerId: pickStr(doc, ["CUSTOMER_ID", "ENQUIRY_ID", "customerId"]),
-        phone: pickStr(doc, ["CUSTOMER_PHONE", "phoneNumber"]),
-        serviceDay: serviceDayStr,
-        dsrBottles: Number(pick(doc, ["DSR_BOTTLES", "dsrBottles"])) || 0,
-        foc: Number(pick(doc, ["EXTRA_APPROVED_FOC_COUNT", "foc"])) || 0,
-        mFoc: Number(pick(doc, ["NUMBER_OF_MARKETING_FOC_BOTTLES", "mFoc"])) || 0,
-        location: pickStr(doc, ["LOCATION", "location", "BUILDING_LOCATION"]),
-        buildingName: pickStr(doc, ["BUILDING_NAME", "buildingName"]),
-        buildingNumber: pickStr(doc, ["BUILDING_NUMBER", "buildingNumber"]),
-        floor: pickStr(doc, ["FLOOR", "floor"]),
-        roomNumber: pickStr(doc, ["ROOM_NUMBER", "roomNumber"]),
-        enquiryStatus: pickStr(doc, ["ENQUIRY_STATUS", "status"]),
-        oneTimeCustomer: parseYesNo(pick(doc, ["ONE_TIME_CUSTOMER"])),
-        petBottleCustomer: parseYesNo(pick(doc, ["PET_BOTTLE_CUSTOMER"])),
-        petBottleFoc: calcPetBottleFoc(doc),
-      });
-    });
 
     res.setHeader(
       "Content-Type",
@@ -5355,13 +5506,83 @@ app.all("/api/admin/new-enquiries-bigquery/excel", async (req, res) => {
       "attachment; filename=" + "New_Enquiries_Report.xlsx"
     );
 
-    await workbook.xlsx.write(res);
-    res.end();
+    // STREAMING WRITER
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream: res,
+      useStyles: true,
+      useSharedStrings: false,
+    });
+    const sheet = workbook.addWorksheet("New Enquiries Report");
+    sheet.columns = columns.map((c) => ({ width: c.width }));
+
+    // Header row (row 1)
+    const headerRow = sheet.getRow(1);
+    columns.forEach((c, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = c.header;
+      cell.font = { bold: true };
+      cell.alignment = { vertical: "middle", horizontal: "center" };
+    });
+    headerRow.commit();
+
+    // Data rows (start row 2)
+    for (let idx = 0; idx < excelDataList.length; idx++) {
+      const doc = excelDataList[idx];
+
+      const serviceDayRaw = pick(doc, ["DELIVERY_DAY", "serviceDay"]);
+      let serviceDayStr = "-";
+      if (Array.isArray(serviceDayRaw)) {
+        serviceDayStr = serviceDayRaw.join(", ");
+      } else if (serviceDayRaw) {
+        serviceDayStr = String(serviceDayRaw);
+      }
+
+      const row = sheet.getRow(2 + idx);
+      row.values = [
+        idx + 1,
+        pickStr(doc, ["REGION", "region"]),
+        pickStr(doc, ["ROUTE_NUMBER", "ROUTE", "route"]),
+        fmtDate(pick(doc, ["ENQUIRY_DATE", "CREATED_AT", "ENQUIRY_DATE_MILLIS", "ADDED_BY_DATE_MILLIS"])),
+        pickStr(doc, ["ADDED_ADMIN_TYPE", "staff"]),
+        pickStr(doc, ["ADDED_BY_NAME", "salesExecutive", "STAFF_NAME", "staffName"]),
+        pickStr(doc, ["CUSTOMER_CATEGORY", "customerType"]),
+        pickStr(doc, ["CUSTOMER_NAME", "customerName"]),
+        pickStr(doc, ["CUSTOMER_ID", "ENQUIRY_ID", "customerId"]),
+        pickStr(doc, ["CUSTOMER_PHONE", "phoneNumber"]),
+        serviceDayStr,
+        Number(pick(doc, ["DSR_BOTTLES", "dsrBottles"])) || 0,
+        Number(pick(doc, ["EXTRA_APPROVED_FOC_COUNT", "foc"])) || 0,
+        Number(pick(doc, ["NUMBER_OF_MARKETING_FOC_BOTTLES", "mFoc"])) || 0,
+        pickStr(doc, ["LOCATION", "location", "BUILDING_LOCATION"]),
+        pickStr(doc, ["BUILDING_NAME", "buildingName"]),
+        pickStr(doc, ["BUILDING_NUMBER", "buildingNumber"]),
+        pickStr(doc, ["FLOOR", "floor"]),
+        pickStr(doc, ["ROOM_NUMBER", "roomNumber"]),
+        pickStr(doc, ["ENQUIRY_STATUS", "status"]),
+        parseYesNo(pick(doc, ["ONE_TIME_CUSTOMER"])),
+        parseYesNo(pick(doc, ["PET_BOTTLE_CUSTOMER"])),
+        calcPetBottleFoc(doc),
+      ];
+      row.commit();
+
+      if (idx > 0 && idx % 5000 === 0) {
+        console.log(`✍️ [NE EXCEL] written ${idx}/${excelDataList.length} heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+
+    sheet.commit();
+    await workbook.commit();
+    console.log(`✅ [NE EXCEL] DONE rows=${excelDataList.length} total=${Date.now() - tBuild}ms`);
   } catch (error) {
-    console.error("Error in new enquiries BigQuery Excel export:", error);
+    console.error("❌ [NE EXCEL ERROR] new enquiries BigQuery Excel export:", error.message, error.stack);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message });
+    } else {
+      res.destroy(error);
     }
+  } finally {
+    clearInterval(hb);
   }
 });
 
@@ -5595,6 +5816,13 @@ app.get("/api/admin/new-enquiries-bigquery/excel", async (req, res) => {
 
 
 app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
+  console.log("📥 [EC EXCEL ROUTE HIT]", JSON.stringify(req.query));
+  req.setTimeout(0);
+  res.setTimeout(0);
+  const hb = setInterval(() => {
+    console.log(`⏳ [EC EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+  }, 5000);
+
   try {
     const {
       startDate,
@@ -5602,7 +5830,7 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
       regionQuery,
       routeQuery,
       customerCategoryQuery,
-        customerTypeQuery,
+      customerTypeQuery,
       serviceDay,
       staffType,
       staffName,
@@ -5630,7 +5858,7 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
       regionQuery,
       routeQuery,
       customerCategoryQuery,
-        customerTypeQuery,
+      customerTypeQuery,
       serviceDay,
       staffType,
       staffName,
@@ -5654,9 +5882,8 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
     });
 
     const excelDataList = result.data || [];
-
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("Existing Customers Report");
+    console.log(`📊 [EC EXCEL] data rows: ${excelDataList.length}`);
+    const tBuild = Date.now();
 
     // Defensive field helpers
     const pickStr = (obj, keys) => {
@@ -5744,20 +5971,6 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
 
     const lastColumn = getExcelColName(headers.length);
 
-    // Title
-    sheet.mergeCells(`A1:${lastColumn}1`);
-    sheet.getCell("A1").value = "Existing Customers Report";
-    sheet.getCell("A1").font = { bold: true, size: 14 };
-
-    // Fixed Header Row
-    const headerRow = sheet.getRow(3);
-    headers.forEach((h, i) => {
-      const cell = headerRow.getCell(i + 1);
-      cell.value = h;
-      cell.font = { bold: true };
-      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
-    });
-
     // Rows
     const rows = excelDataList.map((c, idx) => {
       const code = pickStr(c, ["CUSTOMER_CODE", "customerCode"]);
@@ -5798,17 +6011,7 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
         String(hotCoolCount),
       ];
     });
-
-    sheet.addRows(rows, "i");
-
-    const dataStartRow = 4;
-    const dataEndRow = dataStartRow + rows.length - 1;
-    for (let r = dataStartRow; r <= dataEndRow; r++) {
-      const row = sheet.getRow(r);
-      for (let col = 1; col <= headers.length; col++) {
-        row.getCell(col).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFFF" } };
-      }
-    }
+    console.log(`📝 [EC EXCEL] rows built: ${rows.length} (+${Date.now() - tBuild}ms)`);
 
     const colWidths = headers.map((label, colIdx) => {
       let maxLen = String(label || "").length;
@@ -5819,10 +6022,7 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
       }
       return Math.max(maxLen + 2, 10);
     });
-
-    headers.forEach((_, i) => {
-      sheet.getColumn(i + 1).width = colWidths[i];
-    });
+    console.log(`📝 [EC EXCEL] widths done (+${Date.now() - tBuild}ms)`);
 
     const todayStr = fmtDate(new Date()).replace(/\//g, "-");
     const fileName = `existing_customers_report_${todayStr}.xlsx`;
@@ -5830,13 +6030,64 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
 
-    await workbook.xlsx.write(res);
-    res.end();
+    // STREAMING WRITER
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream: res,
+      useStyles: true,
+      useSharedStrings: false,
+    });
+    const sheet = workbook.addWorksheet("Existing Customers Report");
+
+    // Column-level style: white fill for data cells (no per-cell loop)
+    sheet.columns = headers.map((_, i) => ({
+      width: colWidths[i],
+      style: { fill: { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFFF" } } },
+    }));
+
+    // Title (row 1)
+    sheet.mergeCells(`A1:${lastColumn}1`);
+    const titleRow = sheet.getRow(1);
+    titleRow.getCell(1).value = "Existing Customers Report";
+    titleRow.getCell(1).font = { bold: true, size: 14 };
+    titleRow.commit();
+
+    // Empty row 2
+    sheet.getRow(2).commit();
+
+    // Header row (row 3)
+    const headerRow = sheet.getRow(3);
+    headers.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
+    });
+    headerRow.commit();
+
+    // Data rows (start row 4)
+    for (let i = 0; i < rows.length; i++) {
+      const row = sheet.getRow(4 + i);
+      row.values = rows[i];
+      row.commit();
+
+      if (i > 0 && i % 5000 === 0) {
+        console.log(`✍️ [EC EXCEL] written ${i}/${rows.length} heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+
+    sheet.commit();
+    await workbook.commit();
+    console.log(`✅ [EC EXCEL] DONE rows=${rows.length} total=${Date.now() - tBuild}ms`);
   } catch (error) {
-    console.error("Error in existing customers BigQuery Excel export:", error);
+    console.error("❌ [EC EXCEL ERROR] existing customers BigQuery Excel export:", error.message, error.stack);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message });
+    } else {
+      res.destroy(error);
     }
+  } finally {
+    clearInterval(hb);
   }
 });
 
@@ -5900,6 +6151,13 @@ app.all("/api/admin/cancelled-dsr-report-bigquery", async (req, res) => {
 });
 
 app.all("/api/admin/cancelled-dsr-report-bigquery/excel", async (req, res) => {
+  console.log("📥 [CD EXCEL ROUTE HIT]", JSON.stringify(req.query));
+  req.setTimeout(0);
+  res.setTimeout(0);
+  const hb = setInterval(() => {
+    console.log(`⏳ [CD EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+  }, 5000);
+
   try {
     const params = { ...(req.query || {}), ...(req.body || {}) };
     const {
@@ -5941,36 +6199,28 @@ app.all("/api/admin/cancelled-dsr-report-bigquery/excel", async (req, res) => {
     });
 
     const excelDataList = result.data || [];
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("Cancelled DSR Report");
+    console.log(`📊 [CD EXCEL] data rows: ${excelDataList.length}`);
+    const tBuild = Date.now();
 
-    sheet.columns = [
-      { header: "SL", key: "sl", width: 8 },
-      { header: "Cancelled Date", key: "cancelledDate", width: 22 },
-      { header: "Region", key: "region", width: 18 },
-      { header: "Route", key: "route", width: 14 },
-      { header: "Customer ID", key: "customerId", width: 18 },
-      { header: "Customer Name", key: "customerName", width: 24 },
-      { header: "Customer Phone", key: "customerPhone", width: 18 },
-      { header: "Location", key: "location", width: 22 },
-      { header: "Building Name", key: "buildingName", width: 22 },
-      { header: "Building Number", key: "buildingNumber", width: 18 },
-      { header: "Room", key: "room", width: 12 },
-      { header: "Service Day", key: "serviceDay", width: 20 },
-      { header: "Cancelled Type", key: "cancelledType", width: 20 },
-      { header: "Cancelled Reason", key: "cancelledReason", width: 26 },
-      { header: "Cancelled Staff", key: "cancelledStaff", width: 22 },
-      { header: "Follow Up Staff", key: "followUpStaff", width: 22 },
-      { header: "Follow Up Remark", key: "followUpRemark", width: 26 },
+    const columns = [
+      { header: "SL", width: 8 },
+      { header: "Cancelled Date", width: 22 },
+      { header: "Region", width: 18 },
+      { header: "Route", width: 14 },
+      { header: "Customer ID", width: 18 },
+      { header: "Customer Name", width: 24 },
+      { header: "Customer Phone", width: 18 },
+      { header: "Location", width: 22 },
+      { header: "Building Name", width: 22 },
+      { header: "Building Number", width: 18 },
+      { header: "Room", width: 12 },
+      { header: "Service Day", width: 20 },
+      { header: "Cancelled Type", width: 20 },
+      { header: "Cancelled Reason", width: 26 },
+      { header: "Cancelled Staff", width: 22 },
+      { header: "Follow Up Staff", width: 22 },
+      { header: "Follow Up Remark", width: 26 },
     ];
-
-    sheet.getRow(1).font = { bold: true };
-    sheet.getRow(1).fill = {
-      type: "pattern",
-      pattern: "solid",
-      fgColor: { argb: "FFD9D9D9" },
-    };
-    sheet.getRow(1).alignment = { horizontal: "center", vertical: "middle" };
 
     function formatDate(raw) {
       if (!raw) return "-";
@@ -5988,48 +6238,13 @@ app.all("/api/admin/cancelled-dsr-report-bigquery/excel", async (req, res) => {
       return `${day}/${month}/${year} ${strHours}:${minutes} ${ampm}`;
     }
 
-    excelDataList.forEach((item, index) => {
-      const serviceDays = Array.isArray(item.SERVICE_DAY)
-        ? item.SERVICE_DAY.join(", ")
-        : (item.SERVICE_DAY || "-");
-
-      const rawCode = (item.CUSTOMER_CODE && String(item.CUSTOMER_CODE).trim() !== "" && String(item.CUSTOMER_CODE).toLowerCase() !== "null" && String(item.CUSTOMER_CODE).toLowerCase() !== "undefined" && String(item.CUSTOMER_CODE).trim() !== "-")
-        ? String(item.CUSTOMER_CODE).trim()
-        : (item.customerCode && String(item.customerCode).trim() !== "" && String(item.customerCode).toLowerCase() !== "null" && String(item.customerCode).toLowerCase() !== "undefined" && String(item.customerCode).trim() !== "-")
-          ? String(item.customerCode).trim()
-          : "";
-
-      const rawId = (item.CUSTOMER_ID && String(item.CUSTOMER_ID).trim() !== "" && String(item.CUSTOMER_ID).toLowerCase() !== "null" && String(item.CUSTOMER_ID).toLowerCase() !== "undefined" && String(item.CUSTOMER_ID).trim() !== "-")
-        ? String(item.CUSTOMER_ID).trim()
-        : (item.customerId && String(item.customerId).trim() !== "" && String(item.customerId).toLowerCase() !== "null" && String(item.customerId).toLowerCase() !== "undefined" && String(item.customerId).trim() !== "-")
-          ? String(item.customerId).trim()
-          : (item.id && String(item.id).trim() !== "" && String(item.id).toLowerCase() !== "null" && String(item.id).toLowerCase() !== "undefined" && String(item.id).trim() !== "-")
-            ? String(item.id).trim()
-            : "";
-
-      const effectiveCustomerId = rawCode || rawId || "-";
-
-      const row = sheet.addRow({
-        sl: index + 1,
-        cancelledDate: formatDate(item.CANCELLED_DATE),
-        region: item.REGION || "-",
-        route: item.ROUTE || "-",
-        customerId: effectiveCustomerId,
-        customerName: item.CUSTOMER_NAME || "-",
-        customerPhone: item.CUSTOMER_PHONE || "-",
-        location: item.LOCATION || "-",
-        buildingName: item.BUILDING_NAME || "-",
-        buildingNumber: item.BUILDING_NUMBER || "-",
-        room: item.ROOM || "-",
-        serviceDay: serviceDays,
-        cancelledType: item.CANCELLED_TYPE || item.CANCELLATION_TYPE || "-",
-        cancelledReason: item.CANCELLED_REASON || "-",
-        cancelledStaff: item.CANCELLED_STAFF || "-",
-        followUpStaff: item.FOLLOWUP_STAFF || "-",
-        followUpRemark: item.FOLLOWUP_REMARK || "-",
-      });
-      row.alignment = { vertical: "middle" };
-    });
+    // "valid" = non-empty, not null/undefined/- text
+    const validStr = (v) => {
+      if (!v) return "";
+      const s = String(v).trim();
+      const l = s.toLowerCase();
+      return s !== "" && l !== "null" && l !== "undefined" && s !== "-" ? s : "";
+    };
 
     res.setHeader(
       "Content-Type",
@@ -6040,13 +6255,83 @@ app.all("/api/admin/cancelled-dsr-report-bigquery/excel", async (req, res) => {
       `attachment; filename=cancelled_dsr_report_${Date.now()}.xlsx`
     );
 
-    await workbook.xlsx.write(res);
-    res.end();
+    // STREAMING WRITER
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream: res,
+      useStyles: true,
+      useSharedStrings: false,
+    });
+    const sheet = workbook.addWorksheet("Cancelled DSR Report");
+
+    // Column-level style: vertical middle for data cells (no per-row style)
+    sheet.columns = columns.map((c) => ({
+      width: c.width,
+      style: { alignment: { vertical: "middle" } },
+    }));
+
+    // Header row (row 1)
+    const headerRow = sheet.getRow(1);
+    columns.forEach((c, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = c.header;
+      cell.font = { bold: true };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9D9D9" } };
+      cell.alignment = { horizontal: "center", vertical: "middle" };
+    });
+    headerRow.commit();
+
+    // Data rows (start row 2)
+    for (let index = 0; index < excelDataList.length; index++) {
+      const item = excelDataList[index];
+
+      const serviceDays = Array.isArray(item.SERVICE_DAY)
+        ? item.SERVICE_DAY.join(", ")
+        : (item.SERVICE_DAY || "-");
+
+      const rawCode = validStr(item.CUSTOMER_CODE) || validStr(item.customerCode);
+      const rawId = validStr(item.CUSTOMER_ID) || validStr(item.customerId) || validStr(item.id);
+      const effectiveCustomerId = rawCode || rawId || "-";
+
+      const row = sheet.getRow(2 + index);
+      row.values = [
+        index + 1,
+        formatDate(item.CANCELLED_DATE),
+        item.REGION || "-",
+        item.ROUTE || "-",
+        effectiveCustomerId,
+        item.CUSTOMER_NAME || "-",
+        item.CUSTOMER_PHONE || "-",
+        item.LOCATION || "-",
+        item.BUILDING_NAME || "-",
+        item.BUILDING_NUMBER || "-",
+        item.ROOM || "-",
+        serviceDays,
+        item.CANCELLED_TYPE || item.CANCELLATION_TYPE || "-",
+        item.CANCELLED_REASON || "-",
+        item.CANCELLED_STAFF || "-",
+        item.FOLLOWUP_STAFF || "-",
+        item.FOLLOWUP_REMARK || "-",
+      ];
+      row.commit();
+
+      if (index > 0 && index % 5000 === 0) {
+        console.log(`✍️ [CD EXCEL] written ${index}/${excelDataList.length} heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+
+    sheet.commit();
+    await workbook.commit();
+    console.log(`✅ [CD EXCEL] DONE rows=${excelDataList.length} total=${Date.now() - tBuild}ms`);
   } catch (error) {
-    console.error("Error generating Cancelled DSR Excel BigQuery:", error);
+    console.error("❌ [CD EXCEL ERROR] Cancelled DSR Excel BigQuery:", error.message, error.stack);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message });
+    } else {
+      res.destroy(error);
     }
+  } finally {
+    clearInterval(hb);
   }
 });
 
@@ -6108,6 +6393,13 @@ app.all("/api/admin/dsr-clearance-report-bigquery", async (req, res) => {
 });
 
 app.all("/api/admin/dsr-clearance-report-bigquery/excel", async (req, res) => {
+  console.log("📥 [DSR EXCEL ROUTE HIT]", JSON.stringify(req.query));
+  req.setTimeout(0);
+  res.setTimeout(0);
+  const hb = setInterval(() => {
+    console.log(`⏳ [DSR EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+  }, 5000);
+
   try {
     const params = { ...(req.query || {}), ...(req.body || {}) };
     const {
@@ -6146,39 +6438,34 @@ app.all("/api/admin/dsr-clearance-report-bigquery/excel", async (req, res) => {
     });
 
     const excelDataList = result.data || [];
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("DSR Clearance Report");
+    console.log(`📊 [DSR EXCEL] data rows: ${excelDataList.length}`);
+    const tBuild = Date.now();
 
-    sheet.columns = [
-      { header: "SL", key: "sl", width: 8 },
-      { header: "Requested Date", key: "requestedDate", width: 22 },
-      { header: "Region", key: "region", width: 18 },
-      { header: "Route", key: "route", width: 14 },
-      { header: "Sales Executive", key: "salesExecutive", width: 22 },
-      { header: "Executive Remark", key: "executiveRemark", width: 24 },
-      { header: "Sales Manager", key: "salesManager", width: 22 },
-      { header: "Sales Manager Remark", key: "managerRemark", width: 24 },
-      { header: "Customer Type", key: "customerType", width: 20 },
-      { header: "Customer Name", key: "customerName", width: 24 },
-      { header: "Customer ID", key: "customerId", width: 18 },
-      { header: "Phone Number", key: "phone", width: 18 },
-      { header: "Service Day", key: "serviceDay", width: 18 },
-      { header: "DSR Bottles", key: "dsrBottles", width: 14 },
-      { header: "Location", key: "location", width: 26 },
-      { header: "Building Name", key: "buildingName", width: 22 },
-      { header: "Building Number", key: "buildingNumber", width: 18 },
-      { header: "Floor", key: "floor", width: 12 },
-      { header: "Room Number", key: "roomNumber", width: 14 },
-      { header: "Cleared Date", key: "clearedDate", width: 22 },
-      { header: "Cleared By", key: "clearedBy", width: 20 },
-      { header: "Product", key: "product", width: 24 },
-      { header: "Quantity", key: "quantity", width: 12 },
+    const columns = [
+      { header: "SL", width: 8 },
+      { header: "Requested Date", width: 22 },
+      { header: "Region", width: 18 },
+      { header: "Route", width: 14 },
+      { header: "Sales Executive", width: 22 },
+      { header: "Executive Remark", width: 24 },
+      { header: "Sales Manager", width: 22 },
+      { header: "Sales Manager Remark", width: 24 },
+      { header: "Customer Type", width: 20 },
+      { header: "Customer Name", width: 24 },
+      { header: "Customer ID", width: 18 },
+      { header: "Phone Number", width: 18 },
+      { header: "Service Day", width: 18 },
+      { header: "DSR Bottles", width: 14 },
+      { header: "Location", width: 26 },
+      { header: "Building Name", width: 22 },
+      { header: "Building Number", width: 18 },
+      { header: "Floor", width: 12 },
+      { header: "Room Number", width: 14 },
+      { header: "Cleared Date", width: 22 },
+      { header: "Cleared By", width: 20 },
+      { header: "Product", width: 24 },
+      { header: "Quantity", width: 12 },
     ];
-
-    sheet.getRow(1).eachCell((cell) => {
-      cell.font = { bold: true };
-      cell.alignment = { vertical: "middle", horizontal: "center" };
-    });
 
     const fmtDate = (dVal) => {
       if (!dVal && dVal !== 0) return "-";
@@ -6218,9 +6505,34 @@ app.all("/api/admin/dsr-clearance-report-bigquery/excel", async (req, res) => {
       return "-";
     };
 
-    let slCounter = 1;
+    const fileName = "dsr_clearance_report_" + Date.now() + ".xlsx";
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", 'attachment; filename="' + fileName + '"');
 
-    excelDataList.forEach((report) => {
+    // STREAMING WRITER
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream: res,
+      useStyles: true,
+      useSharedStrings: false,
+    });
+    const sheet = workbook.addWorksheet("DSR Clearance Report");
+    sheet.columns = columns.map((c) => ({ width: c.width }));
+
+    // Header row (row 1)
+    const headerRow = sheet.getRow(1);
+    columns.forEach((c, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = c.header;
+      cell.font = { bold: true };
+      cell.alignment = { vertical: "middle", horizontal: "center" };
+    });
+    headerRow.commit();
+
+    let slCounter = 1;
+    let excelRowNo = 2; // data starts at row 2 (one report can produce several Excel rows)
+
+    for (let r = 0; r < excelDataList.length; r++) {
+      const report = excelDataList[r];
       const productRows = [];
 
       const fiveGallon = (report.FIVE_GALLON_BOTTLE && typeof report.FIVE_GALLON_BOTTLE === "object") ? report.FIVE_GALLON_BOTTLE : {};
@@ -6287,73 +6599,62 @@ app.all("/api/admin/dsr-clearance-report-bigquery/excel", async (req, res) => {
       );
 
       for (let i = 0; i < productRows.length; i++) {
+        const row = sheet.getRow(excelRowNo++);
         if (i === 0) {
-          sheet.addRow({
-            sl: slCounter++,
-            requestedDate: requestedDateStr,
-            region: String(report.REGION || report.region || "-"),
-            route: String(report.ROUTE_NUMBER || report.route || "-"),
-            salesExecutive: String(report.SALES_EXECUTIVE_NAME || report.executiveName || "-"),
-            executiveRemark: String(report.SALES_EXECUTIVE_REMARK || report.executiveRemark || "-"),
-            salesManager: String(report.SALES_MANAGER_NAME || report.managerName || "-"),
-            managerRemark: String(report.MANAGER_REMARK || report.managerRemark || "-"),
-            customerType: String(report.CUSTOMER_CATEGORY || report.CUSTOMER_TYPE || report.customerCategory || "-"),
-            customerName: String(report.CUSTOMER_NAME || report.customerName || "-"),
-            customerId: String(report.CUSTOMER_ID || report.CUSTOMER_CODE || report.customerId || "-"),
-            phone: String(report.CUSTOMER_PHONE || report.PHONE_NUMBER || report.customerPhone || "-"),
-            serviceDay: serviceDay,
-            dsrBottles: Number(report.DSR_BOTTLES || report.dsrBottle || 0),
-            location: location,
-            buildingName: String(report.BUILDING_NAME || report.buildingName || "-"),
-            buildingNumber: String(report.BUILDING_NUMBER || report.buildingNumber || "-"),
-            floor: String(report.FLOOR || report.floor || "-"),
-            roomNumber: String(report.ROOM_NUMBER || report.roomNumber || "-"),
-            clearedDate: clearedDateStr,
-            clearedBy: clearedByStr,
-            product: productRows[i][0],
-            quantity: productRows[i][1],
-          });
+          row.values = [
+            slCounter++,
+            requestedDateStr,
+            String(report.REGION || report.region || "-"),
+            String(report.ROUTE_NUMBER || report.route || "-"),
+            String(report.SALES_EXECUTIVE_NAME || report.executiveName || "-"),
+            String(report.SALES_EXECUTIVE_REMARK || report.executiveRemark || "-"),
+            String(report.SALES_MANAGER_NAME || report.managerName || "-"),
+            String(report.MANAGER_REMARK || report.managerRemark || "-"),
+            String(report.CUSTOMER_CATEGORY || report.CUSTOMER_TYPE || report.customerCategory || "-"),
+            String(report.CUSTOMER_NAME || report.customerName || "-"),
+            String(report.CUSTOMER_ID || report.CUSTOMER_CODE || report.customerId || "-"),
+            String(report.CUSTOMER_PHONE || report.PHONE_NUMBER || report.customerPhone || "-"),
+            serviceDay,
+            Number(report.DSR_BOTTLES || report.dsrBottle || 0),
+            location,
+            String(report.BUILDING_NAME || report.buildingName || "-"),
+            String(report.BUILDING_NUMBER || report.buildingNumber || "-"),
+            String(report.FLOOR || report.floor || "-"),
+            String(report.ROOM_NUMBER || report.roomNumber || "-"),
+            clearedDateStr,
+            clearedByStr,
+            productRows[i][0],
+            productRows[i][1],
+          ];
         } else {
-          sheet.addRow({
-            sl: "",
-            requestedDate: "",
-            region: "",
-            route: "",
-            salesExecutive: "",
-            executiveRemark: "",
-            salesManager: "",
-            managerRemark: "",
-            customerType: "",
-            customerName: "",
-            customerId: "",
-            phone: "",
-            serviceDay: "",
-            dsrBottles: "",
-            location: "",
-            buildingName: "",
-            buildingNumber: "",
-            floor: "",
-            roomNumber: "",
-            clearedDate: "",
-            clearedBy: "",
-            product: productRows[i][0],
-            quantity: productRows[i][1],
-          });
+          row.values = [
+            "", "", "", "", "", "", "", "", "", "", "", "",
+            "", "", "", "", "", "", "", "", "",
+            productRows[i][0],
+            productRows[i][1],
+          ];
         }
+        row.commit();
       }
-    });
 
-    const fileName = "dsr_clearance_report_" + Date.now() + ".xlsx";
-    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    res.setHeader("Content-Disposition", 'attachment; filename="' + fileName + '"');
+      if (r > 0 && r % 5000 === 0) {
+        console.log(`✍️ [DSR EXCEL] written ${r}/${excelDataList.length} reports (excel rows=${excelRowNo - 2}) heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
 
-    await workbook.xlsx.write(res);
-    res.end();
+    sheet.commit();
+    await workbook.commit();
+    console.log(`✅ [DSR EXCEL] DONE reports=${excelDataList.length} excelRows=${excelRowNo - 2} total=${Date.now() - tBuild}ms`);
   } catch (error) {
-    console.error("Error in DSR clearance BigQuery Excel export:", error);
+    console.error("❌ [DSR EXCEL ERROR] DSR clearance BigQuery Excel export:", error.message, error.stack);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message });
+    } else {
+      res.destroy(error);
     }
+  } finally {
+    clearInterval(hb);
   }
 });
 
@@ -6460,6 +6761,13 @@ app.get("/api/admin/complaint-report-bigquery", async (req, res) => {
 });
 
 app.get("/api/admin/complaint-report-bigquery/excel", async (req, res) => {
+  console.log("📥 [CR EXCEL ROUTE HIT]", JSON.stringify(req.query));
+  req.setTimeout(0);
+  res.setTimeout(0);
+  const hb = setInterval(() => {
+    console.log(`⏳ [CR EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+  }, 5000);
+
   try {
     const {
       startDate,
@@ -6501,9 +6809,8 @@ app.get("/api/admin/complaint-report-bigquery/excel", async (req, res) => {
     });
 
     const exportData = result.data || [];
-
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("Complaints Report");
+    console.log(`📊 [CR EXCEL] data rows: ${exportData.length}`);
+    const tBuild = Date.now();
 
     const fmtDate = (dLike) => {
       if (!dLike) return "-";
@@ -6541,14 +6848,6 @@ app.get("/api/admin/complaint-report-bigquery/excel", async (req, res) => {
       return `${dd}/${mm}/${yyyy} ${String(hh).padStart(2, "0")}:${min} ${ampm}`;
     };
 
-    // ---- Title row ----
-    sheet.getCell("A1").value = "Complaints Report";
-    sheet.getCell("A1").font = { bold: true, size: 14 };
-
-    if (startDate && endDate) {
-      sheet.getCell("A2").value = `Date Range: ${startDate} - ${endDate}`;
-    }
-
     const headers = [
       "SL",
       "Region",
@@ -6564,15 +6863,6 @@ app.get("/api/admin/complaint-report-bigquery/excel", async (req, res) => {
       "Complaint Brief",
       "Status",
     ];
-
-    const headerRow = sheet.getRow(4);
-    headers.forEach((h, i) => {
-      const cell = headerRow.getCell(i + 1);
-      cell.value = h;
-      cell.font = { bold: true };
-      cell.alignment = { horizontal: "center" };
-      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9D9D9" } };
-    });
 
     const rows = exportData.map((c, idx) => {
       const assignedToStaffName = Array.isArray(c.ASSIGNED_STAFF_NAME)
@@ -6597,8 +6887,7 @@ app.get("/api/admin/complaint-report-bigquery/excel", async (req, res) => {
         c.STATUS || c.CALL_TYPE_STATUS || c.CALLED_STATUS || "-",
       ];
     });
-
-    sheet.addRows(rows);
+    console.log(`📝 [CR EXCEL] rows built: ${rows.length} (+${Date.now() - tBuild}ms)`);
 
     const colWidths = headers.map((label, colIdx) => {
       let maxLen = String(label || "").length;
@@ -6609,23 +6898,73 @@ app.get("/api/admin/complaint-report-bigquery/excel", async (req, res) => {
       }
       return Math.max(maxLen + 3, 12);
     });
-
-    headers.forEach((_, i) => {
-      sheet.getColumn(i + 1).width = colWidths[i];
-    });
+    console.log(`📝 [CR EXCEL] widths done (+${Date.now() - tBuild}ms)`);
 
     const fileName = `complaint_report_${new Date().toISOString().slice(0, 10)}.xlsx`;
 
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
 
-    await workbook.xlsx.write(res);
-    res.end();
+    // STREAMING WRITER
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream: res,
+      useStyles: true,
+      useSharedStrings: false,
+    });
+    const sheet = workbook.addWorksheet("Complaints Report");
+    sheet.columns = headers.map((_, i) => ({ width: colWidths[i] }));
+
+    // Row 1: title
+    const row1 = sheet.getRow(1);
+    row1.getCell(1).value = "Complaints Report";
+    row1.getCell(1).font = { bold: true, size: 14 };
+    row1.commit();
+
+    // Row 2: date range (only if both dates given)
+    const row2 = sheet.getRow(2);
+    if (startDate && endDate) {
+      row2.getCell(1).value = `Date Range: ${startDate} - ${endDate}`;
+    }
+    row2.commit();
+
+    // Row 3: empty
+    sheet.getRow(3).commit();
+
+    // Row 4: header
+    const headerRow = sheet.getRow(4);
+    headers.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true };
+      cell.alignment = { horizontal: "center" };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9D9D9" } };
+    });
+    headerRow.commit();
+
+    // Data rows (start row 5)
+    for (let i = 0; i < rows.length; i++) {
+      const row = sheet.getRow(5 + i);
+      row.values = rows[i];
+      row.commit();
+
+      if (i > 0 && i % 5000 === 0) {
+        console.log(`✍️ [CR EXCEL] written ${i}/${rows.length} heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+
+    sheet.commit();
+    await workbook.commit();
+    console.log(`✅ [CR EXCEL] DONE rows=${rows.length} total=${Date.now() - tBuild}ms`);
   } catch (error) {
-    console.error("Error in complaints report BigQuery Excel export:", error);
+    console.error("❌ [CR EXCEL ERROR] complaints report BigQuery Excel export:", error.message, error.stack);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message });
+    } else {
+      res.destroy(error);
     }
+  } finally {
+    clearInterval(hb);
   }
 });
 
@@ -6650,13 +6989,19 @@ app.get("/api/admin/re-active-report-bigquery", async (req, res) => {
 });
 
 app.get("/api/admin/re-active-report-bigquery/excel", async (req, res) => {
+  console.log("📥 [REACTIVE EXCEL ROUTE HIT]", JSON.stringify(req.query));
+  req.setTimeout(0);
+  res.setTimeout(0);
+  const hb = setInterval(() => {
+    console.log(`⏳ [REACTIVE EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+  }, 5000);
+
   try {
     const params = { ...req.query, isExport: true };
     const result = await fetchReActiveReportBigQuery(params);
     const excelDataList = result.data || [];
-
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("Re-Active Report");
+    console.log(`📊 [REACTIVE EXCEL] data rows: ${excelDataList.length}`);
+    const tBuild = Date.now();
 
     const headers = [
       "SL",
@@ -6687,8 +7032,6 @@ app.get("/api/admin/re-active-report-bigquery/excel", async (req, res) => {
     };
     const lastCol = getColName(totalCols);
 
-    sheet.views = [{ showGridLines: true }];
-
     const headerBorder = {
       top: { style: "thin", color: { argb: "FF999999" } },
       left: { style: "thin", color: { argb: "FF999999" } },
@@ -6702,22 +7045,6 @@ app.get("/api/admin/re-active-report-bigquery/excel", async (req, res) => {
       bottom: { style: "thin", color: { argb: "FFD3D3D3" } },
       right: { style: "thin", color: { argb: "FFD3D3D3" } },
     };
-
-    sheet.mergeCells("A1:" + lastCol + "1");
-    const titleCell = sheet.getCell("A1");
-    titleCell.value = "Re-Active Customer Report";
-    titleCell.font = { bold: true, size: 14 };
-    titleCell.alignment = { vertical: "middle" };
-
-    const headerRow = sheet.getRow(3);
-    headerRow.height = 24;
-    headers.forEach((h, i) => {
-      const cell = headerRow.getCell(i + 1);
-      cell.value = h;
-      cell.font = { bold: true, color: { argb: "FF000000" } };
-      cell.border = headerBorder;
-      cell.alignment = { vertical: "middle", horizontal: "center" };
-    });
 
     const fmtDateVal = (dateLike) => {
       if (!dateLike) return "-";
@@ -6772,19 +7099,7 @@ app.get("/api/admin/re-active-report-bigquery/excel", async (req, res) => {
         fmtDateVal(c.REACTIVE_DATE || c.reactiveDate || c.ACTIVE_DATE || c.activeDate),
       ];
     });
-
-    sheet.addRows(rows);
-
-    const dataStartRow = 4;
-    for (let r = dataStartRow; r < dataStartRow + rows.length; r++) {
-      const rowObj = sheet.getRow(r);
-      rowObj.height = 20;
-      for (let c = 1; c <= totalCols; c++) {
-        const cell = rowObj.getCell(c);
-        cell.border = thinBorder;
-        cell.alignment = { vertical: "middle", horizontal: c <= 3 || c >= 10 ? "center" : "left" };
-      }
-    }
+    console.log(`📝 [REACTIVE EXCEL] rows built: ${rows.length} (+${Date.now() - tBuild}ms)`);
 
     const colWidths = headers.map((label, colIdx) => {
       let maxLen = String(label || "").length;
@@ -6795,10 +7110,7 @@ app.get("/api/admin/re-active-report-bigquery/excel", async (req, res) => {
       }
       return Math.max(maxLen + 4, 12);
     });
-
-    headers.forEach((_, i) => {
-      sheet.getColumn(i + 1).width = colWidths[i];
-    });
+    console.log(`📝 [REACTIVE EXCEL] widths done (+${Date.now() - tBuild}ms)`);
 
     const dateStr = new Date().toISOString().slice(0, 10);
     const fileName = "reactive_report_" + dateStr + ".xlsx";
@@ -6806,12 +7118,72 @@ app.get("/api/admin/re-active-report-bigquery/excel", async (req, res) => {
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", "attachment; filename=" + fileName);
 
-    await workbook.xlsx.write(res);
-    res.end();
+    // STREAMING WRITER: rows go to the response as they are committed
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream: res,
+      useStyles: true,
+      useSharedStrings: false,
+    });
+    const sheet = workbook.addWorksheet("Re-Active Report", {
+      views: [{ showGridLines: true }],
+    });
+
+    sheet.columns = headers.map((_, i) => ({ width: colWidths[i] }));
+
+    // Title (row 1)
+    sheet.mergeCells("A1:" + lastCol + "1");
+    const titleRow = sheet.getRow(1);
+    const titleCell = titleRow.getCell(1);
+    titleCell.value = "Re-Active Customer Report";
+    titleCell.font = { bold: true, size: 14 };
+    titleCell.alignment = { vertical: "middle" };
+    titleRow.commit();
+
+    // Empty row 2
+    sheet.getRow(2).commit();
+
+    // Header row (row 3)
+    const headerRow = sheet.getRow(3);
+    headerRow.height = 24;
+    headers.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true, color: { argb: "FF000000" } };
+      cell.border = headerBorder;
+      cell.alignment = { vertical: "middle", horizontal: "center" };
+    });
+    headerRow.commit();
+
+    // Data rows (start row 4), same border / alignment / height as before
+    for (let i = 0; i < rows.length; i++) {
+      const rowObj = sheet.getRow(4 + i);
+      rowObj.height = 20;
+      const rowValues = rows[i];
+      for (let c = 1; c <= totalCols; c++) {
+        const cell = rowObj.getCell(c);
+        cell.value = rowValues[c - 1];
+        cell.border = thinBorder;
+        cell.alignment = { vertical: "middle", horizontal: c <= 3 || c >= 10 ? "center" : "left" };
+      }
+      rowObj.commit();
+
+      if (i > 0 && i % 5000 === 0) {
+        console.log(`✍️ [REACTIVE EXCEL] written ${i}/${rows.length} heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+
+    sheet.commit();
+    await workbook.commit();
+    console.log(`✅ [REACTIVE EXCEL] DONE rows=${rows.length} total=${Date.now() - tBuild}ms`);
   } catch (error) {
-    console.error("Error in re-active report BigQuery Excel export:", error);
+    console.error("❌ [REACTIVE EXCEL ERROR] re-active report BigQuery Excel export:", error.message, error.stack);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message });
+    } else {
+      res.destroy(error);
     }
+  } finally {
+    clearInterval(hb);
   }
 });

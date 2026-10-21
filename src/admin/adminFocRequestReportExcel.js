@@ -264,6 +264,13 @@ async function fetchFocRequestReportFirestore(params = {}) {
 // ---------------- MAIN EXCEL GENERATION HANDLER ----------------
 
 async function generateFocRequestReportExcel(req, res) {
+  console.log('📥 [FOC EXCEL ROUTE HIT]', JSON.stringify(req.query));
+  req.setTimeout(0);
+  res.setTimeout(0);
+  const hb = setInterval(() => {
+    console.log(`⏳ [FOC EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+  }, 5000);
+
   try {
     const {
       type = 'FOC',
@@ -320,12 +327,10 @@ async function generateFocRequestReportExcel(req, res) {
       console.warn('⚠️ BigQuery fetch failed in adminFocRequestReportExcel, falling back to direct Firestore:', bqErr.message);
       exportList = await fetchFocRequestReportFirestore(req.query);
     }
+    console.log(`📊 [FOC EXCEL] data rows: ${exportList.length}`);
+    const tBuild = Date.now();
 
-    // 2. Prepare workbook and worksheet
-    const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'Riviere';
-    workbook.created = new Date();
-
+    // 2. Sheet title
     let sheetTitle = 'FOC Requests';
     if (reqType === 'MARKETING_FOC' || reqType === 'MFOC') {
       sheetTitle = 'Marketing FOC Requests';
@@ -333,11 +338,7 @@ async function generateFocRequestReportExcel(req, res) {
       sheetTitle = 'Pet Bottle FOC Requests';
     }
 
-    const sheet = workbook.addWorksheet(sheetTitle, {
-      views: [{ showGridLines: true }],
-    });
-
-    // 3. Define headers matching the Flutter UI table columns exactly
+    // 3. Headers
     const staffHeaderName = isRejected
       ? 'Rejected Staff Name'
       : isApproved
@@ -350,7 +351,7 @@ async function generateFocRequestReportExcel(req, res) {
       ? 'Approved Date & Time'
       : 'Approved / Rejected Date & Time';
 
-    let columns = [
+    const columns = [
       { header: 'SL', key: 'sl', width: 8 },
       { header: 'Customer ID', key: 'customerCode', width: 18 },
       { header: 'Customer', key: 'customerName', width: 26 },
@@ -380,18 +381,70 @@ async function generateFocRequestReportExcel(req, res) {
 
     columns.push({ header: 'Status', key: 'status', width: 14 });
 
-    sheet.columns = columns;
+    // 4. Response headers
+    const cleanType = reqType.toLowerCase().replace('petbottle', 'pet_bottle');
+    const cleanStatus = statusUpper.toLowerCase();
+    const isGM = (req.originalUrl || req.url || '').includes('general-manager') || (req.originalUrl || req.url || '').includes('/gm/');
+    const prefix = isGM ? 'foc_report_gm' : 'foc_report_admin';
+    const fileName = `${prefix}_${cleanType}_${cleanStatus}.xlsx`;
 
-    // 4. Style header row with Riviere brand primary color
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${fileName}"`
+    );
+
+    // 5. STREAMING WRITER
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream: res,
+      useStyles: true,
+      useSharedStrings: false,
+    });
+    workbook.creator = 'Riviere';
+    workbook.created = new Date();
+
+    const sheet = workbook.addWorksheet(sheetTitle, {
+      views: [{ showGridLines: true }],
+    });
+
+    // Column-level style for data cells (font + white fill + border + alignment by column)
+    const dataBorder = {
+      top: { style: 'thin', color: { argb: 'FFE5E7EB' } },
+      bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } },
+      left: { style: 'thin', color: { argb: 'FFE5E7EB' } },
+      right: { style: 'thin', color: { argb: 'FFE5E7EB' } },
+    };
+    const whiteFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
+    const stripeFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF9FAFB' } };
+    const centerKeys = ['sl', 'date', 'route', 'status', 'staffDateTime', 'bottles', 'focQty'];
+    const rightKeys = ['approvedPrice'];
+
+    sheet.columns = columns.map((c) => {
+      let horizontal = 'left';
+      if (centerKeys.includes(c.key)) horizontal = 'center';
+      else if (rightKeys.includes(c.key)) horizontal = 'right';
+      return {
+        width: c.width,
+        style: {
+          font: { name: 'Calibri', size: 10, color: { argb: 'FF1F2937' } },
+          fill: whiteFill,
+          border: dataBorder,
+          alignment: { horizontal, vertical: 'middle' },
+        },
+      };
+    });
+
+    // Header row (row 1), Riviere brand color
     const headerRow = sheet.getRow(1);
     headerRow.height = 28;
-    headerRow.eachCell((cell) => {
+    columns.forEach((c, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = c.header;
       cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
-      cell.fill = {
-        type: 'pattern',
-        pattern: 'solid',
-        fgColor: { argb: 'FF304BA5' },
-      };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF304BA5' } };
       cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
       cell.border = {
         top: { style: 'thin', color: { argb: 'FF253B82' } },
@@ -400,9 +453,25 @@ async function generateFocRequestReportExcel(req, res) {
         right: { style: 'thin', color: { argb: 'FF253B82' } },
       };
     });
+    headerRow.commit();
 
-    // 5. Populate Data Rows
-    exportList.forEach((item, index) => {
+    // Same cleanup as the old per-cell loop
+    const sanitize = (v) => {
+      if (v === undefined || v === null) return v;
+      if (typeof v === 'object' && !(v instanceof Date)) return '-';
+      if (typeof v === 'string') {
+        const s = v.trim();
+        if (s === '[object Object]' || s === '—' || s === 'null' || s === 'undefined') {
+          return '-';
+        }
+      }
+      return v;
+    };
+
+    // 6. Data rows (start row 2)
+    for (let index = 0; index < exportList.length; index++) {
+      const item = exportList[index];
+
       const itemStatus = cleanValue(item.STATUS || item.status, 'PENDING').toUpperCase();
       const customerCode = cleanValue(item.displayCustomerId || item.CUSTOMER_CODE || item.CUSTOMER_ID || item.id, '-');
       const customerName = cleanValue(item.CUSTOMER_NAME || item.customerName, '-');
@@ -482,50 +551,27 @@ async function generateFocRequestReportExcel(req, res) {
         rowData.staffDateTime = appDateStr;
       }
 
-      const addedRow = sheet.addRow(rowData);
-      addedRow.height = 22;
+      const row = sheet.getRow(2 + index);
+      row.height = 22;
+      row.values = columns.map((c) => sanitize(rowData[c.key]));
 
-      // Alternating row background
-      const isEvenRow = index % 2 === 0;
-      const bgColor = isEvenRow ? 'FFFFFFFF' : 'FFF9FAFB';
-
-      addedRow.eachCell((cell, colNumber) => {
-        // Sanitize cell value: never allow [object Object] or —
-        if (cell.value === undefined || cell.value === null) {
-          cell.value = '-';
-        } else if (typeof cell.value === 'object' && !(cell.value instanceof Date)) {
-          cell.value = '-';
-        } else if (String(cell.value).trim() === '[object Object]' || String(cell.value).trim() === '—' || String(cell.value).trim() === 'null' || String(cell.value).trim() === 'undefined') {
-          cell.value = '-';
+      // Zebra stripe: odd-index rows get the light grey fill (even rows stay white)
+      if (index % 2 === 1) {
+        for (let c = 1; c <= columns.length; c++) {
+          row.getCell(c).fill = stripeFill;
         }
+      }
+      row.commit();
 
-        cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF1F2937' } };
-        cell.fill = {
-          type: 'pattern',
-          pattern: 'solid',
-          fgColor: { argb: bgColor },
-        };
-        cell.border = {
-          top: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-          bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-          left: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-          right: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-        };
-
-        const colKey = sheet.getColumn(colNumber).key;
-        if (colKey === 'sl' || colKey === 'date' || colKey === 'route' || colKey === 'status' || colKey === 'staffDateTime' || colKey === 'bottles' || colKey === 'focQty') {
-          cell.alignment = { horizontal: 'center', vertical: 'middle' };
-        } else if (colKey === 'approvedPrice') {
-          cell.alignment = { horizontal: 'right', vertical: 'middle' };
-        } else {
-          cell.alignment = { horizontal: 'left', vertical: 'middle' };
-        }
-      });
-    });
+      if (index > 0 && index % 5000 === 0) {
+        console.log(`✍️ [FOC EXCEL] written ${index}/${exportList.length} heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
 
     // Handle empty results gracefully
     if (exportList.length === 0) {
-      const emptyRow = sheet.addRow({
+      const emptyData = {
         sl: '-',
         customerCode: 'No matching records found',
         customerName: '-',
@@ -535,37 +581,29 @@ async function generateFocRequestReportExcel(req, res) {
         addedBy: '-',
         date: '-',
         status: '-',
-      });
+      };
+      const emptyRow = sheet.getRow(2);
       emptyRow.height = 24;
+      emptyRow.values = columns.map((c) => emptyData[c.key]);
       emptyRow.eachCell((cell) => {
         cell.alignment = { horizontal: 'center', vertical: 'middle' };
         cell.font = { italic: true, color: { argb: 'FF6B7280' } };
       });
+      emptyRow.commit();
     }
 
-    // 6. Send Excel file response
-    const cleanType = reqType.toLowerCase().replace('petbottle', 'pet_bottle');
-    const cleanStatus = statusUpper.toLowerCase();
-    const isGM = (req.originalUrl || req.url || '').includes('general-manager') || (req.originalUrl || req.url || '').includes('/gm/');
-    const prefix = isGM ? 'foc_report_gm' : 'foc_report_admin';
-    const fileName = `${prefix}_${cleanType}_${cleanStatus}.xlsx`;
-
-    res.setHeader(
-      'Content-Type',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    );
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="${fileName}"`
-    );
-
-    await workbook.xlsx.write(res);
-    res.end();
+    sheet.commit();
+    await workbook.commit();
+    console.log(`✅ [FOC EXCEL] DONE rows=${exportList.length} total=${Date.now() - tBuild}ms`);
   } catch (error) {
-    console.error('❌ Error generating FOC Request Report Excel:', error);
+    console.error('❌ [FOC EXCEL ERROR] FOC Request Report Excel:', error.message, error.stack);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message || 'Failed to generate FOC Request Report Excel' });
+    } else {
+      res.destroy(error);
     }
+  } finally {
+    clearInterval(hb);
   }
 }
 

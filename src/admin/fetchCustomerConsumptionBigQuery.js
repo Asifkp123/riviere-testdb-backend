@@ -509,34 +509,63 @@ async function fetchCustomerConsumptionBigQuery({
         }
     }
 
-    const paginationClause = isExport ? "" : "LIMIT @limit OFFSET @offset";
+  const paginationClause = isExport ? "" : "LIMIT @limit OFFSET @offset";
+// export: no window count, no ORDER BY in BigQuery (sorted in JS below)
+const countColumn = isExport ? "" : ", COUNT(1) OVER() AS total_count";
+const orderClause = isExport ? "" : "ORDER BY ADDED_BY_DATE_MILLIS DESC";
 
-    // 23. SINGLE-PASS QUERY WITH WINDOW FUNCTION COUNTING (No double table scan!)
-    const query = `
-      SELECT 
-        document_id,
-        raw_data AS data,
-        COUNT(1) OVER() AS total_count
-      FROM ${T_BILLS}
-      WHERE STATUS = 'COMPLETED'
-        AND (
-          TYPE IS NULL OR 
-          TYPE NOT IN ('EXCESS_TRANSFER', 'TRANSFER', 'CASH_DEPOSIT')
-        )
-        AND (
-          CUSTOMER_NAME != '' OR 
-          CUSTOMER_ID != ''
-        )
-        ${dynamicFilters}
-      ORDER BY ADDED_BY_DATE_MILLIS DESC
-      ${paginationClause}
-    `;
+const query = `
+  SELECT 
+    document_id,
+    raw_data AS data
+    ${countColumn}
+  FROM ${T_BILLS}
+  WHERE STATUS = 'COMPLETED'
+    AND (
+      TYPE IS NULL OR 
+      TYPE NOT IN ('EXCESS_TRANSFER', 'TRANSFER', 'CASH_DEPOSIT')
+    )
+    AND (
+      CUSTOMER_NAME != '' OR 
+      CUSTOMER_ID != ''
+    )
+    ${dynamicFilters}
+  ${orderClause}
+  ${paginationClause}
+`;
 
     console.log("🔍 [fetchCustomerConsumptionBigQuery] Generated dynamicFilters:", dynamicFilters || "(No dynamic filters)");
 
     // Run query with BigQuery MB statistics tracking
-    const [dataJob] = await bigquery.createQueryJob({ query, params: queryParams });
-    const [rows, , dataResp] = await dataJob.getQueryResults();
+console.log(`🚀 [CONSUMPTION] START isExport=${isExport} start=${startDate} end=${endDate}`);
+const t0 = Date.now();
+let dataJob;
+let dataResp = null;
+const rows = [];
+try {
+    [dataJob] = await bigquery.createQueryJob({ query, params: queryParams });
+    console.log(`✅ [CONSUMPTION] job created id=${dataJob.id} (+${Date.now() - t0}ms)`);
+
+    let pageToken;
+    let pageNo = 0;
+    do {
+        const [batch, nextQuery, resp] = await dataJob.getQueryResults({
+            autoPaginate: false,
+            maxResults: 20000,
+            pageToken,
+        });
+        dataResp = resp;
+        for (const r of batch) rows.push(r);
+        pageNo++;
+        console.log(`📦 [CONSUMPTION] page ${pageNo} got=${batch.length} total=${rows.length} (+${Date.now() - t0}ms) heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+        pageToken = nextQuery ? nextQuery.pageToken : undefined;
+    } while (pageToken);
+
+    console.log(`✅ [CONSUMPTION] ALL rows fetched=${rows.length} (+${Date.now() - t0}ms)`);
+} catch (err) {
+    console.error("❌ [CONSUMPTION] BigQuery FAILED:", err.message, JSON.stringify(err.errors || []), err.stack);
+    throw err;
+}
 
     // Fetch completed job metadata
     const [metadata] = await dataJob.getMetadata();
@@ -571,7 +600,12 @@ async function fetchCustomerConsumptionBigQuery({
             console.error("Error parsing bill row JSON: ", e);
         }
     }
-
+if (isExport) {
+    // BigQuery ORDER BY removed for export, so keep same order (newest first) here
+    resultList.sort((a, b) => (Number(b.ADDED_BY_DATE_MILLIS) || 0) - (Number(a.ADDED_BY_DATE_MILLIS) || 0));
+    totalCount = resultList.length;
+    console.log(`📊 [CONSUMPTION] export parsed rows=${resultList.length} (+${Date.now() - t0}ms)`);
+}
     const totalPages = Math.ceil(totalCount / limit) || 1;
     const duration = Date.now() - startTime;
 
@@ -607,7 +641,9 @@ async function fetchCustomerConsumptionBigQuery({
         },
     };
 
+   if (!isExport) {
     setConsumptionCache(cacheKey, resultPayload);
+}
 
     return resultPayload;
 }
