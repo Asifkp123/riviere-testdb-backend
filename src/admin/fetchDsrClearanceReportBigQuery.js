@@ -1,4 +1,4 @@
-const { bigquery: defaultBigQuery } = require("../bigquery");
+﻿const { bigquery: defaultBigQuery } = require("../bigquery");
 
 const BQ_PROJECT = "riviere-a1ff4";
 const T_DSR_CLEARANCE = `\`${BQ_PROJECT}.DSR_CLEARANCE_REQUESTS.DSR_CLEARANCE_REQUESTS_raw_changelog\``;

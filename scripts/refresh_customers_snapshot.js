@@ -152,7 +152,7 @@ async function refreshSnapshot() {
     )
     SELECT * EXCEPT(priority, operation)
     FROM combined
-    QUALIFY ROW_NUMBER() OVER (PARTITION BY REGION_BUCKET, CUSTOMER_ID ORDER BY priority DESC) = 1
+    QUALIFY ROW_NUMBER() OVER (PARTITION BY CUSTOMER_ID ORDER BY priority DESC) = 1
             AND operation != 'DELETE';
   `;
 

@@ -35,6 +35,11 @@ function setSearchCache(key, data) {
   searchCache.set(key, { data, timestamp: Date.now() });
 }
 
+function clearCustomerSearchCache() {
+  searchCache.clear();
+  console.log("🧹 [adminCustomerController] searchCache invalidated.");
+}
+
 /**
  * Controller: Search Customers via BigQuery View
  * Route: POST /api/admin/search-customers-bigquery
@@ -592,4 +597,5 @@ async function searchCustomersBigQuery(req, res) {
 
 module.exports = {
   searchCustomersBigQuery,
+  clearCustomerSearchCache,
 };

@@ -1,5 +1,6 @@
 const cron = require("node-cron");
 const { refreshSnapshot } = require("../../scripts/refresh_customers_snapshot");
+const { clearCustomerSearchCache } = require("../admin/adminCustomerController");
 
 let isRefreshInProgress = false;
 
@@ -27,6 +28,11 @@ async function executeCustomerSnapshotRefresh(triggerType = "SCHEDULED_CRON") {
 
   try {
     await refreshSnapshot();
+    try {
+      clearCustomerSearchCache();
+    } catch (cErr) {
+      console.warn("⚠️ [CRON] Failed to clear customer search cache:", cErr.message);
+    }
     const duration = ((Date.now() - startTime) / 1000).toFixed(1);
     console.log(`🎉 [CRON: ${triggerType}] Customers Snapshot Refresh SUCCEEDED in ${duration}s!`);
     console.log("=================================================================\n");
