@@ -246,7 +246,68 @@ async function fetchServiceAgreementsBigQuery({
         queryParams.cleanSearch = searchTerm.toLowerCase();
         queryParams.searchTerm = searchTerm;
     }
+    // EXPORT PATH: no COUNT OVER, no ORDER BY, 20k-row pages from one job, sort in JS, no cache
+    if (isExport) {
+        delete queryParams.limit;
+        delete queryParams.offset;
 
+        const exportQuery = `
+          SELECT document_id, raw_data AS data
+          FROM ${T_SERVICE}
+          WHERE added_date BETWEEN DATE_SUB(PARSE_DATE('%Y-%m-%d', @startDate), INTERVAL 1 DAY)
+                               AND DATE_ADD(PARSE_DATE('%Y-%m-%d', @endDate), INTERVAL 1 DAY)
+            AND ADDED_BY_DATE_MILLIS >= @startMillis
+            AND ADDED_BY_DATE_MILLIS <= @endMillis
+            ${dynamicFilters}
+        `;
+
+        const [exportJob] = await bigquery.createQueryJob({ query: exportQuery, params: queryParams });
+        const all = [];
+        let pageToken;
+        let pageNo = 0;
+        do {
+            const [rows, nextQuery] = await exportJob.getQueryResults({
+                maxResults: 20000,
+                pageToken,
+                autoPaginate: false,
+            });
+            for (const row of rows) {
+                if (!row.data) continue;
+                try {
+                    const obj = JSON.parse(row.data);
+                    obj.id = row.document_id;
+                    all.push(obj);
+                } catch (e) {
+                    console.error("Error parsing export row JSON: ", e);
+                }
+            }
+            pageToken = nextQuery && nextQuery.pageToken;
+            console.log(`📦 [EXPORT] page ${++pageNo} fetched, total rows = ${all.length}`);
+        } while (pageToken);
+        const [exportMeta] = await exportJob.getMetadata();
+        const qs = exportMeta?.statistics?.query || {};
+        const bytesProcessed = Number(qs.totalBytesProcessed || 0);
+        const bytesBilled = Number(qs.totalBytesBilled || 0);
+        console.log("\n============ EXPORT BIGQUERY MB STATS ============");
+        console.log(`🔥 BYTES SCANNED : ${(bytesProcessed / 1024 / 1024).toFixed(4)} MB`);
+        console.log(`💳 BYTES BILLED  : ${(bytesBilled / 1024 / 1024).toFixed(4)} MB`);
+        console.log(`⚡ CACHE HIT     : ${qs.cacheHit ? "YES" : "NO"}`);
+        console.log(`⏱️ SLOT MS       : ${qs.totalSlotMs || "N/A"}`);
+        console.log(`📊 ROWS EXPORTED : ${all.length}`);
+        console.log(`🕒 TOTAL TIME    : ${Date.now() - startTime}ms`);
+        console.log("==================================================\n");
+        all.sort((a, b) => Number(b.ADDED_BY_DATE_MILLIS || 0) - Number(a.ADDED_BY_DATE_MILLIS || 0));
+        console.log(`✅ [EXPORT] done rows=${all.length} in ${Date.now() - startTime}ms`);
+
+        return {
+            success: true,
+            data: all,
+            totalCount: all.length,
+            totalPages: 1,
+            currentPage: 0,
+            pageSize: all.length,
+        };
+    }
     // Partition-pruned, clustered single-pass query on hybrid live view
     const query = `
       SELECT 

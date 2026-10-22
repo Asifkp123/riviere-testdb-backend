@@ -53,6 +53,13 @@ function formatDate(val) {
 }
 
 async function generateDepositReportExcel(req, res) {
+    console.log("📥 [DEP EXCEL ROUTE HIT]", JSON.stringify(req.query));
+    req.setTimeout(0);
+    res.setTimeout(0);
+    const hb = setInterval(() => {
+        console.log(`⏳ [DEP EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+    }, 5000);
+
     try {
         const result = await fetchDepositReportBigQuery({
             ...req.query,
@@ -60,40 +67,9 @@ async function generateDepositReportExcel(req, res) {
         });
 
         const rowsData = result.data || [];
+        console.log(`📊 [DEP EXCEL] data rows: ${rowsData.length}`);
+        const tBuild = Date.now();
 
-        const workbook = new ExcelJS.Workbook();
-        workbook.creator = "Riviere Water";
-        workbook.created = new Date();
-
-        const sheet = workbook.addWorksheet("Deposit Report", {
-            views: [{ showGridLines: true }],
-        });
-
-        // Title Block
-        sheet.mergeCells("A1:P1");
-        const titleCell = sheet.getCell("A1");
-        titleCell.value = "Deposit Report";
-        titleCell.font = { name: "Arial", size: 16, bold: true, color: { argb: "FFFFFFFF" } };
-        titleCell.alignment = { vertical: "middle", horizontal: "center" };
-        titleCell.fill = {
-            type: "pattern",
-            pattern: "solid",
-            fgColor: { argb: "FF2B549B" },
-        };
-        sheet.getRow(1).height = 35;
-
-        // Subtitle with Export Date
-        sheet.mergeCells("A2:P2");
-        const subtitleCell = sheet.getCell("A2");
-        subtitleCell.value = `Exported on: ${new Date().toLocaleString()} | Total Records: ${rowsData.length}`;
-        subtitleCell.font = { name: "Arial", size: 10, italic: true, color: { argb: "FF555555" } };
-        subtitleCell.alignment = { vertical: "middle", horizontal: "center" };
-        sheet.getRow(2).height = 20;
-
-        // Empty row
-        sheet.addRow([]);
-
-        // Columns definition
         const columns = [
             { header: "SL", key: "sl", width: 8 },
             { header: "Region", key: "region", width: 18 },
@@ -113,15 +89,87 @@ async function generateDepositReportExcel(req, res) {
             { header: "Active Date", key: "activeDate", width: 16 },
         ];
 
-        const headerRow = sheet.addRow(columns.map((c) => c.header));
-        headerRow.height = 28;
-        headerRow.eachCell((cell) => {
-            cell.font = { name: "Arial", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
-            cell.fill = {
-                type: "pattern",
-                pattern: "solid",
-                fgColor: { argb: "FF3F9DFF" },
+        const dataBorder = {
+            top: { style: "thin", color: { argb: "FFEAEAEA" } },
+            bottom: { style: "thin", color: { argb: "FFEAEAEA" } },
+            left: { style: "thin", color: { argb: "FFEAEAEA" } },
+            right: { style: "thin", color: { argb: "FFEAEAEA" } },
+        };
+
+        const { startDate, endDate } = req.query || {};
+        let dateStr = new Date().toISOString().slice(0, 10);
+        if (startDate && endDate) {
+            dateStr = (startDate === endDate) ? startDate : `${startDate}_to_${endDate}`;
+        }
+        const fileName = `deposit_report_${dateStr}.xlsx`;
+
+        res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+
+        // STREAMING WRITER
+        const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+            stream: res,
+            useStyles: true,
+            useSharedStrings: false,
+        });
+        workbook.creator = "Riviere Water";
+        workbook.created = new Date();
+
+        const sheet = workbook.addWorksheet("Deposit Report", {
+            views: [{ showGridLines: true }],
+        });
+
+        // Column-level style: font + border + alignment for data cells (no per-cell loop)
+        const centerCols = [1, 5, 11, 14, 15, 16];
+        sheet.columns = columns.map((c, i) => {
+            const colNumber = i + 1;
+            let horizontal = "left";
+            if (centerCols.includes(colNumber)) horizontal = "center";
+            else if (colNumber === 4) horizontal = "right";
+            return {
+                width: c.width,
+                style: {
+                    font: { name: "Arial", size: 10 },
+                    border: dataBorder,
+                    alignment: { vertical: "middle", horizontal },
+                },
             };
+        });
+
+        // Title (row 1)
+        sheet.mergeCells("A1:P1");
+        const titleRow = sheet.getRow(1);
+        const titleCell = titleRow.getCell(1);
+        titleCell.value = "Deposit Report";
+        titleCell.font = { name: "Arial", size: 16, bold: true, color: { argb: "FFFFFFFF" } };
+        titleCell.alignment = { vertical: "middle", horizontal: "center" };
+        titleCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2B549B" } };
+        titleCell.border = {};
+        titleRow.height = 35;
+        titleRow.commit();
+
+        // Subtitle (row 2)
+        sheet.mergeCells("A2:P2");
+        const subRow = sheet.getRow(2);
+        const subtitleCell = subRow.getCell(1);
+        subtitleCell.value = `Exported on: ${new Date().toLocaleString()} | Total Records: ${rowsData.length}`;
+        subtitleCell.font = { name: "Arial", size: 10, italic: true, color: { argb: "FF555555" } };
+        subtitleCell.alignment = { vertical: "middle", horizontal: "center" };
+        subtitleCell.border = {};
+        subRow.height = 20;
+        subRow.commit();
+
+        // Empty row 3
+        sheet.getRow(3).commit();
+
+        // Header row (row 4)
+        const headerRow = sheet.getRow(4);
+        headerRow.height = 28;
+        columns.forEach((c, i) => {
+            const cell = headerRow.getCell(i + 1);
+            cell.value = c.header;
+            cell.font = { name: "Arial", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF3F9DFF" } };
             cell.alignment = { vertical: "middle", horizontal: "center" };
             cell.border = {
                 top: { style: "thin", color: { argb: "FFCCCCCC" } },
@@ -130,9 +178,12 @@ async function generateDepositReportExcel(req, res) {
                 right: { style: "thin", color: { argb: "FFCCCCCC" } },
             };
         });
+        headerRow.commit();
 
-        // Populate Data Rows
-        rowsData.forEach((item, index) => {
+        // Data rows (start row 5)
+        for (let index = 0; index < rowsData.length; index++) {
+            const item = rowsData[index];
+
             const fiveGallon = pick(item, ["FIVE_GALLON_BOTTLE", "fiveGallonBottle"]) || {};
             const depositQty = safeInt(pick(fiveGallon, ["DEPOSIT", "deposit"]));
             const depositPrice = safeInt(pick(fiveGallon, ["DEPOSIT_PRICE", "depositPrice"]));
@@ -153,7 +204,9 @@ async function generateDepositReportExcel(req, res) {
                 "addedByDateMillis",
             ]);
 
-            const row = sheet.addRow([
+            const row = sheet.getRow(5 + index);
+            row.height = 22;
+            row.values = [
                 index + 1,
                 pickStr(item, ["REGION", "region"]),
                 pickStr(item, ["ROUTE_NUMBER", "routeNumber", "route"]),
@@ -170,64 +223,35 @@ async function generateDepositReportExcel(req, res) {
                 pickStr(item, ["FLOOR", "floor"]),
                 pickStr(item, ["ROOM_NUMBER", "roomNumber"]),
                 formatDate(activeDateVal),
-            ]);
+            ];
 
-            row.height = 22;
-            const isEven = index % 2 === 0;
-            row.eachCell((cell, colNumber) => {
-                cell.font = { name: "Arial", size: 10 };
-                cell.fill = {
-                    type: "pattern",
-                    pattern: "solid",
-                    fgColor: { argb: isEven ? "FFFFFFFF" : "FFF9FAFC" },
-                };
-                cell.border = {
-                    top: { style: "thin", color: { argb: "FFEAEAEA" } },
-                    bottom: { style: "thin", color: { argb: "FFEAEAEA" } },
-                    left: { style: "thin", color: { argb: "FFEAEAEA" } },
-                    right: { style: "thin", color: { argb: "FFEAEAEA" } },
-                };
-
-                // Alignment: Numbers / Dates centered, text left-aligned
-                if ([1, 5, 11, 14, 15, 16].includes(colNumber)) {
-                    cell.alignment = { vertical: "middle", horizontal: "center" };
-                } else if (colNumber === 4) {
-                    cell.alignment = { vertical: "middle", horizontal: "right" };
-                } else {
-                    cell.alignment = { vertical: "middle", horizontal: "left" };
+            // Zebra stripe: only odd rows get a light fill (even rows stay white)
+            if (index % 2 === 1) {
+                for (let c = 1; c <= columns.length; c++) {
+                    row.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF9FAFC" } };
                 }
-            });
-        });
+            }
+            row.commit();
 
-        // Set column widths based on configured definitions
-        columns.forEach((col, idx) => {
-            sheet.getColumn(idx + 1).width = col.width;
-        });
-
-        const { startDate, endDate } = req.query || {};
-        let dateStr = new Date().toISOString().slice(0, 10);
-        if (startDate && endDate) {
-            dateStr = (startDate === endDate) ? startDate : `${startDate}_to_${endDate}`;
+            if (index > 0 && index % 5000 === 0) {
+                console.log(`✍️ [DEP EXCEL] written ${index}/${rowsData.length} heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+                await new Promise((resolve) => setImmediate(resolve));
+            }
         }
-        const fileName = `deposit_report_${dateStr}.xlsx`;
-        res.setHeader(
-            "Content-Type",
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        );
-        res.setHeader(
-            "Content-Disposition",
-            `attachment; filename="${fileName}"`
-        );
 
-        await workbook.xlsx.write(res);
-        res.end();
+        sheet.commit();
+        await workbook.commit();
+        console.log(`✅ [DEP EXCEL] DONE rows=${rowsData.length} total=${Date.now() - tBuild}ms`);
     } catch (error) {
-        console.error("Error generating Deposit Report Excel:", error);
+        console.error("❌ [DEP EXCEL ERROR] Deposit Report Excel:", error.message, error.stack);
         if (!res.headersSent) {
             res.status(500).json({ success: false, message: error.message });
+        } else {
+            res.destroy(error);
         }
+    } finally {
+        clearInterval(hb);
     }
 }
-
 module.exports = { generateDepositReportExcel };
 module.exports.generateDepositReportExcel = generateDepositReportExcel;
