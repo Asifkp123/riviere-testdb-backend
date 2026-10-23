@@ -1,4 +1,4 @@
-﻿const { bigquery: defaultBigQuery } = require("../bigquery");
+const { bigquery: defaultBigQuery } = require("../bigquery");
 
 const BQ_PROJECT = "riviere-a1ff4";
 const T_DSR_CLEARANCE = `\`${BQ_PROJECT}.DSR_CLEARANCE_REQUESTS.DSR_CLEARANCE_REQUESTS_raw_changelog\``;
@@ -213,10 +213,16 @@ async function fetchDsrClearanceReportBigQuery(arg1, arg2) {
     effectiveStaff.trim().length > 0
   ) {
     dynamicFilters += ` AND (
-      LOWER(JSON_VALUE(data, '$.CUSTOMER_NAME')) = LOWER(@staffVal) OR
-      LOWER(JSON_VALUE(data, '$.SALES_EXECUTIVE_NAME')) = LOWER(@staffVal) OR
-      LOWER(JSON_VALUE(data, '$.SALES_MANAGER_NAME')) = LOWER(@staffVal) OR
-      LOWER(JSON_VALUE(data, '$.REQUEST_APPROVED_BY_NAME')) = LOWER(@staffVal)
+      LOWER(TRIM(JSON_VALUE(data, '$.SALES_EXECUTIVE_NAME'))) = LOWER(@staffVal) OR
+      LOWER(TRIM(JSON_VALUE(data, '$.EXECUTIVE_NAME'))) = LOWER(@staffVal) OR
+      LOWER(TRIM(JSON_VALUE(data, '$.SALES_MANAGER_NAME'))) = LOWER(@staffVal) OR
+      LOWER(TRIM(JSON_VALUE(data, '$.MANAGER_NAME'))) = LOWER(@staffVal) OR
+      LOWER(TRIM(JSON_VALUE(data, '$.REQUEST_APPROVED_BY_NAME'))) = LOWER(@staffVal) OR
+      LOWER(TRIM(JSON_VALUE(data, '$.DSR_CLEARED_BY_NAME'))) = LOWER(@staffVal) OR
+      LOWER(TRIM(JSON_VALUE(data, '$.CLEARED_BY_NAME'))) = LOWER(@staffVal) OR
+      LOWER(TRIM(JSON_VALUE(data, '$.DSR_CLEARED_BY'))) = LOWER(@staffVal) OR
+      LOWER(TRIM(JSON_VALUE(data, '$.ADDED_BY'))) = LOWER(@staffVal) OR
+      LOWER(TRIM(JSON_VALUE(data, '$.CUSTOMER_NAME'))) = LOWER(@staffVal)
     )`;
     queryParams.staffVal = effectiveStaff.trim();
   }
