@@ -152,12 +152,67 @@ async function fetchPriceRequestReportBigQuery(params = {}) {
       const startDateStr = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())}`;
       const endDateStr = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())}`;
 
-      conditions.push(`added_date BETWEEN DATE_SUB(PARSE_DATE('%Y-%m-%d', @startDateStr), INTERVAL 1 DAY) AND DATE_ADD(PARSE_DATE('%Y-%m-%d', @endDateStr), INTERVAL 1 DAY)`);
-      conditions.push(`(
-        (added_date >= PARSE_DATE('%Y-%m-%d', @startDateStr) AND added_date <= PARSE_DATE('%Y-%m-%d', @endDateStr))
-        OR
-        (added_millis >= @startMillis AND added_millis <= @endMillis)
-      )`);
+      const reqStatusForDate = String(status || "").trim().toUpperCase();
+      if (reqStatusForDate === "APPROVED") {
+        conditions.push(`(
+          (
+            COALESCE(
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S%Ez', JSON_VALUE(f.raw_data, '$.APPROVED_DATE')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S', JSON_VALUE(f.raw_data, '$.APPROVED_DATE')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S%Ez', JSON_VALUE(f.raw_data, '$.APPROVED_TIME')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S', JSON_VALUE(f.raw_data, '$.APPROVED_TIME')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S%Ez', JSON_VALUE(f.raw_data, '$.APPROVED_REJECTED_DATE')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S', JSON_VALUE(f.raw_data, '$.APPROVED_REJECTED_DATE'))
+            ) >= TIMESTAMP_MILLIS(@startMillis)
+            AND
+            COALESCE(
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S%Ez', JSON_VALUE(f.raw_data, '$.APPROVED_DATE')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S', JSON_VALUE(f.raw_data, '$.APPROVED_DATE')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S%Ez', JSON_VALUE(f.raw_data, '$.APPROVED_TIME')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S', JSON_VALUE(f.raw_data, '$.APPROVED_TIME')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S%Ez', JSON_VALUE(f.raw_data, '$.APPROVED_REJECTED_DATE')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S', JSON_VALUE(f.raw_data, '$.APPROVED_REJECTED_DATE'))
+            ) <= TIMESTAMP_MILLIS(@endMillis)
+          )
+          OR
+          (f.added_date >= PARSE_DATE('%Y-%m-%d', @startDateStr) AND f.added_date <= PARSE_DATE('%Y-%m-%d', @endDateStr))
+          OR
+          (f.added_millis >= @startMillis AND f.added_millis <= @endMillis)
+        )`);
+      } else if (reqStatusForDate === "REJECTED" || reqStatusForDate === "REJECT") {
+        conditions.push(`(
+          (
+            COALESCE(
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S%Ez', JSON_VALUE(f.raw_data, '$.REJECTED_DATE')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S', JSON_VALUE(f.raw_data, '$.REJECTED_DATE')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S%Ez', JSON_VALUE(f.raw_data, '$.REJECTED_TIME')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S', JSON_VALUE(f.raw_data, '$.REJECTED_TIME')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S%Ez', JSON_VALUE(f.raw_data, '$.APPROVED_REJECTED_DATE')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S', JSON_VALUE(f.raw_data, '$.APPROVED_REJECTED_DATE'))
+            ) >= TIMESTAMP_MILLIS(@startMillis)
+            AND
+            COALESCE(
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S%Ez', JSON_VALUE(f.raw_data, '$.REJECTED_DATE')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S', JSON_VALUE(f.raw_data, '$.REJECTED_DATE')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S%Ez', JSON_VALUE(f.raw_data, '$.REJECTED_TIME')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S', JSON_VALUE(f.raw_data, '$.REJECTED_TIME')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S%Ez', JSON_VALUE(f.raw_data, '$.APPROVED_REJECTED_DATE')),
+              SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S', JSON_VALUE(f.raw_data, '$.APPROVED_REJECTED_DATE'))
+            ) <= TIMESTAMP_MILLIS(@endMillis)
+          )
+          OR
+          (f.added_date >= PARSE_DATE('%Y-%m-%d', @startDateStr) AND f.added_date <= PARSE_DATE('%Y-%m-%d', @endDateStr))
+          OR
+          (f.added_millis >= @startMillis AND f.added_millis <= @endMillis)
+        )`);
+      } else {
+        conditions.push(`f.added_date BETWEEN DATE_SUB(PARSE_DATE('%Y-%m-%d', @startDateStr), INTERVAL 1 DAY) AND DATE_ADD(PARSE_DATE('%Y-%m-%d', @endDateStr), INTERVAL 1 DAY)`);
+        conditions.push(`(
+          (f.added_date >= PARSE_DATE('%Y-%m-%d', @startDateStr) AND f.added_date <= PARSE_DATE('%Y-%m-%d', @endDateStr))
+          OR
+          (f.added_millis >= @startMillis AND f.added_millis <= @endMillis)
+        )`);
+      }
 
       queryParams.startDateStr = startDateStr;
       queryParams.endDateStr = endDateStr;
@@ -170,13 +225,13 @@ async function fetchPriceRequestReportBigQuery(params = {}) {
   const reqStatus = String(status || "").trim().toUpperCase();
   if (isWater && reqStatus && reqStatus !== "ALL" && reqStatus !== "NULL" && reqStatus !== "UNDEFINED") {
     if (reqStatus === "PENDING") {
-      conditions.push(`APPROVAL_STATUS = 'PENDING'`);
+      conditions.push(`f.APPROVAL_STATUS = 'PENDING'`);
     } else if (reqStatus === "APPROVED") {
-      conditions.push(`APPROVAL_STATUS = 'APPROVED'`);
+      conditions.push(`f.APPROVAL_STATUS = 'APPROVED'`);
     } else if (reqStatus === "REJECTED" || reqStatus === "REJECT") {
-      conditions.push(`APPROVAL_STATUS IN ('REJECTED', 'REJECT')`);
+      conditions.push(`f.APPROVAL_STATUS IN ('REJECTED', 'REJECT')`);
     } else {
-      conditions.push(`APPROVAL_STATUS = @statusParam`);
+      conditions.push(`f.APPROVAL_STATUS = @statusParam`);
       queryParams.statusParam = reqStatus;
     }
   }
@@ -188,9 +243,9 @@ async function fetchPriceRequestReportBigQuery(params = {}) {
     const regLower = regStr.toLowerCase();
     if (regLower !== "all" && regLower !== "region" && regLower !== "null" && regLower !== "undefined") {
       conditions.push(`(
-        LOWER(REGION) = @regionQueryLower OR
-        LOWER(REGION_NAME) = @regionQueryLower OR
-        LOWER(REGION_ID) = @regionQueryLower
+        LOWER(f.REGION) = @regionQueryLower OR
+        LOWER(f.REGION_NAME) = @regionQueryLower OR
+        LOWER(f.REGION_ID) = @regionQueryLower
       )`);
       queryParams.regionQueryLower = regLower;
     }
@@ -203,28 +258,48 @@ async function fetchPriceRequestReportBigQuery(params = {}) {
     const rtLower = rtStr.toLowerCase();
     if (rtLower !== "all" && rtLower !== "route" && rtLower !== "routes" && rtLower !== "null" && rtLower !== "undefined") {
       conditions.push(`(
-        LOWER(ROUTE_NUMBER) = @routeQueryLower OR
-        LOWER(ROUTE) = @routeQueryLower
+        LOWER(f.ROUTE_NUMBER) = @routeQueryLower OR
+        LOWER(f.ROUTE) = @routeQueryLower
       )`);
       queryParams.routeQueryLower = rtLower;
     }
   }
 
-  // 5. STAFF TYPE (Clustered)
+  // 5. STAFF TYPE (Clustered with staff_optimized fallback)
   const targetStaffType = staffType || staffTypeQuery;
   if (targetStaffType && String(targetStaffType).trim().length > 0) {
     const cleanStaffType = String(targetStaffType).trim().toUpperCase();
     if (cleanStaffType !== "ALL" && cleanStaffType !== "STAFF TYPE" && cleanStaffType !== "NULL" && cleanStaffType !== "UNDEFINED") {
       if (cleanStaffType === "SALESMAN" || cleanStaffType === "SALES MAN") {
-        conditions.push(`STAFF_TYPE IN ('SALESMAN', 'SALES MAN')`);
+        conditions.push(`(
+          f.STAFF_TYPE IN ('SALESMAN', 'SALES MAN') OR
+          UPPER(TRIM(s.STAFF_JOB_ROLE)) IN ('SALESMAN', 'SALES MAN')
+        )`);
       } else if (cleanStaffType === "SALES EXECUTIVE" || cleanStaffType === "SALES_EXECUTIVE" || cleanStaffType === "SALESEXECUTIVE") {
-        conditions.push(`STAFF_TYPE IN ('SALES EXECUTIVE', 'SALES_EXECUTIVE', 'SALESEXECUTIVE')`);
+        conditions.push(`(
+          f.STAFF_TYPE IN ('SALES EXECUTIVE', 'SALES_EXECUTIVE', 'SALESEXECUTIVE') OR
+          UPPER(TRIM(s.STAFF_JOB_ROLE)) IN ('SALES EXECUTIVE', 'SALES_EXECUTIVE', 'SALESEXECUTIVE')
+        )`);
+      } else if (cleanStaffType === "SALES MANAGER" || cleanStaffType === "SALES_MANAGER") {
+        conditions.push(`(
+          f.STAFF_TYPE IN ('SALES MANAGER', 'SALES_MANAGER') OR
+          UPPER(TRIM(s.STAFF_JOB_ROLE)) IN ('SALES MANAGER', 'SALES_MANAGER')
+        )`);
       } else if (cleanStaffType === "DRIVER") {
-        conditions.push(`STAFF_TYPE IN ('DRIVER')`);
+        conditions.push(`(
+          f.STAFF_TYPE IN ('DRIVER') OR
+          UPPER(TRIM(s.STAFF_JOB_ROLE)) IN ('DRIVER')
+        )`);
       } else if (cleanStaffType === "CUSTOMER CARE" || cleanStaffType === "CUSTOMER_CARE") {
-        conditions.push(`STAFF_TYPE IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER', 'CUSTOMER_CARE')`);
+        conditions.push(`(
+          f.STAFF_TYPE IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER', 'CUSTOMER_CARE') OR
+          UPPER(TRIM(s.STAFF_JOB_ROLE)) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER', 'CUSTOMER_CARE')
+        )`);
       } else {
-        conditions.push(`STAFF_TYPE = @staffTypeParam`);
+        conditions.push(`(
+          f.STAFF_TYPE = @staffTypeParam OR
+          UPPER(TRIM(s.STAFF_JOB_ROLE)) = @staffTypeParam
+        )`);
         queryParams.staffTypeParam = cleanStaffType;
       }
     }
@@ -240,7 +315,7 @@ async function fetchPriceRequestReportBigQuery(params = {}) {
       cleanStaffName.toLowerCase() !== "null" &&
       cleanStaffName.toLowerCase() !== "undefined"
     ) {
-      conditions.push(`LOWER(STAFF_NAME) = LOWER(@staffNameParam)`);
+      conditions.push(`LOWER(TRIM(f.STAFF_NAME)) = LOWER(TRIM(@staffNameParam))`);
       queryParams.staffNameParam = cleanStaffName;
     }
   }
@@ -251,16 +326,16 @@ async function fetchPriceRequestReportBigQuery(params = {}) {
     const cleanSearch = String(searchParam).trim().toLowerCase();
     if (cleanSearch !== "null" && cleanSearch !== "undefined") {
       conditions.push(`(
-        SEARCH(raw_data, @queryText) OR
-        CUSTOMER_NAME_LOWERCASE LIKE CONCAT('%', @queryPattern, '%') OR
-        CUSTOMER_PHONE LIKE CONCAT('%', @queryText, '%') OR
-        PHONE_NUMBER LIKE CONCAT('%', @queryText, '%') OR
-        WHATSAPP_NUMBER LIKE CONCAT('%', @queryText, '%') OR
-        CUSTOMER_ID = @queryText OR
-        CUSTOMER_CODE = @queryText OR
-        ROUTE_NUMBER LIKE CONCAT('%', @queryText, '%') OR
-        LOWER(REGION) LIKE CONCAT('%', @queryPattern, '%') OR
-        LOWER(STAFF_NAME) LIKE CONCAT('%', @queryPattern, '%')
+        SEARCH(f.raw_data, @queryText) OR
+        f.CUSTOMER_NAME_LOWERCASE LIKE CONCAT('%', @queryPattern, '%') OR
+        f.CUSTOMER_PHONE LIKE CONCAT('%', @queryText, '%') OR
+        f.PHONE_NUMBER LIKE CONCAT('%', @queryText, '%') OR
+        f.WHATSAPP_NUMBER LIKE CONCAT('%', @queryText, '%') OR
+        f.CUSTOMER_ID = @queryText OR
+        f.CUSTOMER_CODE = @queryText OR
+        f.ROUTE_NUMBER LIKE CONCAT('%', @queryText, '%') OR
+        LOWER(f.REGION) LIKE CONCAT('%', @queryPattern, '%') OR
+        LOWER(f.STAFF_NAME) LIKE CONCAT('%', @queryPattern, '%')
       )`);
       queryParams.queryText = String(searchParam).trim();
       queryParams.queryPattern = cleanSearch;
@@ -271,15 +346,18 @@ async function fetchPriceRequestReportBigQuery(params = {}) {
   const paginationClause = (isWater && isPaginated) ? "LIMIT @limit OFFSET @offset" : "";
 
   // Single-pass window query with COUNT(1) OVER() for Water Price
+  const staffTable = `\`${BQ_PROJECT}.STAFF_DETAILS.staff_optimized\``;
   const query = `
     SELECT 
-      document_id,
-      raw_data,
-      added_millis,
+      f.document_id,
+      f.raw_data,
+      f.added_millis,
+      COALESCE(NULLIF(f.STAFF_TYPE, ''), UPPER(TRIM(s.STAFF_JOB_ROLE)), '') AS effective_staff_type,
       COUNT(1) OVER() AS total_count
-    FROM ${tableName}
+    FROM ${tableName} f
+    LEFT JOIN ${staffTable} s ON LOWER(TRIM(f.STAFF_NAME)) = LOWER(TRIM(s.STAFF_NAME))
     ${dynamicWhere}
-    ORDER BY added_millis DESC
+    ORDER BY f.added_millis DESC
     ${paginationClause}
   `;
 
@@ -348,6 +426,11 @@ async function fetchPriceRequestReportBigQuery(params = {}) {
         const dataObj = typeof row.raw_data === "string" ? JSON.parse(row.raw_data) : row.raw_data;
         dataObj.id = row.document_id || dataObj.ID || dataObj.id || dataObj.CUSTOMER_ID;
         dataObj.ID = dataObj.id;
+        if (row.effective_staff_type) {
+          dataObj.effective_staff_type = row.effective_staff_type;
+          dataObj.STAFF_TYPE = dataObj.STAFF_TYPE || row.effective_staff_type;
+          dataObj.DED_ADMIN_TYPE = dataObj.DED_ADMIN_TYPE || row.effective_staff_type;
+        }
 
         const rawCode = dataObj.CUSTOMER_CODE ? String(dataObj.CUSTOMER_CODE).trim() : "";
         const rawId = dataObj.CUSTOMER_ID ? String(dataObj.CUSTOMER_ID).trim() : "";
@@ -372,6 +455,11 @@ async function fetchPriceRequestReportBigQuery(params = {}) {
         const docId = row.document_id || dataObj.ID || dataObj.id || dataObj.CUSTOMER_ID;
         dataObj.id = docId;
         dataObj.ID = docId;
+        if (row.effective_staff_type) {
+          dataObj.effective_staff_type = row.effective_staff_type;
+          dataObj.STAFF_TYPE = dataObj.STAFF_TYPE || row.effective_staff_type;
+          dataObj.DED_ADMIN_TYPE = dataObj.DED_ADMIN_TYPE || row.effective_staff_type;
+        }
 
         const rawCode = dataObj.CUSTOMER_CODE ? String(dataObj.CUSTOMER_CODE).trim() : "";
         const rawId = dataObj.CUSTOMER_ID ? String(dataObj.CUSTOMER_ID).trim() : "";
@@ -462,6 +550,8 @@ async function fetchPriceRequestReportBigQuery(params = {}) {
               ...dataObj,
               id: `${docId}_${productKey}`,
               DOC_ID: docId,
+              productKey: productKey,
+              PRODUCT_KEY: productKey,
               PRODUCT_NAME: productName,
               REQUESTED_PRICE: reqPrice,
               APPROVED_PRICE: appPrice,
