@@ -147,7 +147,7 @@ async function fetchFocRequestReportBigQuery(params = {}) {
     offset,
   };
 
-  // 1. DATE RANGE (Partition Pruning + Millisecond Bounds)
+  // 1. DATE RANGE (Partition Pruning + Millisecond Bounds + Approval/Rejection Date awareness)
   const effectiveStart = startDate || fromDate;
   const effectiveEnd = endDate || toDate;
   if (effectiveStart && effectiveEnd) {
@@ -159,8 +159,29 @@ async function fetchFocRequestReportBigQuery(params = {}) {
       const startMillis = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0).getTime();
       const endMillis = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999).getTime();
 
-      conditions.push(`added_date BETWEEN DATE_SUB(PARSE_DATE('%Y-%m-%d', @startDateStr), INTERVAL 1 DAY) AND DATE_ADD(PARSE_DATE('%Y-%m-%d', @endDateStr), INTERVAL 1 DAY)`);
-      conditions.push(`added_millis >= @startMillis AND added_millis <= @endMillis`);
+      const reqStatusCheck = String(status || "").trim().toUpperCase();
+      if (reqStatusCheck === "APPROVED") {
+        conditions.push(`(
+          (
+            SUBSTR(COALESCE(JSON_VALUE(f.raw_data, '$.APPROVED_TIME'), JSON_VALUE(f.raw_data, '$.APPROVED_DATE')), 1, 10) >= @startDateStr
+            AND SUBSTR(COALESCE(JSON_VALUE(f.raw_data, '$.APPROVED_TIME'), JSON_VALUE(f.raw_data, '$.APPROVED_DATE')), 1, 10) <= @endDateStr
+          )
+          OR
+          (f.added_millis >= @startMillis AND f.added_millis <= @endMillis)
+        )`);
+      } else if (reqStatusCheck === "REJECTED" || reqStatusCheck === "REJECT") {
+        conditions.push(`(
+          (
+            SUBSTR(COALESCE(JSON_VALUE(f.raw_data, '$.REJECTED_TIME'), JSON_VALUE(f.raw_data, '$.REJECTED_DATE')), 1, 10) >= @startDateStr
+            AND SUBSTR(COALESCE(JSON_VALUE(f.raw_data, '$.REJECTED_TIME'), JSON_VALUE(f.raw_data, '$.REJECTED_DATE')), 1, 10) <= @endDateStr
+          )
+          OR
+          (f.added_millis >= @startMillis AND f.added_millis <= @endMillis)
+        )`);
+      } else {
+        conditions.push(`f.added_date BETWEEN DATE_SUB(PARSE_DATE('%Y-%m-%d', @startDateStr), INTERVAL 1 DAY) AND DATE_ADD(PARSE_DATE('%Y-%m-%d', @endDateStr), INTERVAL 1 DAY)`);
+        conditions.push(`f.added_millis >= @startMillis AND f.added_millis <= @endMillis`);
+      }
 
       queryParams.startDateStr = startDateStr;
       queryParams.endDateStr = endDateStr;
@@ -173,13 +194,13 @@ async function fetchFocRequestReportBigQuery(params = {}) {
   const reqStatus = String(status || "").trim().toUpperCase();
   if (reqStatus && reqStatus !== "ALL" && reqStatus !== "NULL" && reqStatus !== "UNDEFINED") {
     if (reqStatus === "PENDING") {
-      conditions.push(`STATUS = 'PENDING'`);
+      conditions.push(`f.STATUS = 'PENDING'`);
     } else if (reqStatus === "APPROVED") {
-      conditions.push(`STATUS = 'APPROVED'`);
+      conditions.push(`f.STATUS = 'APPROVED'`);
     } else if (reqStatus === "REJECTED" || reqStatus === "REJECT") {
-      conditions.push(`STATUS IN ('REJECTED', 'REJECT')`);
+      conditions.push(`f.STATUS IN ('REJECTED', 'REJECT')`);
     } else {
-      conditions.push(`STATUS = @statusParam`);
+      conditions.push(`f.STATUS = @statusParam`);
       queryParams.statusParam = reqStatus;
     }
   }
@@ -191,9 +212,9 @@ async function fetchFocRequestReportBigQuery(params = {}) {
     const regLower = regStr.toLowerCase();
     if (regLower !== "all" && regLower !== "region" && regLower !== "null" && regLower !== "undefined") {
       conditions.push(`(
-        LOWER(TRIM(REGION)) = @regionQueryLower OR
-        LOWER(TRIM(REGION_NAME)) = @regionQueryLower OR
-        REGION_ID = @regionQueryLower
+        LOWER(TRIM(f.REGION)) = @regionQueryLower OR
+        LOWER(TRIM(f.REGION_NAME)) = @regionQueryLower OR
+        f.REGION_ID = @regionQueryLower
       )`);
       queryParams.regionQueryLower = regLower;
     }
@@ -206,14 +227,14 @@ async function fetchFocRequestReportBigQuery(params = {}) {
     const rtLower = rtStr.toLowerCase();
     if (rtLower !== "all" && rtLower !== "route" && rtLower !== "routes" && rtLower !== "null" && rtLower !== "undefined") {
       conditions.push(`(
-        LOWER(TRIM(ROUTE_NUMBER)) = @routeQueryLower OR
-        LOWER(TRIM(ROUTE)) = @routeQueryLower
+        LOWER(TRIM(f.ROUTE_NUMBER)) = @routeQueryLower OR
+        LOWER(TRIM(f.ROUTE)) = @routeQueryLower
       )`);
       queryParams.routeQueryLower = rtLower;
     }
   }
 
-  // 5. STAFF TYPE FILTER
+  // 5. STAFF TYPE FILTER (Matches either document STAFF_TYPE or staff_optimized.STAFF_JOB_ROLE for Added By)
   const targetStaffType = staffType || staffTypeQuery;
   if (targetStaffType && String(targetStaffType).trim().length > 0) {
     const cleanStaffType = String(targetStaffType).trim();
@@ -225,23 +246,41 @@ async function fetchFocRequestReportBigQuery(params = {}) {
     ) {
       const upperType = cleanStaffType.toUpperCase();
       if (upperType === "SALES MAN" || upperType === "SALESMAN" || upperType === "SALES_MAN") {
-        conditions.push(`STAFF_TYPE IN ('SALES MAN', 'SALESMAN', 'SALES_MAN')`);
+        conditions.push(`(
+          f.STAFF_TYPE IN ('SALES MAN', 'SALESMAN', 'SALES_MAN')
+          OR UPPER(TRIM(s.STAFF_JOB_ROLE)) IN ('SALES MAN', 'SALESMAN', 'SALES_MAN')
+        )`);
       } else if (upperType === "SALES EXECUTIVE" || upperType === "SALES_EXECUTIVE" || upperType === "SALESEXECUTIVE") {
-        conditions.push(`STAFF_TYPE IN ('SALES EXECUTIVE', 'SALES_EXECUTIVE', 'SALESEXECUTIVE')`);
+        conditions.push(`(
+          f.STAFF_TYPE IN ('SALES EXECUTIVE', 'SALES_EXECUTIVE', 'SALESEXECUTIVE')
+          OR UPPER(TRIM(s.STAFF_JOB_ROLE)) IN ('SALES EXECUTIVE', 'SALES_EXECUTIVE', 'SALESEXECUTIVE')
+        )`);
       } else if (upperType === "SALES MANAGER" || upperType === "SALESMANAGER" || upperType === "SALES_MANAGER") {
-        conditions.push(`STAFF_TYPE IN ('SALES MANAGER', 'SALESMANAGER', 'SALES_MANAGER')`);
+        conditions.push(`(
+          f.STAFF_TYPE IN ('SALES MANAGER', 'SALESMANAGER', 'SALES_MANAGER')
+          OR UPPER(TRIM(s.STAFF_JOB_ROLE)) IN ('SALES MANAGER', 'SALESMANAGER', 'SALES_MANAGER')
+        )`);
       } else if (upperType === "DRIVER") {
-        conditions.push(`STAFF_TYPE = 'DRIVER'`);
+        conditions.push(`(
+          f.STAFF_TYPE = 'DRIVER'
+          OR UPPER(TRIM(s.STAFF_JOB_ROLE)) = 'DRIVER'
+        )`);
       } else if (upperType === "CUSTOMER CARE" || upperType === "CUSTOMER_CARE") {
-        conditions.push(`STAFF_TYPE IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER', 'CUSTOMER SUPPORT', 'CC', 'CCA', 'CCM')`);
+        conditions.push(`(
+          f.STAFF_TYPE IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER', 'CUSTOMER SUPPORT', 'CC', 'CCA', 'CCM')
+          OR UPPER(TRIM(s.STAFF_JOB_ROLE)) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER', 'CUSTOMER SUPPORT', 'CC', 'CCA', 'CCM')
+        )`);
       } else {
-        conditions.push(`STAFF_TYPE = UPPER(TRIM(@staffTypeParam))`);
+        conditions.push(`(
+          f.STAFF_TYPE = UPPER(TRIM(@staffTypeParam))
+          OR UPPER(TRIM(s.STAFF_JOB_ROLE)) = UPPER(TRIM(@staffTypeParam))
+        )`);
         queryParams.staffTypeParam = cleanStaffType;
       }
     }
   }
 
-  // 6. STAFF NAME FILTER
+  // 6. STAFF NAME FILTER (Matches Added By staff name)
   const targetStaff = staffName || staff || staffQuery;
   if (targetStaff && String(targetStaff).trim().length > 0) {
     const cleanStaffName = String(targetStaff).trim();
@@ -251,7 +290,7 @@ async function fetchFocRequestReportBigQuery(params = {}) {
       cleanStaffName.toLowerCase() !== "null" &&
       cleanStaffName.toLowerCase() !== "undefined"
     ) {
-      conditions.push(`LOWER(STAFF_NAME) = LOWER(@staffNameParam)`);
+      conditions.push(`LOWER(TRIM(f.STAFF_NAME)) = LOWER(TRIM(@staffNameParam))`);
       queryParams.staffNameParam = cleanStaffName;
     }
   }
@@ -262,17 +301,17 @@ async function fetchFocRequestReportBigQuery(params = {}) {
     const cleanSearch = String(searchParam).trim().toLowerCase();
     if (cleanSearch !== "null" && cleanSearch !== "undefined") {
       conditions.push(`(
-        SEARCH(raw_data, @queryText) OR
-        CUSTOMER_NAME_LOWERCASE LIKE CONCAT('%', @queryPattern, '%') OR
-        CUSTOMER_PHONE LIKE CONCAT('%', @queryText, '%') OR
-        PHONE_NUMBER LIKE CONCAT('%', @queryText, '%') OR
-        WHATSAPP_NUMBER LIKE CONCAT('%', @queryText, '%') OR
-        CUSTOMER_ID = @queryText OR
-        CUSTOMER_CODE = @queryText OR
-        ROUTE_NUMBER LIKE CONCAT('%', @queryText, '%') OR
-        LOWER(REGION) LIKE CONCAT('%', @queryPattern, '%') OR
-        LOWER(STAFF_NAME) LIKE CONCAT('%', @queryPattern, '%') OR
-        LOWER(BUILDING_NAME) LIKE CONCAT('%', @queryPattern, '%')
+        SEARCH(f.raw_data, @queryText) OR
+        f.CUSTOMER_NAME_LOWERCASE LIKE CONCAT('%', @queryPattern, '%') OR
+        f.CUSTOMER_PHONE LIKE CONCAT('%', @queryText, '%') OR
+        f.PHONE_NUMBER LIKE CONCAT('%', @queryText, '%') OR
+        f.WHATSAPP_NUMBER LIKE CONCAT('%', @queryText, '%') OR
+        f.CUSTOMER_ID = @queryText OR
+        f.CUSTOMER_CODE = @queryText OR
+        f.ROUTE_NUMBER LIKE CONCAT('%', @queryText, '%') OR
+        LOWER(f.REGION) LIKE CONCAT('%', @queryPattern, '%') OR
+        LOWER(f.STAFF_NAME) LIKE CONCAT('%', @queryPattern, '%') OR
+        LOWER(f.BUILDING_NAME) LIKE CONCAT('%', @queryPattern, '%')
       )`);
       queryParams.queryText = String(searchParam).trim();
       queryParams.queryPattern = cleanSearch;
@@ -282,16 +321,19 @@ async function fetchFocRequestReportBigQuery(params = {}) {
   const dynamicWhere = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
   const paginationClause = isPaginated ? "LIMIT @limit OFFSET @offset" : "";
 
-  // Single-pass window query with COUNT(1) OVER()
+  // Single-pass window query with COUNT(1) OVER() and LEFT JOIN with staff_optimized
   const query = `
     SELECT 
-      document_id,
-      raw_data,
-      added_millis,
+      f.document_id,
+      f.raw_data,
+      f.added_millis,
+      COALESCE(NULLIF(f.STAFF_TYPE, ''), UPPER(TRIM(s.STAFF_JOB_ROLE)), '') AS effective_staff_type,
       COUNT(1) OVER() AS total_count
-    FROM ${tableName}
+    FROM ${tableName} f
+    LEFT JOIN \`${BQ_PROJECT}.STAFF_DETAILS.staff_optimized\` s
+      ON LOWER(TRIM(f.STAFF_NAME)) = LOWER(TRIM(s.STAFF_NAME))
     ${dynamicWhere}
-    ORDER BY added_millis DESC
+    ORDER BY f.added_millis DESC
     ${paginationClause}
   `;
 
@@ -329,6 +371,11 @@ async function fetchFocRequestReportBigQuery(params = {}) {
       const dataObj = typeof row.raw_data === "string" ? JSON.parse(row.raw_data) : row.raw_data;
       dataObj.id = row.document_id || dataObj.ID || dataObj.id || dataObj.CUSTOMER_ID;
       dataObj.ID = dataObj.id;
+
+      // Populate effective STAFF_TYPE
+      if (row.effective_staff_type && (!dataObj.STAFF_TYPE || dataObj.STAFF_TYPE === "")) {
+        dataObj.STAFF_TYPE = row.effective_staff_type;
+      }
 
       // Normalize CUSTOMER_CODE and CUSTOMER_ID
       const rawCode = dataObj.CUSTOMER_CODE ? String(dataObj.CUSTOMER_CODE).trim() : "";
