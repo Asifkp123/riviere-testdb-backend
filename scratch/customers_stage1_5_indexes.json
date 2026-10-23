@@ -1,0 +1,185 @@
+[
+  {
+    "collection": "CUSTOMERS",
+    "alphanumeric_id": "CICAgNjGlpYK",
+    "index_id": "5727031446732800",
+    "last_known_usage_time": "2025-07-22 05:57:29",
+    "bytes": 8052047834,
+    "size_mb": 7679.031,
+    "doc_count": 47346942,
+    "fields_formatted": "SEARCHABLE_FIELD (CONTAINS), CUSTOMER_STATUS (ASCENDING), REGION (ASCENDING), ROUTE_NUMBER (ASCENDING), ADDED_DATE (DESCENDING)",
+    "field_count": 5,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "arrayConfig": "CONTAINS",
+          "fieldPath": "SEARCHABLE_FIELD"
+        },
+        {
+          "fieldPath": "CUSTOMER_STATUS",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "REGION",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ROUTE_NUMBER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_DATE",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/CUSTOMERS/indexes/CICAgNjGlpYK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "CUSTOMERS",
+    "alphanumeric_id": "CICAgPjIhYwJ",
+    "index_id": "5119517516627968",
+    "last_known_usage_time": "2025-07-22 05:57:46",
+    "bytes": 7664588393,
+    "size_mb": 7309.521,
+    "doc_count": 47347249,
+    "fields_formatted": "SEARCHABLE_FIELD (CONTAINS), REGION (ASCENDING), ROUTE_NUMBER (ASCENDING), ADDED_DATE (DESCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "arrayConfig": "CONTAINS",
+          "fieldPath": "SEARCHABLE_FIELD"
+        },
+        {
+          "fieldPath": "REGION",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ROUTE_NUMBER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_DATE",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/CUSTOMERS/indexes/CICAgPjIhYwJ",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "CUSTOMERS",
+    "alphanumeric_id": "CICAgJiOu50K",
+    "index_id": "5759073916026880",
+    "last_known_usage_time": "2025-07-22 06:00:41",
+    "bytes": 7471518152,
+    "size_mb": 7125.395,
+    "doc_count": 47347249,
+    "fields_formatted": "SEARCHABLE_FIELD (CONTAINS), REGION (ASCENDING), ADDED_DATE (DESCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "arrayConfig": "CONTAINS",
+          "fieldPath": "SEARCHABLE_FIELD"
+        },
+        {
+          "fieldPath": "REGION",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_DATE",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/CUSTOMERS/indexes/CICAgJiOu50K",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "CUSTOMERS",
+    "alphanumeric_id": "CICAgNjW9ZIK",
+    "index_id": "5712707730800640",
+    "last_known_usage_time": "2025-10-16 04:41:30",
+    "bytes": 7408986330,
+    "size_mb": 7065.76,
+    "doc_count": 47346942,
+    "fields_formatted": "SEARCHABLE_FIELD (CONTAINS), ADDED_DATE (DESCENDING), CUSTOMER_STATUS (DESCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "arrayConfig": "CONTAINS",
+          "fieldPath": "SEARCHABLE_FIELD"
+        },
+        {
+          "fieldPath": "ADDED_DATE",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "CUSTOMER_STATUS",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/CUSTOMERS/indexes/CICAgNjW9ZIK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "CUSTOMERS",
+    "alphanumeric_id": "CICAgLjy1YQK",
+    "index_id": "5650043017101312",
+    "last_known_usage_time": "2025-09-22 11:10:38",
+    "bytes": 5010369485,
+    "size_mb": 4778.261,
+    "doc_count": 47347249,
+    "fields_formatted": "SEARCHABLE_FIELD (CONTAINS), ADDED_DATE (ASCENDING)",
+    "field_count": 2,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "arrayConfig": "CONTAINS",
+          "fieldPath": "SEARCHABLE_FIELD"
+        },
+        {
+          "fieldPath": "ADDED_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/CUSTOMERS/indexes/CICAgLjy1YQK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  }
+]
