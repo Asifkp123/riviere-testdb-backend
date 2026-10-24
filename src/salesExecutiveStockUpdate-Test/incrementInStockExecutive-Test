@@ -21,6 +21,7 @@ function getTodayRange() {
 // 1) incrementInStockExecutiveCore
 // ═══════════════════════════════════════════════════════════════════════
 async function incrementInStockExecutiveTest(req, res) {
+    console.log("🚀🚀 TEST FUNCTION VERSION-SKIP-V2 STARTED 🚀🚀");
   const body = req.body || {};
   const {
     transferToExecutiveId,
@@ -90,6 +91,45 @@ function getUAEDateString() {
     if (!approveDocId) {
       await debugLog({ STATUS: "EXITED_EARLY_NO_APPROVE_DOC_ID" });
       return res.status(400).json({ message: "Missing transfer document id for approval." });
+    }
+
+
+       // ⭐ PRE-CHECK: top-level + STOCKS subcollection, രണ്ടും നോക്കുക
+    const isRejectedDoc = (x) =>
+      (x["TRANSFER_STATUS"] ?? "") === "Rejected" || (x["REJECTED_DATE"] ?? "") !== "";
+
+    const preSnap = await db.collection("STOCK_TRANSFER").doc(approveDocId).get();
+    const preData = preSnap.exists ? (preSnap.data() || {}) : {};
+    const preTransferId = preData["TRANSFER_ID"] ?? "";
+
+    console.log(`🔎 PRECHECK top: status=${preData["TRANSFER_STATUS"]} transferId=${preTransferId}`);
+
+    let alreadyRejected = isRejectedDoc(preData);
+
+    if (!alreadyRejected && approveExecutiveId && preTransferId) {
+      const execStock = await db
+        .collection("STOCKS")
+        .where("TYPE_ID", "==", approveExecutiveId)
+        .get();
+
+      if (!execStock.empty) {
+        const subSnap = await execStock.docs[0].ref
+          .collection("STOCK_TRANSFER")
+          .where("TRANSFER_ID", "==", preTransferId)
+          .get();
+
+        for (const d of subSnap.docs) {
+          const sd = d.data();
+          console.log(`🔎 PRECHECK sub ${d.id}: status=${sd["TRANSFER_STATUS"]}`);
+          if (isRejectedDoc(sd)) { alreadyRejected = true; break; }
+        }
+      }
+    }
+
+    if (alreadyRejected) {
+      console.log(`🚫 APPROVE BLOCKED - already rejected: ${approveDocId}`);
+      await debugLog({ STATUS: "APPROVE_BLOCKED_ALREADY_REJECTED" });
+      return res.status(409).json({ message: "This transfer was already rejected." });
     }
 
     const updateData = {
@@ -410,7 +450,11 @@ function getUAEDateString() {
     // LOADED stock processing
     for (const d of loadedSnapshot.docs) {
       const data = d.data();
-      const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+      
+  // ⭐ NEW: Rejected skip
+  if ((data["REJECTED_DATE"] ?? "") !== "" || (data["REJECTED_BY_ID"] ?? "") !== "") continue;
+
+  const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
       if (currentFilledBottleId !== "") {
         loadedStock[currentFilledBottleId] = (loadedStock[currentFilledBottleId] ?? 0) + filledQty;
@@ -433,10 +477,16 @@ function getUAEDateString() {
     }
 
     for (const d of unloadedSnapshot.docs) {
-      console.log(`Unloaded documentddddddddddd: ${d.id}, Data: ${JSON.stringify(d.data())}`);
-      const data = d.data();
-      const transferId = data["TRANSFER_ID"];
-      const transferStatus = data["TRANSFER_STATUS"] ?? "";
+  console.log(`Unloaded documentddddddddddd: ${d.id}, Data: ${JSON.stringify(d.data())}`);
+  const data = d.data();
+
+  if ((data["REJECTED_DATE"] ?? "") !== "" || (data["REJECTED_BY_ID"] ?? "") !== "") {
+    console.log(`Skipping REJECTED unloaded doc: ${d.id}`);
+    continue;
+  }
+
+  const transferId = data["TRANSFER_ID"];
+  const transferStatus = data["TRANSFER_STATUS"] ?? "";
       console.log(`Transfer Statussssssssssssssssssssssss: ${transferStatus}`);
       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
@@ -482,7 +532,10 @@ function getUAEDateString() {
     // SENT stock processing
     for (const d of sentSnapshot.docs) {
       const data = d.data();
-      const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
+       // ⭐ NEW: Rejected skip
+  if ((data["REJECTED_DATE"] ?? "") !== "" || (data["REJECTED_BY_ID"] ?? "") !== "") continue;
+
+  const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
       if (currentFilledBottleId !== "") {
         sentStock[currentFilledBottleId] = (sentStock[currentFilledBottleId] ?? 0) + filledQty;

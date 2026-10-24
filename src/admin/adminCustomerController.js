@@ -1,10 +1,44 @@
 const { bigquery } = require("../bigquery");
 
+//-------------------------------old-----------------------------------------///
+
 // const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.CUSTOMERS_FLAT_VIEW`";
-const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_latest`";
-// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_changelog`";
+// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_latest`";
+// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_hybrid_live`";
+// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_optimized`";
 
+//-------------------------------old-----------------------------------------///
 
+// Clean, fully-featured, 100% real-time hybrid search view:
+const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customers_search_live`";
+
+// In-memory LRU cache for search results (TTL: 60 seconds)
+const searchCache = new Map();
+const CACHE_TTL_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
+
+function getSearchCache(key) {
+  const entry = searchCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
+    searchCache.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
+function setSearchCache(key, data) {
+  if (searchCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = searchCache.keys().next().value;
+    searchCache.delete(oldestKey);
+  }
+  searchCache.set(key, { data, timestamp: Date.now() });
+}
+
+function clearCustomerSearchCache() {
+  searchCache.clear();
+  console.log("🧹 [adminCustomerController] searchCache invalidated.");
+}
 
 /**
  * Controller: Search Customers via BigQuery View
@@ -17,64 +51,84 @@ async function searchCustomersBigQuery(req, res) {
   console.log("📦 Payload (req.body):", JSON.stringify(req.body, null, 2));
   console.log("=======================================================");
 
+  // Fast In-Memory Cache Check for identical search/filter payloads
+  const cacheKey = JSON.stringify(req.body || {});
+  const cachedResult = getSearchCache(cacheKey);
+  if (cachedResult) {
+    console.log("⚡ [searchCustomersBigQuery] Served from Node.js In-Memory Cache (0 MB / 0ms) [CACHE HIT]");
+    return res.status(200).json(cachedResult);
+  }
+
   try {
-    const {
-      queryText = "",
-      searchTerm,
-      query,
-      region,
-      regionQuery,
-      routeNumber,
-      route,
-      routeQuery,
-      customerCategory,
-      customerCategoryQuery,
-      customerType,
-      customerTypeQuery,
-      serviceDay,
-      serviceDayQuery,
-      customerStatus,
-      status,
-      statusQuery,
-      buildingName,
-      building,
-      buildingNumber,
-      customerLocation,
-      location,
-      staffType,
-      staffTypeQuery,
-      salesMan,
-      salesManQuery,
-      salesExecutive,
-      salesExecutiveQuery,
-      addedByName,
-      addedBy,
-      staffId,
-      staff,
-      section,
-      customerPrice,
-      price,
-      vatCategory,
-      customerVatCategory,
-      taxCategory,
-      foc,
-      focQty,
-      mFoc,
-      mfoc,
-      mFocQty,
-      fromPetBottle,
-      fromPetBottleFoc,
-      petBottleFocQty,
-      fromWhere,
-      dsrBottles,
-      dsrBottlesQuery,
-      startDate,
-      fromDate,
-      endDate,
-      toDate,
-      page = 0,
-      pageSize = 20,
+      const {
+        queryText = "",
+        searchTerm,
+        query,
+        region,
+        regionQuery,
+        routeNumber,
+        route,
+        routeQuery,
+        customerCategory,
+        customerCategoryQuery,
+        customerType,
+        customerTypeQuery,
+        serviceDay,
+        serviceDayQuery,
+        customerStatus,
+        status,
+        statusQuery,
+        buildingName,
+        building,
+        buildingNumber,
+        customerLocation,
+        location,
+        staffType,
+        staffTypeQuery,
+        salesMan,
+        salesManQuery,
+        salesExecutive,
+        salesExecutiveQuery,
+        addedByName,
+        addedBy,
+        staffId,
+        staff,
+        section,
+        customerPrice,
+        price,
+        vatCategory,
+        customerVatCategory,
+        taxCategory,
+        foc,
+        focQty,
+        mFoc,
+        mfoc,
+        mFocQty,
+        fromPetBottle,
+        fromPetBottleFoc,
+        petBottleFocQty,
+        fromWhere,
+        dsrBottles,
+        dsrBottlesQuery,
+        startDate,
+        fromDate,
+        endDate,
+        toDate,
+        page = 0,
+        pageSize = 20,
+          floor,
+      floorNumber,
+      room,
+      roomNumber,
+      streetName,
+      street,
+      mainRoad,
+      landmark,
+      landMark,
+      email,
+      emailId,
     } = req.body;
+
 
     const rawQueryText = queryText || searchTerm || query || "";
     const rawRegion = region || regionQuery || "";
@@ -100,6 +154,13 @@ async function searchCustomersBigQuery(req, res) {
     const rawStart = startDate || fromDate;
     const rawEnd = endDate || toDate;
 
+    const rawFloor = floor || floorNumber || "";
+    const rawRoom = room || roomNumber || "";
+    const rawStreet = streetName || street || "";
+    const rawMainRoad = mainRoad || "";
+    const rawLandmark = landmark || landMark || "";
+    const rawEmail = email || emailId || "";
+
     const pageInt = Math.max(0, parseInt(page, 10) || 0);
     const limitInt = Math.max(1, parseInt(pageSize, 10) || 20);
     const offsetInt = pageInt * limitInt;
@@ -114,27 +175,27 @@ async function searchCustomersBigQuery(req, res) {
 
       params.cleanQuery = clean;
       params.searchPattern = `%${clean}%`;
+      params.searchIndexQuery = rawQuery;
 
-      const searchClauses = [
-        // Name (prefix & substring)
+            const searchClauses = [
+        `SEARCH((CUSTOMER_NAME, CUSTOMER_PHONE, WHATSAPP_NUMBER, CUSTOMER_CODE, CUSTOMER_ID), @searchIndexQuery)`,
         `CUSTOMER_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%')`,
         `CUSTOMER_NAME_LOWERCASE LIKE @searchPattern`,
-
-        // Phone & WhatsApp
         `CUSTOMER_PHONE LIKE @searchPattern`,
         `WHATSAPP_NUMBER LIKE @searchPattern`,
-
-        // Customer Code & Customer ID
         `LOWER(CUSTOMER_CODE) LIKE @searchPattern`,
-        `LOWER(CUSTOMER_ID) LIKE @searchPattern`
+        `LOWER(CUSTOMER_ID) LIKE @searchPattern`,
+        `LOWER(EMAIL_ID) LIKE @searchPattern` // 👈 ADD THIS LINE
       ];
+
 
       conditions.push(`(${searchClauses.join(" OR ")})`);
     }
 
     // ================= 2. FILTERS =================
-    // Region
+    // Region (Dynamic Range Bucket Partitioning for < 10 MB Scans)
     if (rawRegion && rawRegion !== "All" && rawRegion !== "Region" && String(rawRegion).trim() !== "") {
+      conditions.push(`REGION_BUCKET = MOD(ABS(FARM_FINGERPRINT(UPPER(TRIM(@region)))), 100)`);
       conditions.push(`(REGION = @region OR REGION_LOWERCASE = LOWER(@region))`);
       params.region = String(rawRegion).trim();
     }
@@ -315,11 +376,56 @@ async function searchCustomersBigQuery(req, res) {
       conditions.push(`UPPER(COALESCE(CALL_TYPE, '')) = 'EXISTING CUSTOMER'`);
     }
 
-    // Date Range (uses added_date for DAY partition pruning)
+     if (rawFloor && String(rawFloor).trim() !== "") {
+      conditions.push(`LOWER(FLOOR) = LOWER(@floor)`);
+      params.floor = String(rawFloor).trim();
+    }
+    // Room Number
+    if (rawRoom && String(rawRoom).trim() !== "") {
+      conditions.push(`LOWER(ROOM_NUMBER) = LOWER(@room)`);
+      params.room = String(rawRoom).trim();
+    }
+    // Street Name (Substring match)
+    if (rawStreet && String(rawStreet).trim() !== "") {
+      conditions.push(`LOWER(STREET_NAME) LIKE CONCAT('%', LOWER(@street), '%')`);
+      params.street = String(rawStreet).trim();
+    }
+    // Main Road (Substring match)
+    if (rawMainRoad && String(rawMainRoad).trim() !== "") {
+      conditions.push(`LOWER(MAIN_ROAD) LIKE CONCAT('%', LOWER(@mainRoad), '%')`);
+      params.mainRoad = String(rawMainRoad).trim();
+    }
+    // Landmark (Substring match)
+    if (rawLandmark && String(rawLandmark).trim() !== "") {
+      conditions.push(`LOWER(LAND_MARK) LIKE CONCAT('%', LOWER(@landmark), '%')`);
+      params.landmark = String(rawLandmark).trim();
+    }
+    // Email ID
+    if (rawEmail && String(rawEmail).trim() !== "") {
+      conditions.push(`LOWER(EMAIL_ID) = LOWER(@email)`);
+      params.email = String(rawEmail).trim();
+    }
+
+    // Date Range (uses ADDED_DATE_MILLIS)
     if (rawStart && rawEnd) {
-      conditions.push(`added_date >= @startDate AND added_date <= @endDate`);
-      params.startDate = new Date(rawStart).toISOString().split('T')[0];
-      params.endDate = new Date(rawEnd).toISOString().split('T')[0];
+      let startMillis = 0;
+      let endMillis = 0;
+      try {
+        const s = new Date(rawStart);
+        const e = new Date(rawEnd);
+        startMillis = new Date(Date.UTC(s.getUTCFullYear(), s.getUTCMonth(), s.getUTCDate(), 0, 0, 0, 0)).getTime();
+        endMillis = new Date(Date.UTC(e.getUTCFullYear(), e.getUTCMonth(), e.getUTCDate(), 23, 59, 59, 999)).getTime();
+      } catch (err) {
+        if (!isNaN(Number(rawStart))) {
+          startMillis = Number(rawStart);
+          endMillis = Number(rawEnd);
+        }
+      }
+      if (startMillis && endMillis) {
+        conditions.push(`COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) >= @startMillis AND COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) <= @endMillis`);
+        params.startMillis = startMillis;
+        params.endMillis = endMillis;
+      }
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -343,6 +449,7 @@ async function searchCustomersBigQuery(req, res) {
         ROUTE_NUMBER,
         CUSTOMER_CATEGORY,
         CUSTOMER_STATUS,
+        '' AS INACTIVE_DATE,
         VACATION_STATUS,
         DND_STATUS,
         ENQUIRY_STATUS,
@@ -364,9 +471,15 @@ async function searchCustomersBigQuery(req, res) {
         CREDIT_CUSTOMER,
         APPROVED_FOC_BOTTLES,
         APPROVED_MARKETING_FOC_BOTTLES,
-       CUSTOMER_JOINED_DATE,
-        JSON_VALUE(data, '$.ADDED_BY_DATE') AS ADDED_BY_DATE,
-        SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64) AS ADDED_BY_DATE_MILLIS,
+        COALESCE(
+          NULLIF(CUSTOMER_JOINED_DATE, ''),
+          NULLIF(ADDED_BY_DATE, ''),
+          NULLIF(CAST(NULLIF(ADDED_BY_DATE_MILLIS, 0) AS STRING), ''),
+          NULLIF(CAST(NULLIF(ADDED_DATE_MILLIS, 0) AS STRING), ''),
+          ''
+        ) AS CUSTOMER_JOINED_DATE,
+        ADDED_BY_DATE,
+        ADDED_BY_DATE_MILLIS,
         CUSTOMER_PHONE_NUMBERS,
         LATITUDE,
         LONGITUDE,
@@ -375,7 +488,7 @@ async function searchCustomersBigQuery(req, res) {
         COALESCE(NULLIF(ADDED_BY, ''), NULLIF(ADDED_BY_NAME, ''), '') AS ADDED_BY,
         COALESCE(NULLIF(SALES_MAN, ''), NULLIF(ADDED_BY_NAME, ''), '') AS SALES_MAN,
         COALESCE(NULLIF(SALES_EXECUTIVE, ''), NULLIF(ADDED_BY_NAME, ''), '') AS SALES_EXECUTIVE,
-        ADDED_DATE_MILLIS AS ADDED_DATE,
+        COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) AS ADDED_DATE,
         COUNT(1) OVER() AS TOTAL_RECORDS_COUNT
       FROM ${VIEW_REF}
       ${whereClause}
@@ -387,8 +500,8 @@ async function searchCustomersBigQuery(req, res) {
             WHEN CUSTOMER_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%') THEN 3
             ELSE 4 
           END ASC,
-          ADDED_DATE_MILLIS DESC
-      ` : 'ORDER BY ADDED_DATE_MILLIS DESC'}
+          COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) DESC
+      ` : 'ORDER BY COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) DESC'}
       LIMIT @limitInt OFFSET @offsetInt
     `;
 
@@ -411,20 +524,23 @@ async function searchCustomersBigQuery(req, res) {
     const [dataJob] = await bigquery.createQueryJob({ query: dataSql, params });
     const [rows, , dataResp] = await dataJob.getQueryResults();
 
-    const dataBytesProcessed = Number(dataJob.metadata?.statistics?.query?.totalBytesProcessed || 0);
-    const dataBytesBilled = Number(dataJob.metadata?.statistics?.query?.totalBytesBilled || 0);
+    // Fetch fresh completed job metadata to get actual scanned bytes and statistics
+    const [metadata] = await dataJob.getMetadata();
+    const queryStats = metadata?.statistics?.query || metadata?.statistics || {};
+    const dataBytesProcessed = Number(queryStats.totalBytesProcessed || metadata?.statistics?.totalBytesProcessed || 0);
+    const dataBytesBilled = Number(queryStats.totalBytesBilled || metadata?.statistics?.totalBytesBilled || 0);
     const totalBytesProcessed_MB = (dataBytesProcessed / 1024 / 1024).toFixed(4);
     const totalBytesBilled_MB = (dataBytesBilled / 1024 / 1024).toFixed(4);
-    const slotMs = dataJob.metadata?.statistics?.query?.totalSlotMs || "N/A";
-    const isCacheHit = Boolean(dataResp?.cacheHit || dataJob.metadata?.statistics?.query?.cacheHit || dataBytesProcessed === 0);
+    const slotMs = queryStats.totalSlotMs || metadata?.statistics?.totalSlotMs || "N/A";
+    const isCacheHit = Boolean(queryStats.cacheHit || dataResp?.cacheHit);
 
     console.log("📊 [searchCustomersBigQuery] BigQuery MB stats:", {
       totalBytesProcessed: dataBytesProcessed,
-      totalBytesProcessed_MB,
+      totalBytesProcessed_MB: `${totalBytesProcessed_MB} MB`,
       totalBytesBilled: dataBytesBilled,
-      totalBytesBilled_MB,
+      totalBytesBilled_MB: `${totalBytesBilled_MB} MB`,
       slotMs,
-      cached: isCacheHit ? "YES (Served from BigQuery Cache at $0 cost)" : "NO"
+      cached: isCacheHit ? "YES (Served from BigQuery Cache at $0 cost)" : "NO (Live Scanned from BigQuery Storage)"
     });
     console.log("📊 [searchCustomersBigQuery] TOTAL BigQuery MB:", {
       totalBytesProcessed_MB,
@@ -454,7 +570,7 @@ async function searchCustomersBigQuery(req, res) {
     }
     console.log("=======================================================\n");
 
-    return res.status(200).json({
+    const responsePayload = {
       success: true,
       totalCount,
       totalPages,
@@ -462,7 +578,11 @@ async function searchCustomersBigQuery(req, res) {
       data: rows,
       customersList: rows,
       results: rows,
-    });
+    };
+
+    setSearchCache(cacheKey, responsePayload);
+
+    return res.status(200).json(responsePayload);
   } catch (error) {
     console.error("❌ [searchCustomersBigQuery] BigQuery Customer Search Error:", error);
     if (!res.headersSent) {
@@ -477,4 +597,5 @@ async function searchCustomersBigQuery(req, res) {
 
 module.exports = {
   searchCustomersBigQuery,
+  clearCustomerSearchCache,
 };

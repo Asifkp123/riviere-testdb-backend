@@ -1941,6 +1941,10 @@ function getUAEDateString() {
     // LOADED stock processing
     for (const d of loadedSnapshot.docs) {
       const data = d.data();
+       if ((data["REJECTED_DATE"] ?? "") !== "" || (data["REJECTED_BY_ID"] ?? "") !== "") {
+        console.log(`⏭️ Skipping REJECTED loaded doc: ${d.id}`);
+        continue;
+      }
       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
       if (currentFilledBottleId !== "") {
@@ -1966,6 +1970,11 @@ function getUAEDateString() {
     for (const d of unloadedSnapshot.docs) {
       console.log(`Unloaded documentddddddddddd: ${d.id}, Data: ${JSON.stringify(d.data())}`);
       const data = d.data();
+       if ((data["REJECTED_DATE"] ?? "") !== "" || (data["REJECTED_BY_ID"] ?? "") !== "") {
+        console.log(`⏭️ Skipping REJECTED unloaded doc: ${d.id}`);
+        continue;
+      }
+
       const transferId = data["TRANSFER_ID"];
       const transferStatus = data["TRANSFER_STATUS"] ?? "";
       console.log(`Transfer Statussssssssssssssssssssssss: ${transferStatus}`);
@@ -2013,6 +2022,10 @@ function getUAEDateString() {
     // SENT stock processing
     for (const d of sentSnapshot.docs) {
       const data = d.data();
+        if ((data["REJECTED_DATE"] ?? "") !== "" || (data["REJECTED_BY_ID"] ?? "") !== "") {
+        console.log(`⏭️ Skipping REJECTED sent doc: ${d.id}`);
+        continue;
+      }
       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
       if (currentFilledBottleId !== "") {
@@ -2421,6 +2434,10 @@ async function decrementSenderStockExecutive(executiveId) {
     // LOADED
     for (const d of loadedSnapshot.docs) {
       const data = d.data();
+       if ((data["REJECTED_DATE"] ?? "") !== "" || (data["REJECTED_BY_ID"] ?? "") !== "") {
+        console.log(`⏭️ Skipping REJECTED loaded doc: ${d.id}`);
+        continue;
+      }
       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
       if (currentFilledBottleId !== "") {
@@ -2446,6 +2463,11 @@ async function decrementSenderStockExecutive(executiveId) {
     // UNLOADED
     for (const d of unloadedSnapshot.docs) {
       const data = d.data();
+       if ((data["REJECTED_DATE"] ?? "") !== "" || (data["REJECTED_BY_ID"] ?? "") !== "") {
+        console.log(`⏭️ Skipping REJECTED unloaded doc: ${d.id}`);
+        continue;
+      }
+
       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
       if (currentFilledBottleId !== "") {
@@ -2471,6 +2493,10 @@ async function decrementSenderStockExecutive(executiveId) {
     // SENT
     for (const d of sentSnapshot.docs) {
       const data = d.data();
+        if ((data["REJECTED_DATE"] ?? "") !== "" || (data["REJECTED_BY_ID"] ?? "") !== "") {
+        console.log(`⏭️ Skipping REJECTED sent doc: ${d.id}`);
+        continue;
+      }
       const filledQty = data["FILLED_FIVE_GALLON_BOTTLE"] ?? 0;
       const currentFilledBottleId = data["FILLED_FIVE_GALLON_BOTTLE_ID"] ?? "";
       if (currentFilledBottleId !== "") {

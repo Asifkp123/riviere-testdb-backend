@@ -586,8 +586,14 @@ async function fetchPriceRequestReportFirestore(params = {}) {
 }
 
 // ---------------- MAIN EXCEL GENERATION HANDLER ----------------
-
 async function generatePriceRequestReportExcel(req, res) {
+  console.log('📥 [PR EXCEL ROUTE HIT]', JSON.stringify(req.query));
+  req.setTimeout(0);
+  res.setTimeout(0);
+  const hb = setInterval(() => {
+    console.log(`⏳ [PR EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+  }, 5000);
+
   try {
     const {
       type = 'WATER_PRICE',
@@ -644,21 +650,14 @@ async function generatePriceRequestReportExcel(req, res) {
       console.warn('⚠️ BigQuery fetch failed in adminPriceRequestReportExcel, falling back to direct Firestore:', bqErr.message);
       exportList = await fetchPriceRequestReportFirestore(req.query);
     }
+    console.log(`📊 [PR EXCEL] data rows: ${exportList.length}`);
+    const tBuild = Date.now();
 
     // 2. Pre-resolve all staff names from STAFF_DETAILS and ADMINS in bulk
     await resolveStaffNamesInBulk(exportList);
+    console.log(`📝 [PR EXCEL] staff names resolved (+${Date.now() - tBuild}ms)`);
 
-    // 3. Prepare workbook and worksheet
-    const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'Riviere';
-    workbook.created = new Date();
-
-    const sheetName = isWater ? 'Water Price Requests' : 'Pet Bottle Price Requests';
-    const sheet = workbook.addWorksheet(sheetName, {
-      views: [{ showGridLines: true }],
-    });
-
-    // 4. Define headers matching the Price Request Report UI page exactly
+    // 3. Headers
     const staffHeaderName = isRejected
       ? 'Rejected Staff Name'
       : isApproved
@@ -699,18 +698,71 @@ async function generatePriceRequestReportExcel(req, res) {
 
     columns.push({ header: 'Status', key: 'status', width: 14 });
 
-    sheet.columns = columns;
+    // 4. Response headers
+    const cleanType = reqType.toLowerCase().replace('petbottle', 'pet_bottle');
+    const cleanStatus = statusUpper.toLowerCase();
+    const isGM = (req.originalUrl || req.url || '').includes('general-manager') || (req.originalUrl || req.url || '').includes('/gm/');
+    const prefix = isGM ? 'price_request_report_gm' : 'price_request_report_admin';
+    const fileName = `${prefix}_${cleanType}_${cleanStatus}.xlsx`;
 
-    // 5. Style header row with Riviere brand primary color (#304BA5)
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${fileName}"`
+    );
+
+    // 5. STREAMING WRITER
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream: res,
+      useStyles: true,
+      useSharedStrings: false,
+    });
+    workbook.creator = 'Riviere';
+    workbook.created = new Date();
+
+    const sheetName = isWater ? 'Water Price Requests' : 'Pet Bottle Price Requests';
+    const sheet = workbook.addWorksheet(sheetName, {
+      views: [{ showGridLines: true }],
+    });
+
+    // Column-level style for data cells (font + white fill + border + alignment by column)
+    const dataBorder = {
+      top: { style: 'thin', color: { argb: 'FFE5E7EB' } },
+      bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } },
+      left: { style: 'thin', color: { argb: 'FFE5E7EB' } },
+      right: { style: 'thin', color: { argb: 'FFE5E7EB' } },
+    };
+    const whiteFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
+    const stripeFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF9FAFB' } };
+    const centerKeys = ['sl', 'dateTime', 'route', 'status', 'approvedDate'];
+    const rightKeys = ['requestedPrice', 'approvedPrice'];
+
+    sheet.columns = columns.map((c) => {
+      let horizontal = 'left';
+      if (centerKeys.includes(c.key)) horizontal = 'center';
+      else if (rightKeys.includes(c.key)) horizontal = 'right';
+      return {
+        width: c.width,
+        style: {
+          font: { name: 'Calibri', size: 10, color: { argb: 'FF1F2937' } },
+          fill: whiteFill,
+          border: dataBorder,
+          alignment: { horizontal, vertical: 'middle' },
+        },
+      };
+    });
+
+    // Header row (row 1), Riviere brand color
     const headerRow = sheet.getRow(1);
     headerRow.height = 28;
-    headerRow.eachCell((cell) => {
+    columns.forEach((c, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = c.header;
       cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
-      cell.fill = {
-        type: 'pattern',
-        pattern: 'solid',
-        fgColor: { argb: 'FF304BA5' },
-      };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF304BA5' } };
       cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
       cell.border = {
         top: { style: 'thin', color: { argb: 'FF253B82' } },
@@ -719,9 +771,31 @@ async function generatePriceRequestReportExcel(req, res) {
         right: { style: 'thin', color: { argb: 'FF253B82' } },
       };
     });
+    headerRow.commit();
 
-    // 6. Populate Data Rows
-    exportList.forEach((item, index) => {
+    // Same cleanup as the old per-cell loop
+    const sanitize = (v) => {
+      if (v === undefined || v === null) return v;
+      if (typeof v === 'object' && !(v instanceof Date)) return '-';
+      if (typeof v === 'string') {
+        const s = v.trim();
+        if (
+          s === '[object Object]' ||
+          s === '—' ||
+          s === 'null' ||
+          s === 'undefined' ||
+          s.toLowerCase() === 'not found'
+        ) {
+          return '-';
+        }
+      }
+      return v;
+    };
+
+    // 6. Data rows (start row 2)
+    for (let index = 0; index < exportList.length; index++) {
+      const item = exportList[index];
+
       const productData = getProductData(item);
       const itemStatus = cleanValue(productData.APPROVAL_STATUS || item.APPROVAL_STATUS || item.approvalStatus, 'PENDING').toUpperCase();
 
@@ -824,58 +898,27 @@ async function generatePriceRequestReportExcel(req, res) {
         }
       }
 
-      const addedRow = sheet.addRow(rowData);
-      addedRow.height = 22;
+      const row = sheet.getRow(2 + index);
+      row.height = 22;
+      row.values = columns.map((c) => sanitize(rowData[c.key]));
 
-      // Alternating row styling
-      const isEvenRow = index % 2 === 0;
-      const bgColor = isEvenRow ? 'FFFFFFFF' : 'FFF9FAFB';
-
-      addedRow.eachCell((cell, colNumber) => {
-        if (cell.value === undefined || cell.value === null) {
-          cell.value = '-';
-        } else if (typeof cell.value === 'object' && !(cell.value instanceof Date)) {
-          cell.value = '-';
-        } else {
-          const valStr = String(cell.value).trim();
-          if (
-            valStr === '[object Object]' ||
-            valStr === '—' ||
-            valStr === 'null' ||
-            valStr === 'undefined' ||
-            valStr.toLowerCase() === 'not found'
-          ) {
-            cell.value = '-';
-          }
+      // Zebra stripe: odd-index rows get the light grey fill (even rows stay white)
+      if (index % 2 === 1) {
+        for (let c = 1; c <= columns.length; c++) {
+          row.getCell(c).fill = stripeFill;
         }
+      }
+      row.commit();
 
-        cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF1F2937' } };
-        cell.fill = {
-          type: 'pattern',
-          pattern: 'solid',
-          fgColor: { argb: bgColor },
-        };
-        cell.border = {
-          top: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-          bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-          left: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-          right: { style: 'thin', color: { argb: 'FFE5E7EB' } },
-        };
-
-        const colKey = sheet.getColumn(colNumber).key;
-        if (colKey === 'sl' || colKey === 'dateTime' || colKey === 'route' || colKey === 'status' || colKey === 'approvedDate') {
-          cell.alignment = { horizontal: 'center', vertical: 'middle' };
-        } else if (colKey === 'requestedPrice' || colKey === 'approvedPrice') {
-          cell.alignment = { horizontal: 'right', vertical: 'middle' };
-        } else {
-          cell.alignment = { horizontal: 'left', vertical: 'middle' };
-        }
-      });
-    });
+      if (index > 0 && index % 5000 === 0) {
+        console.log(`✍️ [PR EXCEL] written ${index}/${exportList.length} heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
 
     // Gracefully handle empty result set
     if (exportList.length === 0) {
-      const emptyRow = sheet.addRow({
+      const emptyData = {
         sl: '-',
         dateTime: '-',
         region: '-',
@@ -886,37 +929,29 @@ async function generatePriceRequestReportExcel(req, res) {
         phone: '-',
         requestedPrice: '-',
         status: '-',
-      });
+      };
+      const emptyRow = sheet.getRow(2);
       emptyRow.height = 24;
+      emptyRow.values = columns.map((c) => emptyData[c.key]);
       emptyRow.eachCell((cell) => {
         cell.alignment = { horizontal: 'center', vertical: 'middle' };
         cell.font = { italic: true, color: { argb: 'FF6B7280' } };
       });
+      emptyRow.commit();
     }
 
-    // 7. Send Excel Response
-    const cleanType = reqType.toLowerCase().replace('petbottle', 'pet_bottle');
-    const cleanStatus = statusUpper.toLowerCase();
-    const isGM = (req.originalUrl || req.url || '').includes('general-manager') || (req.originalUrl || req.url || '').includes('/gm/');
-    const prefix = isGM ? 'price_request_report_gm' : 'price_request_report_admin';
-    const fileName = `${prefix}_${cleanType}_${cleanStatus}.xlsx`;
-
-    res.setHeader(
-      'Content-Type',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    );
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="${fileName}"`
-    );
-
-    await workbook.xlsx.write(res);
-    res.end();
+    sheet.commit();
+    await workbook.commit();
+    console.log(`✅ [PR EXCEL] DONE rows=${exportList.length} total=${Date.now() - tBuild}ms`);
   } catch (error) {
-    console.error('❌ Error generating Price Request Report Excel:', error);
+    console.error('❌ [PR EXCEL ERROR] Price Request Report Excel:', error.message, error.stack);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message || 'Failed to generate Price Request Report Excel' });
+    } else {
+      res.destroy(error);
     }
+  } finally {
+    clearInterval(hb);
   }
 }
 

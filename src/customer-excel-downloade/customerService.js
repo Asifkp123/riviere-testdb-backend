@@ -118,7 +118,8 @@ async function fetchAllCustomersForExcel(params = {}) {
     }
 
     // ── Region ───────────────────────────────────────────────────────────────
-    if (regionQuery && regionQuery.trim() && regionQuery !== 'Region') {
+    if (regionQuery && regionQuery.trim() &&
+        regionQuery.trim() !== 'Region' && regionQuery.trim() !== 'All') {
       query = query.where('REGION', '==', regionQuery.trim());
     }
 
@@ -141,8 +142,24 @@ async function fetchAllCustomersForExcel(params = {}) {
     }
 
     // ── Service Day ──────────────────────────────────────────────────────────
-    if (serviceDayQuery && serviceDayQuery.trim() && serviceDayQuery !== 'Service Day') {
-      query = query.where('DELIVERY_DAY', '==', serviceDayQuery.trim());
+    if (serviceDayQuery && String(serviceDayQuery).trim() && serviceDayQuery !== 'Service Day' && serviceDayQuery !== 'All') {
+      const rawDays = Array.isArray(serviceDayQuery) ? serviceDayQuery : String(serviceDayQuery).split(',');
+      const days = rawDays
+        .map(d => String(d).trim())
+        .filter(d => d && d !== 'All' && d !== 'Service Day');
+
+      const normalizeDay = (d) => d ? d.charAt(0).toUpperCase() + d.slice(1).toLowerCase() : '';
+
+      if (days.length === 1) {
+        const day = normalizeDay(days[0]) || days[0];
+        query = query.where('DELIVERY_DAY', 'array-contains', day);
+      } else if (days.length > 1) {
+        const targetDays = Array.from(new Set([
+          ...days.map(d => normalizeDay(d) || d),
+          ...days
+        ])).slice(0, 30);
+        query = query.where('DELIVERY_DAY', 'array-contains-any', targetDays);
+      }
     }
 
     // ── DSR Bottles ──────────────────────────────────────────────────────────
@@ -248,14 +265,53 @@ async function fetchAllCustomersForExcel(params = {}) {
       CustomerReportModel.fromMap(doc.data())
     );
 
+    // ── In-memory: FOC / MFOC filters ──────────────────────────────────────
+    if (foc && foc.trim()) {
+      const f = foc.trim();
+      if (f === 'FOC') {
+        customers = customers.filter(c => Number(c.approvedFocBottles ?? 0) > 0);
+      } else if (f !== 'All') {
+        customers = customers.filter(c => String(c.approvedFocBottles ?? '') === f);
+      }
+    }
+    if (mFoc && mFoc.trim()) {
+      const m = mFoc.trim();
+      if (m === 'MFOC') {
+        customers = customers.filter(c => Number(c.approvedMarketingFocBottles ?? 0) > 0);
+      } else if (m !== 'All') {
+        customers = customers.filter(c => String(c.approvedMarketingFocBottles ?? '') === m);
+      }
+    }
+
     // ── In-memory: text search (queryText) ──────────────────────────────────
     if (queryText && queryText.trim()) {
       const q = queryText.trim().toLowerCase();
       customers = customers.filter(c =>
         (c.customerName?.toLowerCase().includes(q)) ||
         (c.customerId?.toLowerCase().includes(q)) ||
-        (c.customerPhone?.toLowerCase().includes(q))
+        (c.customerCode?.toLowerCase().includes(q)) ||
+        (Array.isArray(c.customerPhoneNumbers)
+          ? c.customerPhoneNumbers.map(String).join(',').toLowerCase().includes(q)
+          : String(c.customerPhoneNumbers || '').toLowerCase().includes(q)) ||
+        (String(c.customerPhone || '').toLowerCase().includes(q))
       );
+    }
+
+    // ── In-memory: Service Day list filter safeguard ───────────────────────
+    if (serviceDayQuery && String(serviceDayQuery).trim() && serviceDayQuery !== 'Service Day' && serviceDayQuery !== 'All') {
+      const rawDays = Array.isArray(serviceDayQuery) ? serviceDayQuery : String(serviceDayQuery).split(',');
+      const selectedDays = rawDays
+        .map(d => String(d).trim().toLowerCase())
+        .filter(d => d && d !== 'all' && d !== 'service day');
+
+      if (selectedDays.length > 0) {
+        customers = customers.filter(c => {
+          const days = Array.isArray(c.deliveryDay)
+            ? c.deliveryDay.map(d => String(d).trim().toLowerCase())
+            : (c.deliveryDay ? [String(c.deliveryDay).trim().toLowerCase()] : []);
+          return days.some(d => selectedDays.includes(d));
+        });
+      }
     }
 
     console.log(`TOTAL CUSTOMERS FOR EXCEL => ${customers.length}`);

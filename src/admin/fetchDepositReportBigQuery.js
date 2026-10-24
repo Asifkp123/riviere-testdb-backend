@@ -18,7 +18,35 @@ function toInt(v, defaultVal = 0) {
 }
 
 const BQ_PROJECT = "riviere-a1ff4";
-const T_BILLS = `\`${BQ_PROJECT}.BILLS.BILLS_raw_changelog\``;
+// Use the high-performance partitioned & clustered hybrid live view
+const T_BILLS = `\`${BQ_PROJECT}.BILLS.bills_search_live\``;
+
+// In-memory LRU cache for Deposit Report results (TTL: 60 seconds)
+const depositCache = new Map();
+const CACHE_TTL_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
+
+function getDepositCache(key) {
+    const entry = depositCache.get(key);
+    if (!entry) return null;
+    if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
+        depositCache.delete(key);
+        return null;
+    }
+    return entry.data;
+}
+
+function setDepositCache(key, data) {
+    if (depositCache.size >= MAX_CACHE_ENTRIES) {
+        const oldestKey = depositCache.keys().next().value;
+        depositCache.delete(oldestKey);
+    }
+    depositCache.set(key, { data, timestamp: Date.now() });
+}
+
+function clearDepositCache() {
+    depositCache.clear();
+}
 
 /**
  * Fetch Deposit Report data from BigQuery with server-side filters & pagination.
@@ -45,6 +73,7 @@ async function fetchDepositReportBigQuery({
     endDate,
     regionQuery,
     routeQuery,
+    customerCategoryQuery,
     customerTypeQuery,
     serviceDay,
     staffType,
@@ -56,12 +85,59 @@ async function fetchDepositReportBigQuery({
     page = 0,
     pageSize = 50,
     isExport = false,
-}) {
-    console.log("========== fetchDepositReportBigQuery ==========");
+} = {}) {
+    const startTime = Date.now();
+    console.log("\n=======================================================");
+    console.log("🔍 [fetchDepositReportBigQuery] INCOMING REQUEST");
+    console.log("📦 Query Params:", JSON.stringify({
+        startDate,
+        endDate,
+        regionQuery,
+        routeQuery,
+        customerCategoryQuery,
+        customerTypeQuery,
+        serviceDay,
+        staffType,
+        staffName,
+        buildingName,
+        buildingNumber,
+        location,
+        queryText,
+        page,
+        pageSize,
+        isExport,
+    }, null, 2));
+    console.log("=======================================================");
+
+    // Fast In-Memory LRU Cache Check (0 MB / 0ms)
+    const cacheKey = JSON.stringify({
+        startDate,
+        endDate,
+        regionQuery,
+        routeQuery,
+        customerCategoryQuery,
+        customerTypeQuery,
+        serviceDay,
+        staffType,
+        staffName,
+        buildingName,
+        buildingNumber,
+        location,
+        queryText,
+        page,
+        pageSize,
+        isExport,
+    });
+
+    const cachedResult = getDepositCache(cacheKey);
+    if (cachedResult) {
+        console.log("⚡ [fetchDepositReportBigQuery] Served from Node.js In-Memory Cache (0 MB / 0ms) [CACHE HIT]");
+        return cachedResult;
+    }
 
     const currentPage = Math.max(0, toInt(page, 0));
-    const limit = Math.max(1, toInt(pageSize, 50));
-    const offset = currentPage * limit;
+    const limit = isExport ? 1000000 : Math.max(1, toInt(pageSize, 50));
+    const offset = isExport ? 0 : currentPage * limit;
 
     let dynamicFilters = "";
     const queryParams = {
@@ -69,195 +145,175 @@ async function fetchDepositReportBigQuery({
         offset,
     };
 
-    let timestampLimit = "2020-01-01 00:00:00 UTC";
-
-    // 1. DATE RANGE (BILL / ACTIVE DATE)
+    // 1. DATE RANGE (BILL / ACTIVE DATE) - PARTITION PRUNING & TIMEZONE-PROOF BOUNDARY
     if (startDate && endDate) {
-        const start = toDateObj(startDate);
-        const end = toDateObj(endDate);
-        if (start && end) {
-            const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())} 00:00:00`;
-            const endOfDay = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())} 23:59:59`;
+        const startStr = typeof startDate === "string" && startDate.length >= 10 ? startDate.slice(0, 10) : (() => {
+            const s = toDateObj(startDate);
+            return s ? `${s.getFullYear()}-${pad2(s.getMonth() + 1)}-${pad2(s.getDate())}` : "";
+        })();
+        const endStr = typeof endDate === "string" && endDate.length >= 10 ? endDate.slice(0, 10) : (() => {
+            const e = toDateObj(endDate);
+            return e ? `${e.getFullYear()}-${pad2(e.getMonth() + 1)}-${pad2(e.getDate())}` : "";
+        })();
 
-            const startMillis = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0).getTime();
-            const endMillis = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999).getTime();
+        if (startStr && endStr) {
+            const startOfDay = `${startStr} 00:00:00`;
+            const endOfDay = `${endStr} 23:59:59`;
+            const startMillis = new Date(`${startStr}T00:00:00Z`).getTime() - (4 * 3600 * 1000);
+            const endMillis = new Date(`${endStr}T23:59:59.999Z`).getTime() + (4 * 3600 * 1000);
 
-            const startTimestampSeconds = Math.floor(startMillis / 1000);
-            const endTimestampSeconds = Math.floor(endMillis / 1000);
-
-            const limitDateObj = new Date(start.getTime() - (2 * 24 * 60 * 60 * 1000));
-            timestampLimit = `${limitDateObj.getFullYear()}-${pad2(limitDateObj.getMonth() + 1)}-${pad2(limitDateObj.getDate())} 00:00:00 UTC`;
-
+            queryParams.startStr = startStr;
+            queryParams.endStr = endStr;
             queryParams.startOfDay = startOfDay;
             queryParams.endOfDay = endOfDay;
             queryParams.startMillis = startMillis;
             queryParams.endMillis = endMillis;
-            queryParams.startTimestampSeconds = startTimestampSeconds;
-            queryParams.endTimestampSeconds = endTimestampSeconds;
 
-            dynamicFilters += ` AND (
-              (JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64) >= @startMillis AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64) <= @endMillis)
-              OR
-              (JSON_VALUE(data, '$.ADDED_BY_DATE') IS NOT NULL AND 
-               JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startOfDay AND 
-               JSON_VALUE(data, '$.ADDED_BY_DATE') <= @endOfDay)
-              OR 
-              (JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') AS INT64) <= @endTimestampSeconds)
-            )`;
+            dynamicFilters += ` AND bill_date BETWEEN DATE_SUB(PARSE_DATE('%Y-%m-%d', @startStr), INTERVAL 1 DAY) 
+                                              AND DATE_ADD(PARSE_DATE('%Y-%m-%d', @endStr), INTERVAL 1 DAY)
+                                AND (
+                                  (ADDED_BY_DATE >= @startOfDay AND ADDED_BY_DATE <= @endOfDay)
+                                  OR (ADDED_BY_DATE_MILLIS >= @startMillis AND ADDED_BY_DATE_MILLIS <= @endMillis)
+                                )`;
         }
     }
 
-    // 2. ROUTE
+    // 2. ROUTE (CLUSTERED COLUMN)
     if (routeQuery && routeQuery !== "Route" && routeQuery.trim().length > 0) {
-        dynamicFilters += ` AND (
-            JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeQuery OR
-            EXISTS(
-                SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.ROUTE_NUMBER')) AS r 
-                WHERE JSON_VALUE(r) = @routeQuery
-            )
-        )`;
+        dynamicFilters += " AND ROUTE_NUMBER = @routeQuery";
         queryParams.routeQuery = routeQuery.trim();
     }
 
-    // 3. REGION
+    // 3. REGION (CLUSTERED COLUMN)
     if (regionQuery && regionQuery !== "Region" && regionQuery.trim().length > 0) {
-        dynamicFilters += " AND JSON_VALUE(data, '$.REGION') = @regionQuery";
+        dynamicFilters += " AND REGION = @regionQuery";
         queryParams.regionQuery = regionQuery.trim();
     }
 
-    // 4. CUSTOMER TYPE
-    if (customerTypeQuery && customerTypeQuery !== "Customer Type" && customerTypeQuery.trim().length > 0) {
-        dynamicFilters += " AND JSON_VALUE(data, '$.CUSTOMER_CATEGORY') = @customerTypeQuery";
-        queryParams.customerTypeQuery = customerTypeQuery.trim();
+    // 4. CUSTOMER CATEGORY
+    if (customerCategoryQuery && customerCategoryQuery !== "Customer Category" && customerCategoryQuery !== "All" && customerCategoryQuery.trim().length > 0) {
+        dynamicFilters += " AND LOWER(CUSTOMER_CATEGORY) = LOWER(@customerCategoryQuery)";
+        queryParams.customerCategoryQuery = customerCategoryQuery.trim();
+    }
+
+    // 4b. CUSTOMER TYPE
+    if (customerTypeQuery && customerTypeQuery !== "Customer Type" && customerTypeQuery !== "All" && customerTypeQuery.trim().length > 0) {
+        const ct = customerTypeQuery.trim().toLowerCase();
+        if (ct === "credit customer") {
+            dynamicFilters += " AND (UPPER(COALESCE(JSON_VALUE(raw_data, '$.CREDIT_CUSTOMER'), 'NO')) = 'YES' OR LOWER(CUSTOMER_CATEGORY) LIKE '%credit%')";
+        } else {
+            dynamicFilters += " AND LOWER(CUSTOMER_CATEGORY) = LOWER(@customerTypeQuery)";
+            queryParams.customerTypeQuery = customerTypeQuery.trim();
+        }
     }
 
     // 5. STAFF TYPE
     if (staffType && staffType !== "Staff Type" && staffType.trim().length > 0) {
         const cleanType = staffType.trim().toLowerCase();
-        if (cleanType === 'salesman' || cleanType === 'sales man') {
-            dynamicFilters += " AND LOWER(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE')) IN ('salesman', 'sales man')";
-        } else if (cleanType === 'salesexecutive' || cleanType === 'sales executive') {
-            dynamicFilters += " AND LOWER(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE')) IN ('salesexecutive', 'sales executive')";
-        } else if (cleanType === 'driver') {
-            dynamicFilters += " AND LOWER(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE')) = 'driver'";
-        } else if (cleanType === 'customer care' || cleanType === 'customercare') {
-            dynamicFilters += " AND LOWER(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE')) IN ('customer care', 'customercare')";
+        if (cleanType === "salesman" || cleanType === "sales man") {
+            dynamicFilters += " AND LOWER(ADDED_ADMIN_TYPE) IN ('salesman', 'sales man')";
+        } else if (cleanType === "salesexecutive" || cleanType === "sales executive") {
+            dynamicFilters += " AND LOWER(ADDED_ADMIN_TYPE) IN ('salesexecutive', 'sales executive')";
+        } else if (cleanType === "driver") {
+            dynamicFilters += " AND LOWER(ADDED_ADMIN_TYPE) = 'driver'";
+        } else if (cleanType === "customer care" || cleanType === "customercare") {
+            dynamicFilters += " AND LOWER(ADDED_ADMIN_TYPE) IN ('customer care', 'customercare')";
         } else {
-            dynamicFilters += " AND LOWER(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE')) = LOWER(@staffType)";
+            dynamicFilters += " AND LOWER(ADDED_ADMIN_TYPE) = LOWER(@staffType)";
             queryParams.staffType = staffType.trim();
         }
     }
 
     // 6. STAFF NAME
     if (staffName && staffName.trim().length > 0) {
-        dynamicFilters += " AND (LOWER(TRIM(JSON_VALUE(data, '$.ADDED_BY_NAME'))) = @staffNameLower OR LOWER(TRIM(JSON_VALUE(data, '$.CUSTOMER_NAME'))) = @staffNameLower)";
+        dynamicFilters += " AND (LOWER(TRIM(ADDED_BY_NAME)) = @staffNameLower OR LOWER(TRIM(CUSTOMER_NAME)) = @staffNameLower)";
         queryParams.staffNameLower = staffName.trim().toLowerCase();
     }
 
     // 7. SERVICE DAY
     if (serviceDay && serviceDay !== "Service Day" && serviceDay.trim().length > 0) {
-        dynamicFilters += ` AND EXISTS(
-            SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.DELIVERY_DAY')) AS day 
-            WHERE JSON_VALUE(day) = @serviceDay
-        )`;
+        dynamicFilters += " AND @serviceDay IN UNNEST(DELIVERY_DAY)";
         queryParams.serviceDay = serviceDay.trim();
     }
 
     // 8. LOCATION
     if (location && location.trim().length > 0) {
-        dynamicFilters += ` AND (
-            LOWER(JSON_VALUE(data, '$.LOCATION')) LIKE @locationPattern OR
-            LOWER(JSON_VALUE(data, '$.STREET_NAME')) LIKE @locationPattern OR
-            LOWER(JSON_VALUE(data, '$.ADDRESS')) LIKE @locationPattern
-        )`;
+        dynamicFilters += " AND (LOWER(LOCATION) LIKE @locationPattern OR LOWER(STREET_NAME) LIKE @locationPattern)";
         queryParams.locationPattern = `%${location.trim().toLowerCase()}%`;
     }
 
     // 9. BUILDING NAME
     if (buildingName && buildingName.trim().length > 0) {
-        dynamicFilters += " AND LOWER(JSON_VALUE(data, '$.BUILDING_NAME')) LIKE @buildingNamePattern";
+        dynamicFilters += " AND LOWER(BUILDING_NAME) LIKE @buildingNamePattern";
         queryParams.buildingNamePattern = `%${buildingName.trim().toLowerCase()}%`;
     }
 
     // 10. BUILDING NUMBER
     if (buildingNumber && buildingNumber.trim().length > 0) {
-        dynamicFilters += ` AND (
-            JSON_VALUE(data, '$.BUILDING_NUMBER') = @buildingNumber OR
-            EXISTS(
-                SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.BUILDING_NUMBER')) AS bn 
-                WHERE JSON_VALUE(bn) = @buildingNumber
-            )
-        )`;
+        dynamicFilters += " AND BUILDING_NUMBER = @buildingNumber";
         queryParams.buildingNumber = buildingNumber.trim();
     }
 
-    // 11. TEXT SEARCH (Customer ID, Name, Phone, Building, Bill Number)
+    // 11. TEXT SEARCH (BigQuery SEARCH INDEX + Substring)
     if (queryText && queryText.trim().length > 0) {
         const cleanQuery = queryText.trim().toLowerCase();
         dynamicFilters += ` AND (
-            LOWER(JSON_VALUE(data, '$.CUSTOMER_NAME')) LIKE @queryPattern OR
-            LOWER(JSON_VALUE(data, '$.CUSTOMER_PHONE')) LIKE @queryPattern OR
-            LOWER(JSON_VALUE(data, '$.PHONE_NUMBER')) LIKE @queryPattern OR
-            LOWER(JSON_VALUE(data, '$.CUSTOMER_ID')) LIKE @queryPattern OR
-            LOWER(JSON_VALUE(data, '$.CUSTOMER_CODE')) LIKE @queryPattern OR
-            LOWER(JSON_VALUE(data, '$.BILL_NUMBER')) LIKE @queryPattern OR
-            LOWER(JSON_VALUE(data, '$.BUILDING_NAME')) LIKE @queryPattern OR
-            LOWER(JSON_VALUE(data, '$.BUILDING_NUMBER')) LIKE @queryPattern
+            SEARCH((CUSTOMER_NAME, CUSTOMER_PHONE, CUSTOMER_CODE, CUSTOMER_ID, BILL_ID, BILL_NUMBER, BUILDING_NAME, ADDED_BY_NAME), @searchIndexQuery)
+            OR CUSTOMER_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%')
+            OR CUSTOMER_NAME_LOWERCASE LIKE CONCAT('% ', @cleanQuery, '%')
+            OR LOWER(BUILDING_NAME) LIKE CONCAT('%', @cleanQuery, '%')
+            OR LOWER(BUILDING_NUMBER) LIKE CONCAT('%', @cleanQuery, '%')
+            OR LOWER(CUSTOMER_PHONE) LIKE CONCAT('%', @cleanQuery, '%')
+            OR LOWER(PHONE_NUMBER) LIKE CONCAT('%', @cleanQuery, '%')
+            OR document_id = @rawQuery
         )`;
-        queryParams.queryPattern = `%${cleanQuery}%`;
+        queryParams.searchIndexQuery = queryText.trim();
+        queryParams.cleanQuery = cleanQuery;
+        queryParams.rawQuery = queryText.trim();
     }
 
     const paginationClause = isExport ? "" : "LIMIT @limit OFFSET @offset";
 
+    // 12. SINGLE-PASS QUERY WITH WINDOW FUNCTION COUNTING (No duplicate full-table count scan!)
     const query = `
-      WITH LatestBills AS (
-        SELECT 
-          SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
-          ARRAY_AGG(data ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] AS data
-        FROM ${T_BILLS}
-        WHERE timestamp >= TIMESTAMP('${timestampLimit}')
-          AND (JSON_VALUE(data, '$.STATUS') = 'COMPLETED' OR UPPER(JSON_VALUE(data, '$.STATUS')) = 'COMPLETED')
-          AND (
-            JSON_VALUE(data, '$.AGREEMENT_TYPE') IN ('NEW', 'EXTRA') OR
-            UPPER(JSON_VALUE(data, '$.AGREEMENT_TYPE')) IN ('NEW', 'EXTRA') OR
-            JSON_VALUE(data, '$.agreementType') IN ('NEW', 'EXTRA')
-          )
-          AND (
-            SAFE_CAST(JSON_VALUE(data, '$.FIVE_GALLON_BOTTLE.DEPOSIT') AS INT64) > 0 OR
-            SAFE_CAST(JSON_VALUE(data, '$.FIVE_GALLON_BOTTLE.deposit') AS INT64) > 0 OR
-            SAFE_CAST(JSON_VALUE(data, '$.fiveGallonBottle.deposit') AS INT64) > 0
-          )
-          ${dynamicFilters}
-        GROUP BY document_name
-        HAVING ARRAY_AGG(operation ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] != 'DELETE'
-      ),
-      TotalCount AS (
-        SELECT COUNT(1) AS total_count FROM LatestBills
-      )
       SELECT 
-        L.document_id,
-        L.data,
-        T.total_count
-      FROM LatestBills L
-      CROSS JOIN TotalCount T
-      ORDER BY COALESCE(
-        SAFE_CAST(JSON_VALUE(L.data, '$.ADDED_BY_DATE_MILLIS') AS INT64),
-        SAFE_CAST(JSON_VALUE(L.data, '$.ADDED_BY_DATE._seconds') AS INT64) * 1000,
-        0
-      ) DESC
+        document_id,
+        raw_data AS data,
+        COUNT(1) OVER() AS total_count
+      FROM ${T_BILLS}
+      WHERE STATUS = 'COMPLETED'
+        AND (AGREEMENT_TYPE IN ('NEW', 'EXTRA') OR UPPER(AGREEMENT_TYPE) IN ('NEW', 'EXTRA'))
+        AND (
+          SAFE_CAST(JSON_VALUE(FIVE_GALLON_BOTTLE, '$.DEPOSIT') AS INT64) > 0 OR
+          SAFE_CAST(JSON_VALUE(FIVE_GALLON_BOTTLE, '$.deposit') AS INT64) > 0
+        )
+        ${dynamicFilters}
+      ORDER BY ADDED_BY_DATE_MILLIS DESC
       ${paginationClause}
     `;
 
-    const bqOptions = {
-        query: query,
-        params: queryParams,
-    };
+    console.log("🔍 [fetchDepositReportBigQuery] Generated dynamicFilters:", dynamicFilters || "(No dynamic filters)");
 
-    const [rows] = await bigquery.query(bqOptions);
+    // Run query with BigQuery MB statistics tracking
+    const [dataJob] = await bigquery.createQueryJob({ query, params: queryParams });
+    const [rows, , dataResp] = await dataJob.getQueryResults();
+
+    // Fetch completed job metadata
+    const [metadata] = await dataJob.getMetadata();
+    const queryStats = metadata?.statistics?.query || metadata?.statistics || {};
+    const dataBytesProcessed = Number(queryStats.totalBytesProcessed || metadata?.statistics?.totalBytesProcessed || 0);
+    const dataBytesBilled = Number(queryStats.totalBytesBilled || metadata?.statistics?.totalBytesBilled || 0);
+    const totalBytesProcessed_MB = (dataBytesProcessed / 1024 / 1024).toFixed(4);
+    const totalBytesBilled_MB = (dataBytesBilled / 1024 / 1024).toFixed(4);
+    const slotMs = queryStats.totalSlotMs || metadata?.statistics?.totalSlotMs || "N/A";
+    const isCacheHit = Boolean(queryStats.cacheHit || dataResp?.cacheHit || dataBytesProcessed === 0);
+
+    console.log("\n=================== BIGQUERY MB STATS ===================");
+    console.log(`🔥 TOTAL BYTES SCANNED : ${totalBytesProcessed_MB} MB (${dataBytesProcessed} bytes)`);
+    console.log(`💳 TOTAL BYTES BILLED  : ${totalBytesBilled_MB} MB (${dataBytesBilled} bytes)`);
+    console.log(`⚡ BigQuery Cache Hit   : ${isCacheHit ? "YES ($0.00 cost)" : "NO (Live Scanned from BigQuery Storage)"}`);
+    console.log(`⏱️ Total Slot Millis    : ${slotMs}`);
+    console.log("=========================================================\n");
 
     let totalCount = 0;
     const resultList = [];
@@ -293,46 +349,46 @@ async function fetchDepositReportBigQuery({
         }
     }
 
-    // Fallback count query if page returned 0 rows but total count is needed
-    if (rows.length === 0 && !isExport) {
-        const countQuery = `
-          SELECT COUNT(1) AS total_count
-          FROM (
-            SELECT 1
-            FROM ${T_BILLS}
-            WHERE timestamp >= TIMESTAMP('${timestampLimit}')
-              AND (JSON_VALUE(data, '$.STATUS') = 'COMPLETED' OR UPPER(JSON_VALUE(data, '$.STATUS')) = 'COMPLETED')
-              AND (
-                JSON_VALUE(data, '$.AGREEMENT_TYPE') IN ('NEW', 'EXTRA') OR
-                UPPER(JSON_VALUE(data, '$.AGREEMENT_TYPE')) IN ('NEW', 'EXTRA') OR
-                JSON_VALUE(data, '$.agreementType') IN ('NEW', 'EXTRA')
-              )
-              AND (
-                SAFE_CAST(JSON_VALUE(data, '$.FIVE_GALLON_BOTTLE.DEPOSIT') AS INT64) > 0 OR
-                SAFE_CAST(JSON_VALUE(data, '$.FIVE_GALLON_BOTTLE.deposit') AS INT64) > 0 OR
-                SAFE_CAST(JSON_VALUE(data, '$.fiveGallonBottle.deposit') AS INT64) > 0
-              )
-              ${dynamicFilters}
-            GROUP BY document_name
-            HAVING ARRAY_AGG(operation ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] != 'DELETE'
-          )
-        `;
-        const [countRows] = await bigquery.query({ query: countQuery, params: queryParams });
-        if (countRows.length > 0) {
-            totalCount = Number(countRows[0].total_count) || 0;
-        }
+    const totalPages = Math.ceil(totalCount / limit) || 1;
+    const duration = Date.now() - startTime;
+
+    console.log(`⏱️ [fetchDepositReportBigQuery] Execution completed in ${duration}ms`);
+    console.log(`📊 [fetchDepositReportBigQuery] Result: totalCount = ${totalCount}, rowsReturned = ${resultList.length}, totalPages = ${totalPages}`);
+    if (resultList.length > 0) {
+        console.log("🎯 [fetchDepositReportBigQuery] First row preview:", {
+            id: resultList[0].id,
+            CUSTOMER_NAME: resultList[0].CUSTOMER_NAME,
+            REGION: resultList[0].REGION,
+            ROUTE: resultList[0].ROUTE_NUMBER,
+            DEPOSIT: resultList[0]?.FIVE_GALLON_BOTTLE?.DEPOSIT ?? resultList[0]?.FIVE_GALLON_BOTTLE?.deposit,
+            ADDED_BY_DATE: resultList[0].ADDED_BY_DATE
+        });
+    } else {
+        console.log("⚠️ [fetchDepositReportBigQuery] 0 rows matched the query and filters.");
     }
+    console.log("=======================================================\n");
 
-    const totalPages = Math.ceil(totalCount / limit);
-
-    return {
+    const resultPayload = {
+        success: true,
         data: resultList,
         totalCount,
         totalPages,
         currentPage,
         pageSize: limit,
+        bigQueryStats: {
+            bytesProcessed: dataBytesProcessed,
+            bytesProcessedMB: totalBytesProcessed_MB,
+            bytesBilledMB: totalBytesBilled_MB,
+            cached: isCacheHit,
+            durationMs: duration,
+        },
     };
+
+    setDepositCache(cacheKey, resultPayload);
+
+    return resultPayload;
 }
 
 module.exports = fetchDepositReportBigQuery;
 module.exports.fetchDepositReportBigQuery = fetchDepositReportBigQuery;
+module.exports.clearDepositCache = clearDepositCache;

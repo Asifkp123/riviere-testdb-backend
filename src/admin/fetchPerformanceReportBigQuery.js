@@ -1,7 +1,36 @@
 const { bigquery: defaultBigQuery } = require("../bigquery");
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_SERVICE = `\`${BQ_PROJECT}.SERVICE_AGREEMENTS.SERVICE_AGREEMENTS_raw_changelog\``;
+const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
+// Use the high-performance partitioned & clustered hybrid live view
+const T_SERVICE = `\`${BQ_PROJECT}.SERVICE_AGREEMENTS.service_agreements_search_live\``;
+
+// In-memory LRU cache for Performance Report results (TTL: 60 seconds)
+const performanceReportCache = new Map();
+const CACHE_TTL_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
+
+function getPerformanceReportCache(key) {
+  const entry = performanceReportCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
+    performanceReportCache.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
+function setPerformanceReportCache(key, data) {
+  if (performanceReportCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = performanceReportCache.keys().next().value;
+    performanceReportCache.delete(oldestKey);
+  }
+  performanceReportCache.set(key, { data, timestamp: Date.now() });
+}
+
+function clearPerformanceReportCache() {
+  performanceReportCache.clear();
+  console.log("🧹 [fetchPerformanceReportBigQuery] In-memory Performance Report cache cleared.");
+}
 
 function pad2(n) {
   return n.toString().padStart(2, "0");
@@ -37,33 +66,10 @@ function parseDateStringToYMD(input) {
 }
 
 /**
- * 00:00:00 in UAE (UTC+4) expressed in UTC millis
- */
-function getUaeMidnightMillis(ymd) {
-  if (!ymd) return null;
-  const parts = ymd.split("-");
-  const y = parseInt(parts[0], 10);
-  const m = parseInt(parts[1], 10) - 1;
-  const d = parseInt(parts[2], 10);
-  return Date.UTC(y, m, d, 0, 0, 0, 0) - 4 * 60 * 60 * 1000;
-}
-
-/**
- * 23:59:59.999 in UAE (UTC+4) expressed in UTC millis
- */
-function getUaeEndOfDayMillis(ymd) {
-  if (!ymd) return null;
-  const parts = ymd.split("-");
-  const y = parseInt(parts[0], 10);
-  const m = parseInt(parts[1], 10) - 1;
-  const d = parseInt(parts[2], 10);
-  return Date.UTC(y, m, d, 23, 59, 59, 999) - 4 * 60 * 60 * 1000;
-}
-
-/**
  * Fetch and aggregate Performance Report from BigQuery directly in SQL
  */
 async function fetchPerformanceReportBigQuery(arg1, arg2) {
+  const startTime = Date.now();
   let bigquery = defaultBigQuery;
   let filters = {};
 
@@ -113,12 +119,6 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
   const effectiveStaff = staff || staffName;
   const effectiveSearch = (queryText || "").trim();
 
-  console.log("========== fetchPerformanceReportBigQuery (SQL Aggregated) ==========");
-  console.log("Filters received:", JSON.stringify(filters));
-
-  let dynamicFilters = "";
-  const queryParams = {};
-
   // 1. DATE RANGE (UAE Asia/Dubai Timezone)
   const todayUaeStr = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Dubai",
@@ -130,31 +130,39 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
   const startDateStr = parseDateStringToYMD(effectiveFromDate) || todayUaeStr;
   const endDateStr = parseDateStringToYMD(effectiveToDate) || todayUaeStr;
 
-  const startMillis = getUaeMidnightMillis(startDateStr);
-  const endMillis = getUaeEndOfDayMillis(endDateStr);
-  const startTimestampSeconds = Math.floor(startMillis / 1000);
-  const endTimestampSeconds = Math.floor(endMillis / 1000);
+  // Check In-Memory Cache (TTL: 60 seconds)
+  const cacheKey = JSON.stringify({
+    startDateStr,
+    endDateStr,
+    effectiveRegion,
+    effectiveRoute,
+    effectiveStaffType,
+    effectiveStaff,
+    effectiveSearch,
+    effectivePage,
+    effectivePageSize,
+    isExport,
+  });
 
-  // Partition timestamp pruning with 6 hours buffer
-  const lowerBoundDate = new Date(startMillis - 6 * 60 * 60 * 1000);
-  const upperBoundDate = new Date(endMillis + 6 * 60 * 60 * 1000);
+  const cachedResult = getPerformanceReportCache(cacheKey);
+  if (cachedResult) {
+    console.log("⚡ [fetchPerformanceReportBigQuery] Served from Node.js In-Memory Cache (0 MB / 0ms) [CACHE HIT]");
+    return cachedResult;
+  }
 
-  const timestampLowerBound = `${lowerBoundDate.getUTCFullYear()}-${pad2(lowerBoundDate.getUTCMonth() + 1)}-${pad2(lowerBoundDate.getUTCDate())} ${pad2(lowerBoundDate.getUTCHours())}:${pad2(lowerBoundDate.getUTCMinutes())}:00 UTC`;
-  const timestampUpperBound = `${upperBoundDate.getUTCFullYear()}-${pad2(upperBoundDate.getUTCMonth() + 1)}-${pad2(upperBoundDate.getUTCDate())} ${pad2(upperBoundDate.getUTCHours())}:${pad2(upperBoundDate.getUTCMinutes())}:59 UTC`;
+  console.log("========== fetchPerformanceReportBigQuery (SQL Aggregated - Live View) ==========");
+  console.log("Filters received:", JSON.stringify(filters));
 
-  queryParams.startDateStr = startDateStr;
-  queryParams.endDateStr = endDateStr;
-  queryParams.startMillis = startMillis;
-  queryParams.endMillis = endMillis;
-  queryParams.startTimestampSeconds = startTimestampSeconds;
-  queryParams.endTimestampSeconds = endTimestampSeconds;
-  queryParams.timestampLowerBound = timestampLowerBound;
-  queryParams.timestampUpperBound = timestampUpperBound;
+  let dynamicFilters = "";
+  const queryParams = {
+    startDateStr,
+    endDateStr,
+  };
 
   // 2. REGION FILTER
   if (effectiveRegion && effectiveRegion !== "Region" && effectiveRegion !== "All" && effectiveRegion.trim().length > 0) {
     dynamicFilters += ` AND (
-      LOWER(COALESCE(JSON_VALUE(data, '$.REGION'), JSON_VALUE(data, '$.REGION_NAME'), '')) = LOWER(@region)
+      LOWER(COALESCE(REGION, JSON_VALUE(raw_data, '$.REGION'), JSON_VALUE(raw_data, '$.REGION_NAME'), '')) = LOWER(@region)
     )`;
     queryParams.region = effectiveRegion.trim();
   }
@@ -163,10 +171,8 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
   if (effectiveRoute && effectiveRoute !== "Route" && effectiveRoute !== "All" && effectiveRoute.trim().length > 0) {
     const cleanRoute = effectiveRoute.trim().replace(/^Route\s*/i, "");
     dynamicFilters += ` AND (
-      LOWER(COALESCE(JSON_VALUE(data, '$.ROUTE'), '')) = LOWER(@route) OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.ROUTE_NUMBER'), '')) = LOWER(@route) OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.ROUTE'), '')) = LOWER(@cleanRoute) OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.ROUTE_NUMBER'), '')) = LOWER(@cleanRoute)
+      LOWER(COALESCE(ROUTE_NUMBER, JSON_VALUE(raw_data, '$.ROUTE'), '')) = LOWER(@route) OR
+      LOWER(COALESCE(ROUTE_NUMBER, JSON_VALUE(raw_data, '$.ROUTE'), '')) = LOWER(@cleanRoute)
     )`;
     queryParams.route = effectiveRoute.trim();
     queryParams.cleanRoute = cleanRoute;
@@ -176,12 +182,12 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
   if (effectiveStaffType && effectiveStaffType !== "Staff Type" && effectiveStaffType !== "All" && effectiveStaffType !== "All Staff Types" && effectiveStaffType.trim().length > 0) {
     const cleanStaffType = effectiveStaffType.trim().toLowerCase().replace(/[\s_-]+/g, "");
     dynamicFilters += ` AND (
-      REGEXP_REPLACE(LOWER(COALESCE(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE'), '')), r'[\\s_-]+', '') = @cleanStaffType OR
-      REGEXP_REPLACE(LOWER(COALESCE(JSON_VALUE(data, '$.ADDED_BY_DESIGNATION'), '')), r'[\\s_-]+', '') = @cleanStaffType OR
-      REGEXP_REPLACE(LOWER(COALESCE(JSON_VALUE(data, '$.ADDED_BY_TYPE'), '')), r'[\\s_-]+', '') = @cleanStaffType OR
-      REGEXP_REPLACE(LOWER(COALESCE(JSON_VALUE(data, '$.STAFF_TYPE'), '')), r'[\\s_-]+', '') = @cleanStaffType OR
-      REGEXP_REPLACE(LOWER(COALESCE(JSON_VALUE(data, '$.DESIGNATION'), '')), r'[\\s_-]+', '') = @cleanStaffType OR
-      REGEXP_REPLACE(LOWER(COALESCE(JSON_VALUE(data, '$.USER_TYPE'), '')), r'[\\s_-]+', '') = @cleanStaffType
+      REGEXP_REPLACE(LOWER(COALESCE(ADDED_ADMIN_TYPE, JSON_VALUE(raw_data, '$.ADDED_ADMIN_TYPE'), '')), r'[\\s_-]+', '') = @cleanStaffType OR
+      REGEXP_REPLACE(LOWER(COALESCE(JSON_VALUE(raw_data, '$.ADDED_BY_DESIGNATION'), '')), r'[\\s_-]+', '') = @cleanStaffType OR
+      REGEXP_REPLACE(LOWER(COALESCE(JSON_VALUE(raw_data, '$.ADDED_BY_TYPE'), '')), r'[\\s_-]+', '') = @cleanStaffType OR
+      REGEXP_REPLACE(LOWER(COALESCE(JSON_VALUE(raw_data, '$.STAFF_TYPE'), '')), r'[\\s_-]+', '') = @cleanStaffType OR
+      REGEXP_REPLACE(LOWER(COALESCE(JSON_VALUE(raw_data, '$.DESIGNATION'), '')), r'[\\s_-]+', '') = @cleanStaffType OR
+      REGEXP_REPLACE(LOWER(COALESCE(JSON_VALUE(raw_data, '$.USER_TYPE'), '')), r'[\\s_-]+', '') = @cleanStaffType
     )`;
     queryParams.cleanStaffType = cleanStaffType;
   }
@@ -189,17 +195,17 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
   // 5. STAFF NAME / ID FILTER
   if (effectiveStaff && effectiveStaff !== "Select Staff" && effectiveStaff !== "All Staff" && effectiveStaff !== "All" && effectiveStaff.trim().length > 0) {
     dynamicFilters += ` AND (
-      LOWER(COALESCE(JSON_VALUE(data, '$.ADDED_BY_NAME'), '')) = LOWER(@staff) OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.ADDED_BY'), '')) = LOWER(@staff) OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.STAFF_NAME'), '')) = LOWER(@staff) OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.SALESMAN_NAME'), '')) = LOWER(@staff) OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.SALES_EXECUTIVE_NAME'), '')) = LOWER(@staff) OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.CREATED_BY_NAME'), '')) = LOWER(@staff) OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.USER_NAME'), '')) = LOWER(@staff) OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.ADDED_BY_ID'), '')) = LOWER(@staff) OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.STAFF_ID'), '')) = LOWER(@staff) OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.USER_ID'), '')) = LOWER(@staff) OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.CREATED_BY_ID'), '')) = LOWER(@staff)
+      LOWER(COALESCE(ADDED_BY_NAME, '')) = LOWER(@staff) OR
+      LOWER(COALESCE(ADDED_BY_ID, '')) = LOWER(@staff) OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.ADDED_BY'), '')) = LOWER(@staff) OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.STAFF_NAME'), '')) = LOWER(@staff) OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.SALESMAN_NAME'), '')) = LOWER(@staff) OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.SALES_EXECUTIVE_NAME'), '')) = LOWER(@staff) OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.CREATED_BY_NAME'), '')) = LOWER(@staff) OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.USER_NAME'), '')) = LOWER(@staff) OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.STAFF_ID'), '')) = LOWER(@staff) OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.USER_ID'), '')) = LOWER(@staff) OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.CREATED_BY_ID'), '')) = LOWER(@staff)
     )`;
     queryParams.staff = effectiveStaff.trim();
   }
@@ -207,21 +213,21 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
   // 6. SEARCH QUERY FILTER
   if (effectiveSearch.length > 0) {
     dynamicFilters += ` AND (
-      LOWER(COALESCE(JSON_VALUE(data, '$.ADDED_BY_NAME'), '')) LIKE @searchPattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.ADDED_BY'), '')) LIKE @searchPattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.STAFF_NAME'), '')) LIKE @searchPattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.SALESMAN_NAME'), '')) LIKE @searchPattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.SALES_EXECUTIVE_NAME'), '')) LIKE @searchPattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.CREATED_BY_NAME'), '')) LIKE @searchPattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.USER_NAME'), '')) LIKE @searchPattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.ADDED_BY_ID'), '')) LIKE @searchPattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.STAFF_ID'), '')) LIKE @searchPattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.USER_ID'), '')) LIKE @searchPattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.CREATED_BY_ID'), '')) LIKE @searchPattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.STAFF_NUMBER'), '')) LIKE @searchPattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.ADDED_BY_PHONE'), '')) LIKE @searchPattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.STAFF_PHONE'), '')) LIKE @searchPattern OR
-      LOWER(COALESCE(JSON_VALUE(data, '$.PHONE_NUMBER'), '')) LIKE @searchPattern
+      LOWER(COALESCE(ADDED_BY_NAME, '')) LIKE @searchPattern OR
+      LOWER(COALESCE(ADDED_BY_ID, '')) LIKE @searchPattern OR
+      LOWER(COALESCE(ADDED_BY_PHONE, '')) LIKE @searchPattern OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.ADDED_BY'), '')) LIKE @searchPattern OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.STAFF_NAME'), '')) LIKE @searchPattern OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.SALESMAN_NAME'), '')) LIKE @searchPattern OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.SALES_EXECUTIVE_NAME'), '')) LIKE @searchPattern OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.CREATED_BY_NAME'), '')) LIKE @searchPattern OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.USER_NAME'), '')) LIKE @searchPattern OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.STAFF_ID'), '')) LIKE @searchPattern OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.USER_ID'), '')) LIKE @searchPattern OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.CREATED_BY_ID'), '')) LIKE @searchPattern OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.STAFF_NUMBER'), '')) LIKE @searchPattern OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.STAFF_PHONE'), '')) LIKE @searchPattern OR
+      LOWER(COALESCE(JSON_VALUE(raw_data, '$.PHONE_NUMBER'), '')) LIKE @searchPattern
     )`;
     queryParams.searchPattern = `%${effectiveSearch.toLowerCase()}%`;
   }
@@ -377,77 +383,55 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
       };
     """;
 
-    WITH LatestDocs AS (
-      SELECT 
-        document_name,
-        data
-      FROM ${T_SERVICE}
-      WHERE timestamp >= TIMESTAMP(@timestampLowerBound)
-        AND timestamp <= TIMESTAMP(@timestampUpperBound)
-        AND operation != 'DELETE'
-        AND UPPER(TRIM(COALESCE(JSON_VALUE(data, '$.AGREEMENT_TYPE'), ''))) = 'NEW'
-        ${dynamicFilters}
-      QUALIFY ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) = 1
-    ),
-    ParsedAgreements AS (
+    WITH ParsedAgreements AS (
       SELECT
         COALESCE(
-          NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_BY_NAME')), ''),
-          NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_BY')), ''),
-          NULLIF(TRIM(JSON_VALUE(data, '$.STAFF_NAME')), ''),
-          NULLIF(TRIM(JSON_VALUE(data, '$.SALESMAN_NAME')), ''),
-          NULLIF(TRIM(JSON_VALUE(data, '$.SALES_EXECUTIVE_NAME')), ''),
-          NULLIF(TRIM(JSON_VALUE(data, '$.CREATED_BY_NAME')), ''),
-          NULLIF(TRIM(JSON_VALUE(data, '$.USER_NAME')), '')
+          NULLIF(TRIM(ADDED_BY_NAME), ''),
+          NULLIF(TRIM(JSON_VALUE(raw_data, '$.ADDED_BY')), ''),
+          NULLIF(TRIM(JSON_VALUE(raw_data, '$.STAFF_NAME')), ''),
+          NULLIF(TRIM(JSON_VALUE(raw_data, '$.SALESMAN_NAME')), ''),
+          NULLIF(TRIM(JSON_VALUE(raw_data, '$.SALES_EXECUTIVE_NAME')), ''),
+          NULLIF(TRIM(JSON_VALUE(raw_data, '$.CREATED_BY_NAME')), ''),
+          NULLIF(TRIM(JSON_VALUE(raw_data, '$.USER_NAME')), '')
         ) AS staff_name,
         COALESCE(
-          NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE')), ''),
-          NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_BY_DESIGNATION')), ''),
-          NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_BY_TYPE')), ''),
-          NULLIF(TRIM(JSON_VALUE(data, '$.STAFF_TYPE')), ''),
-          NULLIF(TRIM(JSON_VALUE(data, '$.DESIGNATION')), ''),
-          NULLIF(TRIM(JSON_VALUE(data, '$.USER_TYPE')), '')
+          NULLIF(TRIM(ADDED_ADMIN_TYPE), ''),
+          NULLIF(TRIM(JSON_VALUE(raw_data, '$.ADDED_BY_DESIGNATION')), ''),
+          NULLIF(TRIM(JSON_VALUE(raw_data, '$.ADDED_BY_TYPE')), ''),
+          NULLIF(TRIM(JSON_VALUE(raw_data, '$.STAFF_TYPE')), ''),
+          NULLIF(TRIM(JSON_VALUE(raw_data, '$.DESIGNATION')), ''),
+          NULLIF(TRIM(JSON_VALUE(raw_data, '$.USER_TYPE')), '')
         ) AS staff_type,
         COALESCE(
-          NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_BY_ID')), ''),
-          NULLIF(TRIM(JSON_VALUE(data, '$.STAFF_ID')), ''),
-          NULLIF(TRIM(JSON_VALUE(data, '$.USER_ID')), ''),
-          NULLIF(TRIM(JSON_VALUE(data, '$.CREATED_BY_ID')), ''),
-          NULLIF(TRIM(JSON_VALUE(data, '$.STAFF_NUMBER')), '')
+          NULLIF(TRIM(ADDED_BY_ID), ''),
+          NULLIF(TRIM(JSON_VALUE(raw_data, '$.STAFF_ID')), ''),
+          NULLIF(TRIM(JSON_VALUE(raw_data, '$.USER_ID')), ''),
+          NULLIF(TRIM(JSON_VALUE(raw_data, '$.CREATED_BY_ID')), ''),
+          NULLIF(TRIM(JSON_VALUE(raw_data, '$.STAFF_NUMBER')), '')
         ) AS staff_id,
-        COALESCE(NULLIF(TRIM(JSON_VALUE(data, '$.REGION')), ''), NULLIF(TRIM(JSON_VALUE(data, '$.REGION_NAME')), '')) AS region,
-        COALESCE(NULLIF(TRIM(JSON_VALUE(data, '$.ROUTE_NUMBER')), ''), NULLIF(TRIM(JSON_VALUE(data, '$.ROUTE')), '')) AS route,
+        COALESCE(NULLIF(TRIM(REGION), ''), NULLIF(TRIM(JSON_VALUE(raw_data, '$.REGION_NAME')), '')) AS region,
+        COALESCE(NULLIF(TRIM(ROUTE_NUMBER), ''), NULLIF(TRIM(JSON_VALUE(raw_data, '$.ROUTE')), '')) AS route,
         COALESCE(
-          SUBSTR(NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_BY_DATE')), ''), 1, 10),
-          CAST(DATE(TIMESTAMP_MILLIS(SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64)), 'Asia/Dubai') AS STRING)
+          SUBSTR(NULLIF(TRIM(ADDED_BY_DATE), ''), 1, 10),
+          CAST(added_date AS STRING)
         ) AS date_str,
         CASE 
-          WHEN UPPER(TRIM(COALESCE(JSON_VALUE(data, '$.COUPON_BOOK'), ''))) = 'YES' THEN 1
-          WHEN SAFE_CAST(JSON_VALUE(data, '$.COUPON_COUNT') AS INT64) > 0 THEN 1
-          WHEN SAFE_CAST(JSON_VALUE(data, '$.NUMBER_OF_COUPONS') AS INT64) > 0 THEN 1
-          WHEN SAFE_CAST(JSON_VALUE(data, '$.COUPON') AS INT64) > 0 THEN 1
+          WHEN UPPER(TRIM(COALESCE(JSON_VALUE(raw_data, '$.COUPON_BOOK'), ''))) = 'YES' THEN 1
+          WHEN SAFE_CAST(JSON_VALUE(raw_data, '$.COUPON_COUNT') AS INT64) > 0 THEN 1
+          WHEN SAFE_CAST(JSON_VALUE(raw_data, '$.NUMBER_OF_COUPONS') AS INT64) > 0 THEN 1
+          WHEN SAFE_CAST(JSON_VALUE(raw_data, '$.COUPON') AS INT64) > 0 THEN 1
           ELSE 0
         END AS is_coupon,
-        COALESCE(SAFE_CAST(JSON_VALUE(data, '$.FIVE_GALLON_BOTTLE.FACILITY') AS INT64), SAFE_CAST(JSON_VALUE(data, '$.FACILITY_QUANTITY') AS INT64), 0) AS facility_count,
-        COALESCE(SAFE_CAST(JSON_VALUE(data, '$.FIVE_GALLON_BOTTLE.DEPOSIT') AS INT64), SAFE_CAST(JSON_VALUE(data, '$.BOTTLE_DEPOSIT_QUANTITY') AS INT64), SAFE_CAST(JSON_VALUE(data, '$.DEPOSIT_QUANTITY') AS INT64), SAFE_CAST(JSON_VALUE(data, '$.DEPOSIT') AS INT64), 0) AS deposit_count,
-        JSON_EXTRACT(data, '$.PRODUCTS') AS products_json,
-        JSON_EXTRACT(data, '$.PET_BOTTLE_PRODUCTS') AS pet_json,
-        JSON_EXTRACT(data, '$.ONE_TIME_SALE') AS one_time_json,
-        JSON_EXTRACT(data, '$.COUPON_DATA') AS coupon_json
-      FROM LatestDocs
-      WHERE (
-          (JSON_VALUE(data, '$.ADDED_BY_DATE') IS NOT NULL AND 
-           SUBSTR(JSON_VALUE(data, '$.ADDED_BY_DATE'), 1, 10) >= @startDateStr AND 
-           SUBSTR(JSON_VALUE(data, '$.ADDED_BY_DATE'), 1, 10) <= @endDateStr)
-          OR
-          (JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') IS NOT NULL AND 
-           SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64) >= @startMillis AND 
-           SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64) <= @endMillis)
-          OR 
-          (JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') IS NOT NULL AND 
-           SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
-           SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') AS INT64) <= @endTimestampSeconds)
-        )
+        COALESCE(SAFE_CAST(JSON_VALUE(FIVE_GALLON_BOTTLE, '$.FACILITY') AS INT64), SAFE_CAST(JSON_VALUE(raw_data, '$.FACILITY_QUANTITY') AS INT64), 0) AS facility_count,
+        COALESCE(SAFE_CAST(JSON_VALUE(FIVE_GALLON_BOTTLE, '$.DEPOSIT') AS INT64), SAFE_CAST(JSON_VALUE(raw_data, '$.BOTTLE_DEPOSIT_QUANTITY') AS INT64), SAFE_CAST(JSON_VALUE(raw_data, '$.DEPOSIT_QUANTITY') AS INT64), SAFE_CAST(JSON_VALUE(raw_data, '$.DEPOSIT') AS INT64), 0) AS deposit_count,
+        PRODUCTS AS products_json,
+        PET_BOTTLE_PRODUCTS AS pet_json,
+        JSON_EXTRACT(raw_data, '$.ONE_TIME_SALE') AS one_time_json,
+        JSON_EXTRACT(raw_data, '$.COUPON_DATA') AS coupon_json
+      FROM ${T_SERVICE}
+      WHERE added_date BETWEEN DATE(@startDateStr) AND DATE(@endDateStr)
+        AND UPPER(TRIM(AGREEMENT_TYPE)) = 'NEW'
+        ${dynamicFilters}
     ),
     FilteredAgreements AS (
       SELECT * FROM ParsedAgreements
@@ -499,10 +483,30 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
   `;
 
   console.log("Executing Optimized BigQuery query for Performance Report...");
-  const [rows] = await bigquery.query({
+  const [job] = await bigquery.createQueryJob({
     query,
     params: queryParams,
   });
+
+  const [rows] = await job.getQueryResults();
+  const [metadata] = await job.getMetadata();
+
+  const queryStats = metadata?.statistics?.query || {};
+  const stats = metadata?.statistics || {};
+  const bytesScanned = parseInt(queryStats.totalBytesBilled || queryStats.totalBytesProcessed || stats.totalBytesProcessed || 0, 10);
+  const bytesProcessed = parseInt(queryStats.totalBytesProcessed || stats.totalBytesProcessed || 0, 10);
+  const billedMb = (bytesScanned / (1024 * 1024)).toFixed(4);
+  const cacheHit = queryStats.cacheHit ? "YES ($0.00 cost)" : "NO (Live Scanned from BigQuery Storage)";
+  const slotMs = queryStats.totalSlotMs || stats.totalSlotMs || "N/A";
+  const durationMs = Date.now() - startTime;
+
+  console.log("\n=================== BIGQUERY MB STATS ===================");
+  console.log(`🔥 TOTAL BYTES PROCESSED: ${(bytesProcessed / 1024).toFixed(2)} KB (${bytesProcessed} bytes)`);
+  console.log(`💳 TOTAL BYTES BILLED   : ${billedMb} MB (${bytesScanned} bytes)`);
+  console.log(`⚡ BigQuery Cache Hit    : ${cacheHit}`);
+  console.log(`⏱️ Total Slot Millis     : ${slotMs}`);
+  console.log(`⏱️ Execution Time        : ${durationMs} ms`);
+  console.log("=========================================================\n");
 
   const totalCount = rows.length > 0 ? Number(rows[0].totalGroupCount || rows.length) : 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / effectivePageSize));
@@ -556,7 +560,7 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
 
   console.log(`Fetched ${data.length} aggregated rows (Total: ${totalCount}) from BigQuery.`);
 
-  return {
+  const result = {
     success: true,
     data,
     totalCount,
@@ -564,6 +568,12 @@ async function fetchPerformanceReportBigQuery(arg1, arg2) {
     currentPage: effectivePage,
     pageSize: effectivePageSize,
   };
+
+  setPerformanceReportCache(cacheKey, result);
+  return result;
 }
 
 module.exports = fetchPerformanceReportBigQuery;
+module.exports.fetchPerformanceReportBigQuery = fetchPerformanceReportBigQuery;
+module.exports.clearPerformanceReportCache = clearPerformanceReportCache;
+module.exports.default = fetchPerformanceReportBigQuery;

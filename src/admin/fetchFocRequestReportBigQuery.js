@@ -1,458 +1,415 @@
 const { bigquery } = require("../bigquery");
 
+const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
+const T_FOC = `\`${BQ_PROJECT}.FOC_REQUESTS.foc_search_live\``;
+const T_MFOC = `\`${BQ_PROJECT}.MARKETING_FOC_REQUESTS.marketing_foc_search_live\``;
+const T_PETBOTTLE_FOC = `\`${BQ_PROJECT}.PETBOTTLE_FOC_REQUESTS.petbottle_foc_search_live\``;
+
+// In-memory LRU cache for FOC Request Report results (TTL: 60 seconds)
+const focRequestCache = new Map();
+const CACHE_TTL_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
+
+function getFocRequestCache(key) {
+  const entry = focRequestCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
+    focRequestCache.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
+function setFocRequestCache(key, data) {
+  if (focRequestCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = focRequestCache.keys().next().value;
+    focRequestCache.delete(oldestKey);
+  }
+  focRequestCache.set(key, { data, timestamp: Date.now() });
+}
+
+function clearFocRequestCache() {
+  focRequestCache.clear();
+}
+
 function pad2(n) {
-    return n.toString().padStart(2, "0");
+  return n.toString().padStart(2, "0");
 }
 
 function toDateObj(input) {
-    if (!input) return null;
-    if (input instanceof Date) return input;
-    if (typeof input.toDate === "function") return input.toDate();
-    const d = new Date(input);
-    return isNaN(d.getTime()) ? null : d;
+  if (!input) return null;
+  if (input instanceof Date) return input;
+  if (typeof input.toDate === "function") return input.toDate();
+  const d = new Date(input);
+  return isNaN(d.getTime()) ? null : d;
 }
 
 function toInt(v, defaultVal = 0) {
-    const n = parseInt(v, 10);
-    return Number.isFinite(n) ? n : defaultVal;
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) ? n : defaultVal;
 }
-
-const BQ_PROJECT = "riviere-a1ff4";
 
 /**
- * Fetch FOC Request Report from BigQuery following the Customer Consumption BigQuery pattern.
- *
- * Types / Collections:
- *  - 'FOC' -> FOC_REQUESTS
- *  - 'MARKETING_FOC' (or 'MFOC') -> MARKETING_FOC_REQUESTS
- *  - 'PET_BOTTLE_FOC' (or 'PETBOTTLE_FOC') -> PETBOTTLE_FOC_REQUESTS
- *
- * Statuses: 'ALL' (null filter), 'PENDING', 'APPROVED', 'REJECTED'
- * Region: 'All' (null filter)
- * Route: 'All' (null filter)
- * CUSTOMER_CODE is null -> fallback to CUSTOMER_ID
- *
- * @param {Object} params
- * @param {string} [params.type]
- * @param {string} [params.status]
- * @param {string} [params.region]
- * @param {string} [params.regionQuery]
- * @param {string} [params.regionId]
- * @param {string} [params.route]
- * @param {string} [params.routeQuery]
- * @param {string} [params.routeNumber]
- * @param {string|Date} [params.startDate]
- * @param {string|Date} [params.fromDate]
- * @param {string|Date} [params.endDate]
- * @param {string|Date} [params.toDate]
- * @param {string} [params.searchText]
- * @param {string} [params.queryText]
- * @param {string} [params.searchTerm]
- * @param {number|string} [params.page]
- * @param {number|string} [params.pageSize]
- * @param {boolean} [params.isExport]
+ * Optimized FOC Request Report BigQuery Fetch
  */
 async function fetchFocRequestReportBigQuery(params = {}) {
-    const {
-        type = "FOC",
-        status = "ALL",
-        region,
-        regionQuery,
-        regionId,
-        route,
-        routeQuery,
-        routeNumber,
-        startDate,
-        fromDate,
-        endDate,
-        toDate,
-        searchText,
-        queryText,
-        searchTerm,
-        staffType,
-        staffTypeQuery,
-        staffName,
-        staff,
-        staffQuery,
-        page,
-        pageSize,
-        isExport = false,
-    } = params;
+  const startTime = Date.now();
+  const {
+    type = "FOC",
+    status = "ALL",
+    region,
+    regionQuery,
+    regionId,
+    route,
+    routeQuery,
+    routeNumber,
+    startDate,
+    fromDate,
+    endDate,
+    toDate,
+    searchText,
+    queryText,
+    searchTerm,
+    staffType,
+    staffTypeQuery,
+    staffName,
+    staff,
+    staffQuery,
+    page,
+    pageSize,
+    limit: directLimit,
+    offset: directOffset,
+    isExport = false,
+  } = params;
 
-    const defaultIgnore = new Set([
-        "all", "null", "undefined", "route", "routes", "region", "staff type", ""
-    ]);
+  const reqType = String(type || "FOC").trim().toUpperCase().replace(/\s+/g, "_");
+  const effectiveLimit = pageSize !== undefined ? pageSize : directLimit;
+  const isPaginated = !isExport && (page !== undefined || effectiveLimit !== undefined);
+  const currentPage = isPaginated ? Math.max(0, toInt(page, 0)) : 0;
+  const limit = isPaginated ? Math.max(1, toInt(effectiveLimit, 50)) : 1000000;
+  const offset = directOffset !== undefined ? Math.max(0, toInt(directOffset, 0)) : (isPaginated ? currentPage * limit : 0);
 
-    const selectedFilters = {};
-    for (const [key, value] of Object.entries(params)) {
-        if (value === undefined || value === null) continue;
-        if (typeof value === "string") {
-            const trimmed = value.trim();
-            if (!trimmed || defaultIgnore.has(trimmed.toLowerCase())) continue;
-            selectedFilters[key] = trimmed;
-        } else if (typeof value === "boolean") {
-            if (value) selectedFilters[key] = value;
-        } else if (typeof value === "number") {
-            selectedFilters[key] = value;
-        } else {
-            selectedFilters[key] = value;
-        }
+  let tableName = T_FOC;
+  if (reqType === "MARKETING_FOC" || reqType === "MFOC" || reqType === "MARKETING_FOC_REQUESTS") {
+    tableName = T_MFOC;
+  } else if (
+    reqType === "PET_BOTTLE_FOC" ||
+    reqType === "PETBOTTLE_FOC" ||
+    reqType === "PETBOTTLE_FOC_REQUESTS" ||
+    reqType === "PETBOTTLE_MFOC"
+  ) {
+    tableName = T_PETBOTTLE_FOC;
+  }
+
+  console.log("\n=======================================================");
+  console.log(`🔍 [fetchFocRequestReportBigQuery] REQUEST (${reqType})`);
+  console.log("Query Params:", JSON.stringify(params));
+  console.log("=======================================================");
+
+  // Check LRU Cache for repeat queries (non-export)
+  const cacheKey = JSON.stringify({
+    reqType,
+    currentPage,
+    limit,
+    status,
+    region,
+    regionQuery,
+    regionId,
+    route,
+    routeQuery,
+    routeNumber,
+    startDate,
+    fromDate,
+    endDate,
+    toDate,
+    searchText,
+    queryText,
+    searchTerm,
+    staffType,
+    staffTypeQuery,
+    staffName,
+    staff,
+    staffQuery,
+    isExport,
+  });
+
+  if (!isExport) {
+    const cachedResult = getFocRequestCache(cacheKey);
+    if (cachedResult) {
+      console.log("⚡ [fetchFocRequestReportBigQuery] Served from Node.js In-Memory Cache (0 MB / 0ms) [CACHE HIT]");
+      return cachedResult;
     }
+  }
 
-    // console.log("========== fetchFocRequestReportBigQuery ==========");
-    // console.log("Selected Filters:", selectedFilters);
+  const conditions = [];
+  const queryParams = {
+    limit,
+    offset,
+  };
 
-    const reqType = String(type || "FOC").trim().toUpperCase().replace(/\s+/g, "_");
-    const isPaginated = !isExport && (page !== undefined || pageSize !== undefined);
-    const currentPage = isPaginated ? Math.max(0, toInt(page, 0)) : 0;
-    const limit = isPaginated ? Math.max(1, toInt(pageSize, 50)) : 1000000;
-    const offset = isPaginated ? currentPage * limit : 0;
+  // 1. DATE RANGE (Partition Pruning + Millisecond Bounds + Approval/Rejection Date awareness)
+  const effectiveStart = startDate || fromDate;
+  const effectiveEnd = endDate || toDate;
+  if (effectiveStart && effectiveEnd) {
+    const start = toDateObj(effectiveStart);
+    const end = toDateObj(effectiveEnd);
+    if (start && end) {
+      const startDateStr = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())}`;
+      const endDateStr = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())}`;
+      const startMillis = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0).getTime();
+      const endMillis = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999).getTime();
 
-    // 1. Resolve Table Name by Type
-    let tableName = `\`${BQ_PROJECT}.FOC_REQUESTS.FOC_REQUESTS_raw_changelog\``;
-    if (
-        reqType === "MARKETING_FOC" ||
-        reqType === "MFOC" ||
-        reqType === "MARKETING_FOC_REQUESTS"
-    ) {
-        tableName = `\`${BQ_PROJECT}.MARKETING_FOC_REQUESTS.MARKETING_FOC_REQUESTS_raw_changelog\``;
-    } else if (
-        reqType === "PET_BOTTLE_FOC" ||
-        reqType === "PETBOTTLE_FOC" ||
-        reqType === "PETBOTTLE_FOC_REQUESTS" ||
-        reqType === "PETBOTTLE_MFOC"
-    ) {
-        tableName = `\`${BQ_PROJECT}.PETBOTTLE_FOC_REQUESTS.PETBOTTLE_FOC_REQUESTS_raw_changelog\``;
-    }
-
-    let dynamicFilters = "";
-    const queryParams = {
-        limit,
-        offset,
-    };
-
-    let timestampLimit = "2020-01-01 00:00:00 UTC";
-
-    // 2. Date Range Filter
-    const effectiveStart = startDate || fromDate;
-    const effectiveEnd = endDate || toDate;
-
-    if (effectiveStart && effectiveEnd) {
-        const start = toDateObj(effectiveStart);
-        const end = toDateObj(effectiveEnd);
-        if (start && end) {
-            const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())} 00:00:00`;
-            const endOfDay = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())} 23:59:59`;
-
-            const startMillis = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0).getTime();
-            const endMillis = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999).getTime();
-
-            const startTimestampSeconds = Math.floor(startMillis / 1000);
-            const endTimestampSeconds = Math.floor(endMillis / 1000);
-
-            const limitDateObj = new Date(start.getTime() - (2 * 24 * 60 * 60 * 1000));
-            timestampLimit = `${limitDateObj.getFullYear()}-${pad2(limitDateObj.getMonth() + 1)}-${pad2(limitDateObj.getDate())} 00:00:00 UTC`;
-
-            queryParams.startOfDay = startOfDay;
-            queryParams.endOfDay = endOfDay;
-            queryParams.startMillis = startMillis;
-            queryParams.endMillis = endMillis;
-            queryParams.startTimestampSeconds = startTimestampSeconds;
-            queryParams.endTimestampSeconds = endTimestampSeconds;
-
-            dynamicFilters += ` AND (
-              (JSON_VALUE(data, '$.ADDED_DATE_MILLIS') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE_MILLIS') AS INT64) >= @startMillis AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE_MILLIS') AS INT64) <= @endMillis)
-              OR
-              (JSON_VALUE(data, '$.ADDED_DATE_MILLI') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE_MILLI') AS INT64) >= @startMillis AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE_MILLI') AS INT64) <= @endMillis)
-              OR
-              (JSON_VALUE(data, '$.ADDED_DATE._seconds') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE._seconds') AS INT64) <= @endTimestampSeconds)
-              OR
-              (JSON_VALUE(data, '$.ADDED_DATE') IS NOT NULL AND 
-               JSON_VALUE(data, '$.ADDED_DATE') >= @startOfDay AND 
-               JSON_VALUE(data, '$.ADDED_DATE') <= @endOfDay)
-              OR
-              (JSON_VALUE(data, '$.REQUESTED_TIME._seconds') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.REQUESTED_TIME._seconds') AS INT64) >= @startTimestampSeconds AND 
-               SAFE_CAST(JSON_VALUE(data, '$.REQUESTED_TIME._seconds') AS INT64) <= @endTimestampSeconds)
-              OR
-              (JSON_VALUE(data, '$.REQUESTED_TIME') IS NOT NULL AND 
-               JSON_VALUE(data, '$.REQUESTED_TIME') >= @startOfDay AND 
-               JSON_VALUE(data, '$.REQUESTED_TIME') <= @endOfDay)
-              OR
-              (JSON_VALUE(data, '$.CREATED_DATE_MILLIS') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CREATED_DATE_MILLIS') AS INT64) >= @startMillis AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CREATED_DATE_MILLIS') AS INT64) <= @endMillis)
-              OR
-              (JSON_VALUE(data, '$.CREATED_DATE._seconds') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CREATED_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CREATED_DATE._seconds') AS INT64) <= @endTimestampSeconds)
-            )`;
-        }
-    }
-
-    // 3. Status Filter (All/empty = null filter; 'PENDING', 'APPROVED', 'REJECTED')
-    const reqStatus = String(status || "").trim().toUpperCase();
-    if (
-        reqStatus &&
-        reqStatus !== "ALL" &&
-        reqStatus !== "NULL" &&
-        reqStatus !== "UNDEFINED"
-    ) {
-        if (reqStatus === "PENDING") {
-            dynamicFilters += " AND UPPER(TRIM(COALESCE(JSON_VALUE(data, '$.STATUS'), 'PENDING'))) = 'PENDING'";
-        } else if (reqStatus === "APPROVED") {
-            dynamicFilters += " AND UPPER(TRIM(JSON_VALUE(data, '$.STATUS'))) = 'APPROVED'";
-        } else if (reqStatus === "REJECTED" || reqStatus === "REJECT") {
-            dynamicFilters += " AND UPPER(TRIM(JSON_VALUE(data, '$.STATUS'))) IN ('REJECTED', 'REJECT')";
-        } else {
-            dynamicFilters += " AND UPPER(TRIM(JSON_VALUE(data, '$.STATUS'))) = @statusParam";
-            queryParams.statusParam = reqStatus;
-        }
-    }
-
-    // 4. Region Filter (All/Region = null filter)
-    const targetRegion = region || regionQuery || regionId;
-    if (targetRegion && String(targetRegion).trim().length > 0) {
-        const regStr = String(targetRegion).trim();
-        const regLower = regStr.toLowerCase();
-        if (
-            regLower !== "all" &&
-            regLower !== "region" &&
-            regLower !== "null" &&
-            regLower !== "undefined"
-        ) {
-            dynamicFilters += ` AND (
-                LOWER(TRIM(JSON_VALUE(data, '$.REGION'))) = @regionQueryLower OR
-                LOWER(TRIM(JSON_VALUE(data, '$.REGION_NAME'))) = @regionQueryLower OR
-                LOWER(TRIM(JSON_VALUE(data, '$.REGION_ID'))) = @regionQueryLower
-            )`;
-            queryParams.regionQueryLower = regLower;
-        }
-    }
-
-    // 5. Route Filter (All/Route = null filter)
-    const targetRoute = route || routeQuery || routeNumber;
-    if (targetRoute && String(targetRoute).trim().length > 0) {
-        const rtStr = String(targetRoute).trim();
-        const rtLower = rtStr.toLowerCase();
-        if (
-            rtLower !== "all" &&
-            rtLower !== "route" &&
-            rtLower !== "routes" &&
-            rtLower !== "null" &&
-            rtLower !== "undefined"
-        ) {
-            dynamicFilters += ` AND (
-                LOWER(TRIM(JSON_VALUE(data, '$.ROUTE_NUMBER'))) = @routeQueryLower OR
-                LOWER(TRIM(JSON_VALUE(data, '$.ROUTE'))) = @routeQueryLower OR
-                EXISTS(
-                    SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.ROUTE_NUMBER')) AS r 
-                    WHERE LOWER(TRIM(JSON_VALUE(r))) = @routeQueryLower
-                )
-            )`;
-            queryParams.routeQueryLower = rtLower;
-        }
-    }
-
-    // 6. Staff Type Filter
-    const targetStaffType = staffType || staffTypeQuery;
-    if (targetStaffType && String(targetStaffType).trim().length > 0) {
-        const cleanStaffType = String(targetStaffType).trim();
-        if (
-            cleanStaffType.toLowerCase() !== "all" &&
-            cleanStaffType.toLowerCase() !== "staff type" &&
-            cleanStaffType.toLowerCase() !== "null" &&
-            cleanStaffType.toLowerCase() !== "undefined"
-        ) {
-            const upperType = cleanStaffType.toUpperCase();
-            let typeCondition = "";
-            const staffTypeExpr = `COALESCE(
-                NULLIF(TRIM(JSON_VALUE(data, '$.STAFF_TYPE')), ''),
-                NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE')), ''),
-                NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_BY_JOBROLE')), ''),
-                NULLIF(TRIM(JSON_VALUE(data, '$.DED_ADMIN_TYPE')), ''),
-                NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_BY_DESIGNATION')), ''),
-                NULLIF(TRIM(JSON_VALUE(data, '$.ROLE')), ''),
-                NULLIF(TRIM(JSON_VALUE(data, '$.STAFF_ROLE')), ''),
-                NULLIF(TRIM(JSON_VALUE(data, '$.DESIGNATION')), '')
-            )`;
-
-            if (upperType === "SALES MAN" || upperType === "SALESMAN") {
-                typeCondition = `UPPER(${staffTypeExpr}) IN ('SALES MAN', 'SALESMAN')`;
-            } else if (upperType === "SALES EXECUTIVE" || upperType === "SALESEXECUTIVE") {
-                typeCondition = `UPPER(${staffTypeExpr}) IN ('SALES EXECUTIVE', 'SALESEXECUTIVE', 'SALES EXEC', 'SE')`;
-            } else if (upperType === "DRIVER") {
-                typeCondition = `UPPER(${staffTypeExpr}) = 'DRIVER'`;
-            } else if (upperType === "CUSTOMER CARE") {
-                typeCondition = `UPPER(${staffTypeExpr}) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER', 'CUSTOMER SUPPORT', 'CC', 'CCA', 'CCM')`;
-            } else {
-                typeCondition = `UPPER(${staffTypeExpr}) = UPPER(TRIM(@staffTypeParam))`;
-                queryParams.staffTypeParam = cleanStaffType;
-            }
-
-            dynamicFilters += ` AND (${typeCondition})`;
-        }
-    }
-
-    // 7. Staff Name Filter (Filters strictly based on table's "Added By" column: ADDED_BY_NAME)
-    const targetStaff = staffName || staff || staffQuery;
-    if (targetStaff && String(targetStaff).trim().length > 0) {
-        const cleanStaffName = String(targetStaff).trim();
-        if (
-            cleanStaffName.toLowerCase() !== "all" &&
-            cleanStaffName.toLowerCase() !== "staff" &&
-            cleanStaffName.toLowerCase() !== "null" &&
-            cleanStaffName.toLowerCase() !== "undefined"
-        ) {
-            dynamicFilters += ` AND (
-                LOWER(TRIM(COALESCE(
-                    NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_BY_NAME')), ''),
-                    NULLIF(TRIM(JSON_VALUE(data, '$.STAFF_NAME')), ''),
-                    NULLIF(TRIM(JSON_VALUE(data, '$.STAFF')), ''),
-                    NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_BY')), ''),
-                    NULLIF(TRIM(JSON_VALUE(data, '$.ADDED_STAFF_NAME')), ''),
-                    NULLIF(TRIM(JSON_VALUE(data, '$.addedByName')), '')
-                ))) = LOWER(TRIM(@staffNameParam))
-            )`;
-            queryParams.staffNameParam = cleanStaffName;
-        }
-    }
-
-    // 8. Search Text / Query
-    const searchParam = searchText || queryText || searchTerm;
-    if (searchParam && String(searchParam).trim().length > 0) {
-        const cleanSearch = String(searchParam).trim().toLowerCase();
-        if (cleanSearch !== "null" && cleanSearch !== "undefined") {
-            dynamicFilters += ` AND (
-                LOWER(JSON_VALUE(data, '$.CUSTOMER_NAME')) LIKE @queryPattern OR
-                LOWER(JSON_VALUE(data, '$.CUSTOMER_ID')) LIKE @queryPattern OR
-                LOWER(JSON_VALUE(data, '$.CUSTOMER_CODE')) LIKE @queryPattern OR
-                LOWER(JSON_VALUE(data, '$.CUSTOMER_PHONE')) LIKE @queryPattern OR
-                LOWER(JSON_VALUE(data, '$.WHATSAPP_NUMBER')) LIKE @queryPattern OR
-                LOWER(JSON_VALUE(data, '$.PHONE_NUMBER')) LIKE @queryPattern OR
-                LOWER(JSON_VALUE(data, '$.ADDED_BY_NAME')) LIKE @queryPattern OR
-                LOWER(JSON_VALUE(data, '$.ROUTE_NUMBER')) LIKE @queryPattern OR
-                LOWER(JSON_VALUE(data, '$.ROUTE')) LIKE @queryPattern OR
-                LOWER(JSON_VALUE(data, '$.REGION')) LIKE @queryPattern OR
-                LOWER(JSON_VALUE(data, '$.REGION_NAME')) LIKE @queryPattern OR
-                LOWER(JSON_VALUE(data, '$.BUILDING_NAME')) LIKE @queryPattern OR
-                LOWER(JSON_VALUE(data, '$.BUILDING_NUMBER')) LIKE @queryPattern
-            )`;
-            queryParams.queryPattern = `%${cleanSearch}%`;
-        }
-    }
-
-    const paginationClause = isPaginated ? "LIMIT @limit OFFSET @offset" : "";
-
-    const query = `
-      WITH LatestFoc AS (
-        SELECT 
-          SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
-          ARRAY_AGG(data ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] AS data
-        FROM ${tableName}
-        WHERE timestamp >= TIMESTAMP('${timestampLimit}')
-          ${dynamicFilters}
-        GROUP BY document_name
-        HAVING ARRAY_AGG(operation ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] != 'DELETE'
-      ),
-      TotalCount AS (
-        SELECT COUNT(1) AS total_count FROM LatestFoc
-      )
-      SELECT 
-        L.document_id,
-        L.data,
-        T.total_count
-      FROM LatestFoc L
-      CROSS JOIN TotalCount T
-      ORDER BY COALESCE(
-        SAFE_CAST(JSON_VALUE(L.data, '$.ADDED_DATE_MILLI') AS INT64),
-        SAFE_CAST(JSON_VALUE(L.data, '$.ADDED_DATE_MILLIS') AS INT64),
-        SAFE_CAST(JSON_VALUE(L.data, '$.ADDED_DATE._seconds') AS INT64) * 1000,
-        SAFE_CAST(JSON_VALUE(L.data, '$.REQUESTED_TIME._seconds') AS INT64) * 1000,
-        SAFE_CAST(JSON_VALUE(L.data, '$.CREATED_DATE_MILLIS') AS INT64),
-        0
-      ) DESC
-      ${paginationClause}
-    `;
-
-    console.log('[fetchFocRequestReportBigQuery] executing Admin FOC Request Report...');
-    const bqOptions = {
-        query: query,
-        params: queryParams,
-    };
-
-    const [rows] = await bigquery.query(bqOptions);
-
-    let totalCount = 0;
-    const resultList = [];
-
-    for (const row of rows) {
-        if (totalCount === 0 && row.total_count) {
-            totalCount = Number(row.total_count) || 0;
-        }
-        if (!row.data) continue;
-        try {
-            const dataObj = typeof row.data === "string" ? JSON.parse(row.data) : row.data;
-            dataObj.id = row.document_id || dataObj.ID || dataObj.id || dataObj.CUSTOMER_ID;
-            dataObj.ID = dataObj.id;
-
-            // CUSTOMER_CODE is null -> show/fallback to CUSTOMER_ID
-            if (!dataObj.CUSTOMER_CODE || String(dataObj.CUSTOMER_CODE).trim() === "" || dataObj.CUSTOMER_CODE === "null") {
-                dataObj.CUSTOMER_CODE = dataObj.CUSTOMER_ID || dataObj.id || "";
-            }
-            if (!dataObj.CUSTOMER_ID || String(dataObj.CUSTOMER_ID).trim() === "" || dataObj.CUSTOMER_ID === "null") {
-                dataObj.CUSTOMER_ID = dataObj.CUSTOMER_CODE || dataObj.id || "";
-            }
-
-            resultList.push(dataObj);
-        } catch (e) {
-            console.error("Error parsing FOC request row JSON: ", e);
-        }
-    }
-
-    if (rows.length === 0 && !isExport) {
-        const countQuery = `
-          SELECT COUNT(1) AS total_count
-          FROM (
-            SELECT 1
-            FROM ${tableName}
-            WHERE timestamp >= TIMESTAMP('${timestampLimit}')
-              ${dynamicFilters}
-            GROUP BY document_name
-            HAVING ARRAY_AGG(operation ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] != 'DELETE'
+      const reqStatusCheck = String(status || "").trim().toUpperCase();
+      if (reqStatusCheck === "APPROVED") {
+        conditions.push(`(
+          (
+            SUBSTR(COALESCE(JSON_VALUE(f.raw_data, '$.APPROVED_TIME'), JSON_VALUE(f.raw_data, '$.APPROVED_DATE')), 1, 10) >= @startDateStr
+            AND SUBSTR(COALESCE(JSON_VALUE(f.raw_data, '$.APPROVED_TIME'), JSON_VALUE(f.raw_data, '$.APPROVED_DATE')), 1, 10) <= @endDateStr
           )
-        `;
-        try {
-            const [countRows] = await bigquery.query({ query: countQuery, params: queryParams });
-            if (countRows.length > 0) {
-                totalCount = Number(countRows[0].total_count) || 0;
-            }
-        } catch (err) {
-            console.error("Error counting FOC records: ", err);
-        }
+          OR
+          (f.added_millis >= @startMillis AND f.added_millis <= @endMillis)
+        )`);
+      } else if (reqStatusCheck === "REJECTED" || reqStatusCheck === "REJECT") {
+        conditions.push(`(
+          (
+            SUBSTR(COALESCE(JSON_VALUE(f.raw_data, '$.REJECTED_TIME'), JSON_VALUE(f.raw_data, '$.REJECTED_DATE')), 1, 10) >= @startDateStr
+            AND SUBSTR(COALESCE(JSON_VALUE(f.raw_data, '$.REJECTED_TIME'), JSON_VALUE(f.raw_data, '$.REJECTED_DATE')), 1, 10) <= @endDateStr
+          )
+          OR
+          (f.added_millis >= @startMillis AND f.added_millis <= @endMillis)
+        )`);
+      } else {
+        conditions.push(`f.added_date BETWEEN DATE_SUB(PARSE_DATE('%Y-%m-%d', @startDateStr), INTERVAL 1 DAY) AND DATE_ADD(PARSE_DATE('%Y-%m-%d', @endDateStr), INTERVAL 1 DAY)`);
+        conditions.push(`f.added_millis >= @startMillis AND f.added_millis <= @endMillis`);
+      }
+
+      queryParams.startDateStr = startDateStr;
+      queryParams.endDateStr = endDateStr;
+      queryParams.startMillis = startMillis;
+      queryParams.endMillis = endMillis;
     }
+  }
 
-    const totalPages = Math.ceil(totalCount / limit);
+  // 2. STATUS FILTER
+  const reqStatus = String(status || "").trim().toUpperCase();
+  if (reqStatus && reqStatus !== "ALL" && reqStatus !== "NULL" && reqStatus !== "UNDEFINED") {
+    if (reqStatus === "PENDING") {
+      conditions.push(`f.STATUS = 'PENDING'`);
+    } else if (reqStatus === "APPROVED") {
+      conditions.push(`f.STATUS = 'APPROVED'`);
+    } else if (reqStatus === "REJECTED" || reqStatus === "REJECT") {
+      conditions.push(`f.STATUS IN ('REJECTED', 'REJECT')`);
+    } else {
+      conditions.push(`f.STATUS = @statusParam`);
+      queryParams.statusParam = reqStatus;
+    }
+  }
 
-    //console.log(`fetchFocRequestReportBigQuery returning ${resultList.length} items (total: ${totalCount}).`);
+  // 3. REGION FILTER
+  const targetRegion = region || regionQuery || regionId;
+  if (targetRegion && String(targetRegion).trim().length > 0) {
+    const regStr = String(targetRegion).trim();
+    const regLower = regStr.toLowerCase();
+    if (regLower !== "all" && regLower !== "region" && regLower !== "null" && regLower !== "undefined") {
+      conditions.push(`(
+        LOWER(TRIM(f.REGION)) = @regionQueryLower OR
+        LOWER(TRIM(f.REGION_NAME)) = @regionQueryLower OR
+        f.REGION_ID = @regionQueryLower
+      )`);
+      queryParams.regionQueryLower = regLower;
+    }
+  }
 
-    return {
-        success: true,
-        data: resultList,
-        totalCount,
-        totalPages,
-        currentPage,
-        pageSize: limit,
-        count: resultList.length,
-    };
+  // 4. ROUTE FILTER
+  const targetRoute = route || routeQuery || routeNumber;
+  if (targetRoute && String(targetRoute).trim().length > 0) {
+    const rtStr = String(targetRoute).trim();
+    const rtLower = rtStr.toLowerCase();
+    if (rtLower !== "all" && rtLower !== "route" && rtLower !== "routes" && rtLower !== "null" && rtLower !== "undefined") {
+      conditions.push(`(
+        LOWER(TRIM(f.ROUTE_NUMBER)) = @routeQueryLower OR
+        LOWER(TRIM(f.ROUTE)) = @routeQueryLower
+      )`);
+      queryParams.routeQueryLower = rtLower;
+    }
+  }
+
+  // 5. STAFF TYPE FILTER (Matches either document STAFF_TYPE or staff_optimized.STAFF_JOB_ROLE for Added By)
+  const targetStaffType = staffType || staffTypeQuery;
+  if (targetStaffType && String(targetStaffType).trim().length > 0) {
+    const cleanStaffType = String(targetStaffType).trim();
+    if (
+      cleanStaffType.toLowerCase() !== "all" &&
+      cleanStaffType.toLowerCase() !== "staff type" &&
+      cleanStaffType.toLowerCase() !== "null" &&
+      cleanStaffType.toLowerCase() !== "undefined"
+    ) {
+      const upperType = cleanStaffType.toUpperCase();
+      if (upperType === "SALES MAN" || upperType === "SALESMAN" || upperType === "SALES_MAN") {
+        conditions.push(`(
+          f.STAFF_TYPE IN ('SALES MAN', 'SALESMAN', 'SALES_MAN')
+          OR UPPER(TRIM(s.STAFF_JOB_ROLE)) IN ('SALES MAN', 'SALESMAN', 'SALES_MAN')
+        )`);
+      } else if (upperType === "SALES EXECUTIVE" || upperType === "SALES_EXECUTIVE" || upperType === "SALESEXECUTIVE") {
+        conditions.push(`(
+          f.STAFF_TYPE IN ('SALES EXECUTIVE', 'SALES_EXECUTIVE', 'SALESEXECUTIVE')
+          OR UPPER(TRIM(s.STAFF_JOB_ROLE)) IN ('SALES EXECUTIVE', 'SALES_EXECUTIVE', 'SALESEXECUTIVE')
+        )`);
+      } else if (upperType === "SALES MANAGER" || upperType === "SALESMANAGER" || upperType === "SALES_MANAGER") {
+        conditions.push(`(
+          f.STAFF_TYPE IN ('SALES MANAGER', 'SALESMANAGER', 'SALES_MANAGER')
+          OR UPPER(TRIM(s.STAFF_JOB_ROLE)) IN ('SALES MANAGER', 'SALESMANAGER', 'SALES_MANAGER')
+        )`);
+      } else if (upperType === "DRIVER") {
+        conditions.push(`(
+          f.STAFF_TYPE = 'DRIVER'
+          OR UPPER(TRIM(s.STAFF_JOB_ROLE)) = 'DRIVER'
+        )`);
+      } else if (upperType === "CUSTOMER CARE" || upperType === "CUSTOMER_CARE") {
+        conditions.push(`(
+          f.STAFF_TYPE IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER', 'CUSTOMER SUPPORT', 'CC', 'CCA', 'CCM')
+          OR UPPER(TRIM(s.STAFF_JOB_ROLE)) IN ('CUSTOMER CARE', 'CUSTOMER CARE AGENT', 'CUSTOMER CARE MANAGER', 'CUSTOMER SUPPORT', 'CC', 'CCA', 'CCM')
+        )`);
+      } else {
+        conditions.push(`(
+          f.STAFF_TYPE = UPPER(TRIM(@staffTypeParam))
+          OR UPPER(TRIM(s.STAFF_JOB_ROLE)) = UPPER(TRIM(@staffTypeParam))
+        )`);
+        queryParams.staffTypeParam = cleanStaffType;
+      }
+    }
+  }
+
+  // 6. STAFF NAME FILTER (Matches Added By staff name)
+  const targetStaff = staffName || staff || staffQuery;
+  if (targetStaff && String(targetStaff).trim().length > 0) {
+    const cleanStaffName = String(targetStaff).trim();
+    if (
+      cleanStaffName.toLowerCase() !== "all" &&
+      cleanStaffName.toLowerCase() !== "staff" &&
+      cleanStaffName.toLowerCase() !== "null" &&
+      cleanStaffName.toLowerCase() !== "undefined"
+    ) {
+      conditions.push(`LOWER(TRIM(f.STAFF_NAME)) = LOWER(TRIM(@staffNameParam))`);
+      queryParams.staffNameParam = cleanStaffName;
+    }
+  }
+
+  // 7. SEARCH TEXT / FULL TEXT SEARCH
+  const searchParam = searchText || queryText || searchTerm;
+  if (searchParam && String(searchParam).trim().length > 0) {
+    const cleanSearch = String(searchParam).trim().toLowerCase();
+    if (cleanSearch !== "null" && cleanSearch !== "undefined") {
+      conditions.push(`(
+        SEARCH(f.raw_data, @queryText) OR
+        f.CUSTOMER_NAME_LOWERCASE LIKE CONCAT('%', @queryPattern, '%') OR
+        f.CUSTOMER_PHONE LIKE CONCAT('%', @queryText, '%') OR
+        f.PHONE_NUMBER LIKE CONCAT('%', @queryText, '%') OR
+        f.WHATSAPP_NUMBER LIKE CONCAT('%', @queryText, '%') OR
+        f.CUSTOMER_ID = @queryText OR
+        f.CUSTOMER_CODE = @queryText OR
+        f.ROUTE_NUMBER LIKE CONCAT('%', @queryText, '%') OR
+        LOWER(f.REGION) LIKE CONCAT('%', @queryPattern, '%') OR
+        LOWER(f.STAFF_NAME) LIKE CONCAT('%', @queryPattern, '%') OR
+        LOWER(f.BUILDING_NAME) LIKE CONCAT('%', @queryPattern, '%')
+      )`);
+      queryParams.queryText = String(searchParam).trim();
+      queryParams.queryPattern = cleanSearch;
+    }
+  }
+
+  const dynamicWhere = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const paginationClause = isPaginated ? "LIMIT @limit OFFSET @offset" : "";
+
+  // Single-pass window query with COUNT(1) OVER() and LEFT JOIN with staff_optimized
+  const query = `
+    SELECT 
+      f.document_id,
+      f.raw_data,
+      f.added_millis,
+      COALESCE(NULLIF(f.STAFF_TYPE, ''), UPPER(TRIM(s.STAFF_JOB_ROLE)), '') AS effective_staff_type,
+      COUNT(1) OVER() AS total_count
+    FROM ${tableName} f
+    LEFT JOIN \`${BQ_PROJECT}.STAFF_DETAILS.staff_optimized\` s
+      ON LOWER(TRIM(f.STAFF_NAME)) = LOWER(TRIM(s.STAFF_NAME))
+    ${dynamicWhere}
+    ORDER BY f.added_millis DESC
+    ${paginationClause}
+  `;
+
+  console.log(`Executing Optimized BigQuery query for ${reqType} FOC Request Report...`);
+  const [dataJob] = await bigquery.createQueryJob({ query, params: queryParams });
+  const [rows] = await dataJob.getQueryResults();
+
+  // Diagnostics & Stats Logging
+  const [metadata] = await dataJob.getMetadata();
+  const queryStats = metadata?.statistics?.query || metadata?.statistics || {};
+  const dataBytesProcessed = Number(queryStats.totalBytesProcessed || metadata?.statistics?.totalBytesProcessed || 0);
+  const dataBytesBilled = Number(queryStats.totalBytesBilled || metadata?.statistics?.totalBytesBilled || 0);
+  const totalBytesProcessed_KB = (dataBytesProcessed / 1024).toFixed(2);
+  const totalBytesBilled_MB = (dataBytesBilled / 1024 / 1024).toFixed(4);
+  const slotMs = queryStats.totalSlotMs || metadata?.statistics?.totalSlotMs || "N/A";
+  const isCacheHit = Boolean(queryStats.cacheHit || dataBytesProcessed === 0);
+
+  console.log("\n=================== BIGQUERY MB STATS ===================");
+  console.log(`🔥 TOTAL BYTES SCANNED : ${totalBytesProcessed_KB} KB (${dataBytesProcessed} bytes)`);
+  console.log(`💳 TOTAL BYTES BILLED  : ${totalBytesBilled_MB} MB (${dataBytesBilled} bytes)`);
+  console.log(`⚡ BigQuery Cache Hit   : ${isCacheHit ? "YES ($0.00 cost)" : "NO (Live Scanned from BigQuery Storage)"}`);
+  console.log(`⏱️ Total Slot Millis    : ${slotMs}`);
+  console.log(`⏱️ Execution Time       : ${Date.now() - startTime} ms`);
+  console.log("=========================================================\n");
+
+  let totalCount = 0;
+  const resultList = [];
+
+  for (const row of rows) {
+    if (totalCount === 0 && row.total_count) {
+      totalCount = Number(row.total_count) || 0;
+    }
+    if (!row.raw_data) continue;
+    try {
+      const dataObj = typeof row.raw_data === "string" ? JSON.parse(row.raw_data) : row.raw_data;
+      dataObj.id = row.document_id || dataObj.ID || dataObj.id || dataObj.CUSTOMER_ID;
+      dataObj.ID = dataObj.id;
+
+      // Populate effective STAFF_TYPE
+      if (row.effective_staff_type && (!dataObj.STAFF_TYPE || dataObj.STAFF_TYPE === "")) {
+        dataObj.STAFF_TYPE = row.effective_staff_type;
+      }
+
+      // Normalize CUSTOMER_CODE and CUSTOMER_ID
+      const rawCode = dataObj.CUSTOMER_CODE ? String(dataObj.CUSTOMER_CODE).trim() : "";
+      const rawId = dataObj.CUSTOMER_ID ? String(dataObj.CUSTOMER_ID).trim() : "";
+      dataObj.CUSTOMER_CODE = (rawCode && rawCode !== "null") ? rawCode : (rawId || dataObj.id || "");
+      dataObj.CUSTOMER_ID = (rawId && rawId !== "null") ? rawId : dataObj.CUSTOMER_CODE;
+
+      resultList.push(dataObj);
+    } catch (e) {
+      console.error("Error parsing FOC request row JSON: ", e);
+    }
+  }
+
+  const effectivePageSize = limit;
+  const totalPages = Math.ceil(totalCount / effectivePageSize) || 1;
+
+  const result = {
+    success: true,
+    data: resultList,
+    totalCount,
+    totalPages,
+    currentPage,
+    pageSize: effectivePageSize,
+    count: resultList.length,
+  };
+
+  if (!isExport) {
+    setFocRequestCache(cacheKey, result);
+  }
+
+  return result;
 }
 
-module.exports = { fetchFocRequestReportBigQuery };
+module.exports = { fetchFocRequestReportBigQuery, clearFocRequestCache };
 module.exports.fetchFocRequestReportBigQuery = fetchFocRequestReportBigQuery;
+module.exports.clearFocRequestCache = clearFocRequestCache;
 module.exports.default = fetchFocRequestReportBigQuery;

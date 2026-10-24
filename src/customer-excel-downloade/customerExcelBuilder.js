@@ -1,95 +1,104 @@
 // src/excel/customerExcelBuilder.js
 // ─────────────────────────────────────────────────────────────────────────────
-// Ports downloadCustomerDetailsListAsExcel() from Dart.
-// Uses ExcelJS (instead of the Dart `excel` package) to build the .xlsx file
-// in memory and returns the raw Buffer so the route handler can stream it to
-// the HTTP response.
+// Builds the Customer Report Excel export per the requested field mapping.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const ExcelJS = require('exceljs');
-const { db } = require('../firebase');
 const { fetchAllCustomersForExcel } = require('./customerService');
-const { chunkList } = require('./chunkList');
-const { computeInHandFromAgreements, extractCustomerProducts } = require('./inHandHelper');
 
-/**
- * Builds a customer-details Excel report and returns it as a Buffer.
- *
- * @param {Object} filterParams  - Same shape as fetchAllCustomersForExcel params
- * @returns {Promise<Buffer>}
- */
+function fmt(dateLike) {
+  if (!dateLike) return '';
+  const d = dateLike && typeof dateLike.toDate === 'function'
+    ? dateLike.toDate()
+    : (dateLike && typeof dateLike._seconds === 'number'
+        ? new Date(dateLike._seconds * 1000)
+        : new Date(dateLike));
+  if (Number.isNaN(d.getTime())) return '';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+function pickCustomerCode(c) {
+  const code = (c.customerCode == null ? '' : String(c.customerCode)).trim();
+  if (code) return code;
+  const id = (c.customerId == null ? '' : String(c.customerId)).trim();
+  return id;
+}
+
+function phoneNumbersText(value) {
+  if (value == null) return '';
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (item == null) return '';
+        if (typeof item === 'object') {
+          return String(
+            item.PHONE_NUMBER || item.phoneNumber || item.phone ||
+            item.number || item.name || ''
+          ).trim();
+        }
+        return String(item).trim();
+      })
+      .filter(Boolean)
+      .join(', ');
+  }
+  return String(value).trim();
+}
+
+function fiveGallonProductValue(value) {
+  if (value == null || value === '') return '';
+  if (typeof value !== 'object') return String(value).trim();
+  const total = value.TOTAL_COUNT ?? value.totalCount ?? value.TOTALCOUNT;
+  if (typeof total === 'number' && !Number.isNaN(total)) return total;
+  if (typeof total === 'string' && total.trim() !== '' && !Number.isNaN(Number(total))) {
+    return Number(total);
+  }
+  const deposit = Number(value.DEPOSIT ?? value.deposit ?? 0);
+  const facility = Number(value.FACILITY ?? value.facility ?? 0);
+  if (deposit || facility) return deposit + facility;
+  return '';
+}
+
+function vacationStatusText(value) {
+  const v = String(value == null ? '' : value).trim().toUpperCase();
+  if (v === 'INACTIVE') return 'On Vacation';
+  return '-';
+}
+
+function serviceValue(c) {
+  const days = c.deliveryDay || c.serviceDay;
+  if (Array.isArray(days) && days.length > 0) {
+    return days.filter(Boolean).join(', ');
+  }
+  if (typeof days === 'string' && days.trim()) {
+    return days.trim();
+  }
+  if (c.lastServiceDate) {
+    return fmt(c.lastServiceDate);
+  }
+  return '';
+}
+
 async function buildCustomerDetailsExcel(filterParams = {}) {
-  // ── Step 1: Fetch customers ──────────────────────────────────────────────
   const customers = await fetchAllCustomersForExcel(filterParams);
   console.log(`Total customers fetched => ${customers.length}`);
 
-  // ── Step 2: Resolve inHand products ─────────────────────────────────────
-  const inHandMap = {};
-
-  // Pre-fill from model if already present
-  for (const c of customers) {
-    if (c.inHandProducts && Object.keys(c.inHandProducts).length > 0) {
-      inHandMap[c.customerId] = c.inHandProducts;
-    }
-  }
-
-  const missingIds = customers
-    .filter(c => !inHandMap[c.customerId])
-    .map(c => c.customerId)
-    .filter(Boolean);
-
-  console.log(`Customers missing inHand => ${missingIds.length}`);
-
-  if (missingIds.length > 0) {
-    const chunks = chunkList(missingIds, 10); // Firestore whereIn limit = 10
-
-    const results = await Promise.all(
-      chunks.map(async (chunk) => {
-        try {
-          const snap = await db
-            .collection('SERVICE_AGREEMENTS')
-            .where('CUSTOMER_ID', 'in', chunk)
-            .get();
-
-          // Group docs by CUSTOMER_ID
-          const byCustomer = {};
-          for (const doc of snap.docs) {
-            const cid = (doc.data()['CUSTOMER_ID'] ?? '').toString();
-            if (cid) {
-              if (!byCustomer[cid]) byCustomer[cid] = [];
-              byCustomer[cid].push(doc);
-            }
-          }
-
-          // Compute inHand per customer
-          const partial = {};
-          for (const [id, docs] of Object.entries(byCustomer)) {
-            partial[id] = computeInHandFromAgreements(docs);
-          }
-          return partial;
-        } catch (e) {
-          console.error('Error fetching SERVICE_AGREEMENTS chunk:', e);
-          return {};
-        }
-      })
-    );
-
-    // Merge all partial maps
-    for (const partial of results) {
-      Object.assign(inHandMap, partial);
-    }
-  }
-
-  console.log(`inHandMap resolved for => ${Object.keys(inHandMap).length} customers`);
-
-  // ── Step 3: Build Excel workbook ─────────────────────────────────────────
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'Customer Report API';
-  workbook.created  = new Date();
+  workbook.created = new Date();
 
   const sheet = workbook.addWorksheet('Customer Details');
 
-  // ── Header style ──────────────────────────────────────────────────────────
+  const headers = [
+    'SL', 'Joined Date', 'Region', 'Route', 'Customer ID', 'Customer Name',
+    'Customer Phone Number', 'Location', 'Building Name', 'Building Number',
+    'Floor', 'Room', 'Email', 'Added By Name', 'Customer Category',
+    'Service', 'FOC', 'MFOC', 'Five Gallon Product', 'VAT',
+    'Customer Status', 'Inactive Date', 'Vacation Status',
+  ];
+
   const headerStyle = {
     font:      { bold: true, name: 'Calibri', size: 11 },
     fill:      { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE0E0E0' } },
@@ -102,77 +111,71 @@ async function buildCustomerDetailsExcel(filterParams = {}) {
     },
   };
 
-  // ── Title row ────────────────────────────────────────────────────────────
   sheet.addRow(['Customer Details Report']);
-  sheet.mergeCells('A1:O1');
+  sheet.mergeCells(`A1:${getExcelCol(headers.length)}1`);
   const titleCell = sheet.getCell('A1');
-  titleCell.font      = { bold: true, size: 14, name: 'Calibri' };
+  titleCell.font = { bold: true, size: 14, name: 'Calibri' };
   titleCell.alignment = { horizontal: 'center' };
 
   sheet.addRow([]); // blank row
 
-  // ── Column headers ───────────────────────────────────────────────────────
-  const headers = [
-    'Sl', 'Customer Name', 'Phone', 'Building Name', 'Building Number',
-    'Floor', 'Room', 'Region', 'Route', 'Customer ID',
-    'Price (AED)', 'FOC', 'MFOC', 'In-Hand Product', 'In-Hand Qty',
-  ];
-
   const headerRow = sheet.addRow(headers);
-  headerRow.eachCell(cell => {
-    cell.font      = headerStyle.font;
-    cell.fill      = headerStyle.fill;
+  headerRow.eachCell((cell) => {
+    cell.font = headerStyle.font;
+    cell.fill = headerStyle.fill;
     cell.alignment = headerStyle.alignment;
-    cell.border    = headerStyle.border;
+    cell.border = headerStyle.border;
   });
 
-  // Set column widths
-  sheet.columns = headers.map(() => ({ width: 22 }));
+  sheet.columns = headers.map((h) => ({ width: Math.max(14, h.length + 4) }));
 
-  // ── Data rows ────────────────────────────────────────────────────────────
   let serial = 1;
-
   for (const c of customers) {
-    const inHand = inHandMap[c.customerId] ?? {};
-    const customerProducts = extractCustomerProducts(inHand);
-
-    const baseRow = [
-      null,               // serial – filled below
-      c.customerName,
-      c.customerPhone,
-      c.buildingName,
-      c.buildingNumber,
-      c.floor,
-      c.roomNumber,
-      c.region,
-      c.route,
-      c.customerId,
-      c.customerPrice,
-      c.foc,
-      c.mFoc,
+    const taxCat = String(c.customerTaxCategory == null ? '' : c.customerTaxCategory).trim().toUpperCase();
+    const row = [
+      serial++,
+      fmt(c.customerJoinedDate),
+      (c.region == null ? '' : String(c.region)),
+      (c.route == null ? '' : String(c.route)),
+      pickCustomerCode(c),
+      (c.customerName == null ? '' : String(c.customerName)),
+      phoneNumbersText(c.customerPhoneNumbers),
+      (c.location == null ? '' : String(c.location)),
+      (c.buildingName == null ? '' : String(c.buildingName)),
+      (c.buildingNumber == null ? '' : String(c.buildingNumber)),
+      (c.floor == null ? '' : String(c.floor)),
+      (c.roomNumber == null ? '' : String(c.roomNumber)),
+      (c.email == null ? '' : String(c.email)),
+      (c.addedByName == null ? '' : String(c.addedByName)),
+      (c.customerCategory == null ? '' : String(c.customerCategory)),
+      serviceValue(c),
+      Number(c.approvedFocBottles ?? 0),
+      Number(c.approvedMarketingFocBottles ?? 0),
+      fiveGallonProductValue(c.fiveGallonBottle),
+      taxCat,
+      (c.customerStatus == null ? '' : String(c.customerStatus)),
+      fmt(c.inactiveDate),
+      vacationStatusText(c.vacationStatus),
     ];
-
-    if (customerProducts.length === 0) {
-      sheet.addRow([serial++, ...baseRow.slice(1), '-', '-']);
-    } else {
-      for (const prod of customerProducts) {
-        sheet.addRow([
-          serial++,
-          ...baseRow.slice(1),
-          prod.name,
-          prod.quantity === 0 ? '-' : prod.quantity,
-        ]);
-      }
-    }
+    sheet.addRow(row);
   }
 
-  // ── Freeze the header row ────────────────────────────────────────────────
-  sheet.views = [{ state: 'frozen', ySplit: 3 }];
+  sheet.views = [{ state: 'frozen', ySplit: 4 }];
 
-  // ── Serialise to Buffer ──────────────────────────────────────────────────
   const buffer = await workbook.xlsx.writeBuffer();
   console.log('Excel buffer size:', buffer.byteLength);
   return buffer;
+}
+
+function getExcelCol(index) {
+  let name = '';
+  let n = index;
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    name = String.fromCharCode(65 + rem) + name;
+    n = Math.floor((n - 1) / 26);
+  }
+  return name;
 }
 
 module.exports = { buildCustomerDetailsExcel };

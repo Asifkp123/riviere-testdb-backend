@@ -1,5 +1,37 @@
 const { bigquery } = require("../bigquery");
 
+const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
+// Use the high-performance clustered hybrid live view
+const T_CUSTOMERS = `\`${BQ_PROJECT}.CUSTOMERS.reactive_customers_search_live\``;
+
+// In-memory LRU cache for Re-Active Customer Report results (TTL: 60 seconds)
+const reActiveCache = new Map();
+const CACHE_TTL_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
+
+function getReActiveCache(key) {
+    const entry = reActiveCache.get(key);
+    if (!entry) return null;
+    if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
+        reActiveCache.delete(key);
+        return null;
+    }
+    return entry.data;
+}
+
+function setReActiveCache(key, data) {
+    if (reActiveCache.size >= MAX_CACHE_ENTRIES) {
+        const oldestKey = reActiveCache.keys().next().value;
+        reActiveCache.delete(oldestKey);
+    }
+    reActiveCache.set(key, { data, timestamp: Date.now() });
+}
+
+function clearReActiveReportCache() {
+    reActiveCache.clear();
+    console.log("🧹 [fetchReActiveReportBigQuery] In-memory Re-Active Report cache cleared.");
+}
+
 function pad2(n) {
     return n.toString().padStart(2, "0");
 }
@@ -17,29 +49,8 @@ function toInt(v, defaultVal = 0) {
     return Number.isFinite(n) ? n : defaultVal;
 }
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_CUSTOMERS = `\`${BQ_PROJECT}.CUSTOMERS.CUSTOMERS_raw_latest\``;
-
 /**
- * Fetch Re-Active Customer Report from BigQuery
- *
- * @param {Object} params
- * @param {string|Date} [params.inactiveStartDate]
- * @param {string|Date} [params.inactiveEndDate]
- * @param {string|Date} [params.reactiveStartDate]
- * @param {string|Date} [params.reactiveEndDate]
- * @param {string|Date} [params.startDate]
- * @param {string|Date} [params.endDate]
- * @param {string} [params.dateFilterType] - 'inactive' | 'reactive'
- * @param {string} [params.regionQuery]
- * @param {string} [params.region]
- * @param {string} [params.routeNumber]
- * @param {string} [params.routeQuery]
- * @param {string} [params.queryText]
- * @param {string} [params.searchTerm]
- * @param {number|string} [params.page]
- * @param {number|string} [params.pageSize]
- * @param {boolean} [params.isExport]
+ * Optimized Fetch Re-Active Customer Report from BigQuery
  */
 async function fetchReActiveReportBigQuery({
     inactiveStartDate,
@@ -58,26 +69,13 @@ async function fetchReActiveReportBigQuery({
     page = 0,
     pageSize = 50,
     isExport = false,
-}) {
-    console.log("========== fetchReActiveReportBigQuery (BigQuery) ==========");
+} = {}) {
+    const startTime = Date.now();
+    console.log("========== fetchReActiveReportBigQuery (BigQuery - Clustered Live View) ==========");
 
     const currentPage = Math.max(0, toInt(page, 0));
     const limit = Math.max(1, toInt(pageSize, 50));
     const offset = currentPage * limit;
-
-    let dynamicFilters = "";
-    const queryParams = {
-        limit,
-        offset,
-    };
-
-    // Base condition: Must have REACTIVE_DATE or ACTIVE_DATE
-    dynamicFilters += ` AND (
-        (JSON_EXTRACT(data, '$.REACTIVE_DATE') IS NOT NULL AND JSON_EXTRACT(data, '$.REACTIVE_DATE') != 'null') OR 
-        (JSON_EXTRACT(data, '$.ACTIVE_DATE') IS NOT NULL AND JSON_EXTRACT(data, '$.ACTIVE_DATE') != 'null') OR
-        JSON_VALUE(data, '$.REACTIVE_DATE_MILLIS') IS NOT NULL OR
-        JSON_VALUE(data, '$.ACTIVE_DATE_MILLIS') IS NOT NULL
-    )`;
 
     // Resolve date filters
     let effInactiveStart = inactiveStartDate;
@@ -93,51 +91,51 @@ async function fetchReActiveReportBigQuery({
         effReactiveEnd = endDate;
     }
 
+    const reg = (regionQuery || region || "").trim();
+    const rNo = (routeNumber || routeQuery || "").toString().trim();
+    const qText = (queryText || searchTerm || "").trim();
+
+    // Check In-Memory Cache
+    const cacheKey = JSON.stringify({
+        effInactiveStart,
+        effInactiveEnd,
+        effReactiveStart,
+        effReactiveEnd,
+        dateFilterType,
+        reg,
+        rNo,
+        qText,
+        currentPage,
+        limit,
+        isExport,
+    });
+
+    const cachedResult = getReActiveCache(cacheKey);
+    if (cachedResult) {
+        console.log("⚡ [fetchReActiveReportBigQuery] Served from Node.js In-Memory Cache (0 MB / 0ms) [CACHE HIT]");
+        return cachedResult;
+    }
+
+    let dynamicFilters = "";
+    const queryParams = {
+        limit,
+        offset,
+    };
+
     // 1. INACTIVE DATE FILTER
     if (effInactiveStart && effInactiveEnd) {
         const start = toDateObj(effInactiveStart);
         const end = toDateObj(effInactiveEnd);
         if (start && end) {
-            const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())} 00:00:00`;
-            const endOfDay = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())} 23:59:59`;
-
             const startMillis = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0).getTime();
             const endMillis = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999).getTime();
 
-            const startTimestampSeconds = Math.floor(startMillis / 1000);
-            const endTimestampSeconds = Math.floor(endMillis / 1000);
-
-            queryParams.inactiveStartOfDay = startOfDay;
-            queryParams.inactiveEndOfDay = endOfDay;
             queryParams.inactiveStartMillis = startMillis;
             queryParams.inactiveEndMillis = endMillis;
-            queryParams.inactiveStartSeconds = startTimestampSeconds;
-            queryParams.inactiveEndSeconds = endTimestampSeconds;
 
             dynamicFilters += ` AND (
-              (JSON_VALUE(data, '$.INACTIVE_DATE_MILLIS') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.INACTIVE_DATE_MILLIS') AS INT64) >= @inactiveStartMillis AND 
-               SAFE_CAST(JSON_VALUE(data, '$.INACTIVE_DATE_MILLIS') AS INT64) <= @inactiveEndMillis)
-              OR
-              (JSON_VALUE(data, '$.INACTIVE_DATE._seconds') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.INACTIVE_DATE._seconds') AS INT64) >= @inactiveStartSeconds AND 
-               SAFE_CAST(JSON_VALUE(data, '$.INACTIVE_DATE._seconds') AS INT64) <= @inactiveEndSeconds)
-              OR
-              (JSON_VALUE(data, '$.INACTIVE_DATE') IS NOT NULL AND 
-               JSON_VALUE(data, '$.INACTIVE_DATE') >= @inactiveStartOfDay AND 
-               JSON_VALUE(data, '$.INACTIVE_DATE') <= @inactiveEndOfDay)
-              OR
-              (JSON_VALUE(data, '$.CUSTOMER_INACTIVE_TIME_MILLIS') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_INACTIVE_TIME_MILLIS') AS INT64) >= @inactiveStartMillis AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_INACTIVE_TIME_MILLIS') AS INT64) <= @inactiveEndMillis)
-              OR
-              (JSON_VALUE(data, '$.CUSTOMER_INACTIVE_TIME._seconds') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_INACTIVE_TIME._seconds') AS INT64) >= @inactiveStartSeconds AND 
-               SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_INACTIVE_TIME._seconds') AS INT64) <= @inactiveEndSeconds)
-              OR
-              (JSON_VALUE(data, '$.CUSTOMER_INACTIVE_TIME') IS NOT NULL AND 
-               JSON_VALUE(data, '$.CUSTOMER_INACTIVE_TIME') >= @inactiveStartOfDay AND 
-               JSON_VALUE(data, '$.CUSTOMER_INACTIVE_TIME') <= @inactiveEndOfDay)
+                inactive_timestamp >= @inactiveStartMillis AND 
+                inactive_timestamp <= @inactiveEndMillis
             )`;
         }
     }
@@ -147,131 +145,102 @@ async function fetchReActiveReportBigQuery({
         const start = toDateObj(effReactiveStart);
         const end = toDateObj(effReactiveEnd);
         if (start && end) {
-            const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())} 00:00:00`;
-            const endOfDay = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())} 23:59:59`;
-
             const startMillis = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0).getTime();
             const endMillis = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999).getTime();
 
-            const startTimestampSeconds = Math.floor(startMillis / 1000);
-            const endTimestampSeconds = Math.floor(endMillis / 1000);
-
-            queryParams.reactiveStartOfDay = startOfDay;
-            queryParams.reactiveEndOfDay = endOfDay;
             queryParams.reactiveStartMillis = startMillis;
             queryParams.reactiveEndMillis = endMillis;
-            queryParams.reactiveStartSeconds = startTimestampSeconds;
-            queryParams.reactiveEndSeconds = endTimestampSeconds;
 
             dynamicFilters += ` AND (
-              (JSON_VALUE(data, '$.REACTIVE_DATE_MILLIS') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.REACTIVE_DATE_MILLIS') AS INT64) >= @reactiveStartMillis AND 
-               SAFE_CAST(JSON_VALUE(data, '$.REACTIVE_DATE_MILLIS') AS INT64) <= @reactiveEndMillis)
-              OR
-              (JSON_VALUE(data, '$.REACTIVE_DATE._seconds') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.REACTIVE_DATE._seconds') AS INT64) >= @reactiveStartSeconds AND 
-               SAFE_CAST(JSON_VALUE(data, '$.REACTIVE_DATE._seconds') AS INT64) <= @reactiveEndSeconds)
-              OR
-              (JSON_VALUE(data, '$.REACTIVE_DATE') IS NOT NULL AND 
-               JSON_VALUE(data, '$.REACTIVE_DATE') >= @reactiveStartOfDay AND 
-               JSON_VALUE(data, '$.REACTIVE_DATE') <= @reactiveEndOfDay)
-              OR
-              (JSON_VALUE(data, '$.ACTIVE_DATE_MILLIS') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ACTIVE_DATE_MILLIS') AS INT64) >= @reactiveStartMillis AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ACTIVE_DATE_MILLIS') AS INT64) <= @reactiveEndMillis)
-              OR
-              (JSON_VALUE(data, '$.ACTIVE_DATE._seconds') IS NOT NULL AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ACTIVE_DATE._seconds') AS INT64) >= @reactiveStartSeconds AND 
-               SAFE_CAST(JSON_VALUE(data, '$.ACTIVE_DATE._seconds') AS INT64) <= @reactiveEndSeconds)
-              OR
-              (JSON_VALUE(data, '$.ACTIVE_DATE') IS NOT NULL AND 
-               JSON_VALUE(data, '$.ACTIVE_DATE') >= @reactiveStartOfDay AND 
-               JSON_VALUE(data, '$.ACTIVE_DATE') <= @reactiveEndOfDay)
+                reactive_timestamp >= @reactiveStartMillis AND 
+                reactive_timestamp <= @reactiveEndMillis
             )`;
         }
     }
 
     // 3. REGION
-    const reg = regionQuery || region;
-    if (reg && reg !== "Region" && reg !== "All" && reg.trim().length > 0) {
+    if (reg && reg !== "Region" && reg !== "All") {
         dynamicFilters += ` AND (
-            LOWER(JSON_VALUE(data, '$.REGION')) = @regionQueryLower OR
-            LOWER(JSON_VALUE(data, '$.REGION_LOWERCASE')) = @regionQueryLower
+            LOWER(REGION) = @regionQueryLower OR
+            LOWER(REGION_LOWERCASE) = @regionQueryLower
         )`;
-        queryParams.regionQueryLower = reg.trim().toLowerCase();
+        queryParams.regionQueryLower = reg.toLowerCase();
     }
 
     // 4. ROUTE NUMBER
-    const rNo = routeNumber || routeQuery;
-    if (rNo && rNo !== "Route" && rNo !== "All" && String(rNo).trim().length > 0) {
-        dynamicFilters += ` AND (
-            JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeQuery OR
-            EXISTS(
-                SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.ROUTE_NUMBER')) AS r 
-                WHERE JSON_VALUE(r) = @routeQuery
-            )
-        )`;
-        queryParams.routeQuery = String(rNo).trim();
+    if (rNo && rNo !== "Route" && rNo !== "All") {
+        dynamicFilters += ` AND ROUTE_NUMBER = @routeQuery`;
+        queryParams.routeQuery = rNo;
     }
 
     // 5. TEXT SEARCH (Customer Name, Phone, Code, ID)
-    const qText = queryText || searchTerm;
-    if (qText && String(qText).trim().length > 0) {
-        const cleanQuery = String(qText).trim().toLowerCase();
+    if (qText) {
+        const cleanQuery = qText.toLowerCase();
         dynamicFilters += ` AND (
-            LOWER(JSON_VALUE(data, '$.CUSTOMER_NAME')) LIKE @queryPattern OR
-            LOWER(JSON_VALUE(data, '$.CUSTOMER_NAME_LOWERCASE')) LIKE @queryPattern OR
-            LOWER(JSON_VALUE(data, '$.CUSTOMER_PHONE')) LIKE @queryPattern OR
-            LOWER(JSON_VALUE(data, '$.CUSTOMER_ID')) LIKE @queryPattern OR
-            LOWER(JSON_VALUE(data, '$.CUSTOMER_CODE')) LIKE @queryPattern OR
-            EXISTS(
-                SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.CUSTOMER_PHONE_NUMBERS')) AS p 
-                WHERE LOWER(JSON_VALUE(p)) LIKE @queryPattern
-            )
+            SEARCH((CUSTOMER_NAME, CUSTOMER_CODE, CUSTOMER_PHONE, CUSTOMER_ID, REGION, ROUTE_NUMBER, BUILDING_NAME, LOCATION), @searchQueryText) OR
+            LOWER(CUSTOMER_NAME) LIKE @queryPattern OR
+            LOWER(CUSTOMER_NAME_LOWERCASE) LIKE @queryPattern OR
+            LOWER(CUSTOMER_PHONE) LIKE @queryPattern OR
+            LOWER(CUSTOMER_ID) LIKE @queryPattern OR
+            LOWER(CUSTOMER_CODE) LIKE @queryPattern
         )`;
+        queryParams.searchQueryText = qText;
         queryParams.queryPattern = `%${cleanQuery}%`;
     }
 
     const paginationClause = isExport ? "" : "LIMIT @limit OFFSET @offset";
 
     const query = `
-      WITH LatestCustomers AS (
-        SELECT 
-          SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
-          data
-        FROM ${T_CUSTOMERS}
-        WHERE (
-            JSON_VALUE(data, '$.CUSTOMER_NAME') IS NOT NULL OR 
-            JSON_VALUE(data, '$.CUSTOMER_ID') IS NOT NULL
-          )
-          ${dynamicFilters}
-      ),
-      TotalCount AS (
-        SELECT COUNT(1) AS total_count FROM LatestCustomers
-      )
       SELECT 
-        L.document_id,
-        L.data,
-        T.total_count
-      FROM LatestCustomers L
-      CROSS JOIN TotalCount T
-      ORDER BY COALESCE(
-        SAFE_CAST(JSON_VALUE(L.data, '$.REACTIVE_DATE_MILLIS') AS INT64),
-        SAFE_CAST(JSON_VALUE(L.data, '$.REACTIVE_DATE._seconds') AS INT64) * 1000,
-        SAFE_CAST(JSON_VALUE(L.data, '$.ACTIVE_DATE_MILLIS') AS INT64),
-        SAFE_CAST(JSON_VALUE(L.data, '$.ACTIVE_DATE._seconds') AS INT64) * 1000,
-        SAFE_CAST(JSON_VALUE(L.data, '$.ADDED_DATE_MILLIS') AS INT64),
-        0
-      ) DESC
+        document_id,
+        raw_data,
+        CUSTOMER_ID,
+        CUSTOMER_CODE,
+        CUSTOMER_NAME,
+        CUSTOMER_PHONE,
+        REGION,
+        ROUTE_NUMBER,
+        LOCATION,
+        BUILDING_NAME,
+        BUILDING_NUMBER,
+        FLOOR,
+        ROOM_NUMBER,
+        sort_timestamp,
+        reactive_timestamp,
+        inactive_timestamp,
+        COUNT(1) OVER() AS total_count
+      FROM ${T_CUSTOMERS}
+      WHERE 1=1
+        ${dynamicFilters}
+      ORDER BY sort_timestamp DESC
       ${paginationClause}
     `;
 
-    const bqOptions = {
-        query: query,
+    console.log("Executing Optimized BigQuery query for Re-Active Customer Report...");
+    const [job] = await bigquery.createQueryJob({
+        query,
         params: queryParams,
-    };
+    });
 
-    const [rows] = await bigquery.query(bqOptions);
+    const [rows] = await job.getQueryResults();
+    const [metadata] = await job.getMetadata();
+
+    const queryStats = metadata?.statistics?.query || {};
+    const stats = metadata?.statistics || {};
+    const bytesScanned = parseInt(queryStats.totalBytesBilled || queryStats.totalBytesProcessed || stats.totalBytesProcessed || 0, 10);
+    const bytesProcessed = parseInt(queryStats.totalBytesProcessed || stats.totalBytesProcessed || 0, 10);
+    const billedMb = (bytesScanned / (1024 * 1024)).toFixed(4);
+    const cacheHit = queryStats.cacheHit ? "YES ($0.00 cost)" : "NO (Live Scanned from BigQuery Storage)";
+    const slotMs = queryStats.totalSlotMs || stats.totalSlotMs || "N/A";
+    const durationMs = Date.now() - startTime;
+
+    console.log("\n=================== BIGQUERY MB STATS ===================");
+    console.log(`🔥 TOTAL BYTES PROCESSED: ${(bytesProcessed / 1024).toFixed(2)} KB (${bytesProcessed} bytes)`);
+    console.log(`💳 TOTAL BYTES BILLED   : ${billedMb} MB (${bytesScanned} bytes)`);
+    console.log(`⚡ BigQuery Cache Hit    : ${cacheHit}`);
+    console.log(`⏱️ Total Slot Millis     : ${slotMs}`);
+    console.log(`⏱️ Execution Time        : ${durationMs} ms`);
+    console.log("=========================================================\n");
 
     let totalCount = 0;
     const resultList = [];
@@ -280,15 +249,15 @@ async function fetchReActiveReportBigQuery({
         if (totalCount === 0 && row.total_count) {
             totalCount = Number(row.total_count) || 0;
         }
-        if (!row.data) continue;
+        if (!row.raw_data) continue;
         try {
-            const dataObj = JSON.parse(row.data);
+            const dataObj = JSON.parse(row.raw_data);
             dataObj.id = row.document_id;
-            dataObj.CUSTOMER_ID = dataObj.CUSTOMER_ID || row.document_id;
+            dataObj.CUSTOMER_ID = dataObj.CUSTOMER_ID || row.CUSTOMER_ID || row.document_id;
 
             // Prioritize CUSTOMER_CODE over CUSTOMER_ID
-            const custCode = (dataObj.CUSTOMER_CODE || "").toString().trim();
-            const custId = (dataObj.CUSTOMER_ID || row.document_id || "").toString().trim();
+            const custCode = (dataObj.CUSTOMER_CODE || row.CUSTOMER_CODE || "").toString().trim();
+            const custId = (dataObj.CUSTOMER_ID || row.CUSTOMER_ID || row.document_id || "").toString().trim();
             dataObj.CUSTOMER_CODE_ID = custCode.length > 0 ? custCode : custId;
 
             resultList.push(dataObj);
@@ -297,31 +266,21 @@ async function fetchReActiveReportBigQuery({
         }
     }
 
-    if (rows.length === 0 && !isExport) {
-        const countQuery = `
-          SELECT COUNT(1) AS total_count
-          FROM ${T_CUSTOMERS}
-          WHERE (
-              JSON_VALUE(data, '$.CUSTOMER_NAME') IS NOT NULL OR 
-              JSON_VALUE(data, '$.CUSTOMER_ID') IS NOT NULL
-            )
-            ${dynamicFilters}
-        `;
-        const [countRows] = await bigquery.query({ query: countQuery, params: queryParams });
-        if (countRows.length > 0) {
-            totalCount = Number(countRows[0].total_count) || 0;
-        }
-    }
+    const totalPages = Math.max(1, Math.ceil(totalCount / limit));
 
-    const totalPages = Math.ceil(totalCount / limit) || 1;
-
-    return {
+    const resultPayload = {
         data: resultList,
         totalCount,
         totalPages,
         currentPage,
         pageSize: limit,
     };
+
+    setReActiveCache(cacheKey, resultPayload);
+    return resultPayload;
 }
 
 module.exports = fetchReActiveReportBigQuery;
+module.exports.fetchReActiveReportBigQuery = fetchReActiveReportBigQuery;
+module.exports.clearReActiveReportCache = clearReActiveReportCache;
+module.exports.default = fetchReActiveReportBigQuery;

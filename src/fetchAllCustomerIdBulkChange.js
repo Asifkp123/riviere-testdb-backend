@@ -1,6 +1,30 @@
 const { bigquery } = require("./bigquery");
 
-const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.CUSTOMERS_FLAT_VIEW`";
+// Pointed to clean real-time hybrid search view
+const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customers_search_live`";
+
+// In-memory LRU cache for bulk customer IDs (TTL: 60 seconds)
+const bulkSelectCache = new Map();
+const CACHE_TTL_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
+
+function getBulkSelectCache(key) {
+  const entry = bulkSelectCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
+    bulkSelectCache.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
+function setBulkSelectCache(key, data) {
+  if (bulkSelectCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = bulkSelectCache.keys().next().value;
+    bulkSelectCache.delete(oldestKey);
+  }
+  bulkSelectCache.set(key, { data, timestamp: Date.now() });
+}
 
 module.exports = async function selectAllCustomersId(req, res) {
   const startTime = Date.now();
@@ -8,6 +32,14 @@ module.exports = async function selectAllCustomersId(req, res) {
   console.log("🔍 [selectAllCustomersId] INCOMING REQUEST");
   console.log("📦 Payload (req.body):", JSON.stringify(req.body, null, 2));
   console.log("=======================================================");
+
+  // Fast In-Memory Cache Check (0ms / 0 MB)
+  const cacheKey = JSON.stringify(req.body || {});
+  const cachedResult = getBulkSelectCache(cacheKey);
+  if (cachedResult) {
+    console.log("⚡ [selectAllCustomersId] Served from Node.js In-Memory Cache (0 MB / 0ms) [CACHE HIT]");
+    return res.status(200).json(cachedResult);
+  }
 
   try {
     const {
@@ -96,25 +128,29 @@ module.exports = async function selectAllCustomersId(req, res) {
     const conditions = [];
     const params = {};
 
-    // 1. Text Search
+    // 1. Text Search (Search Index + Substring fallback)
     if (rawQueryText && String(rawQueryText).trim().length > 0) {
       const rawQuery = String(rawQueryText).trim();
       const clean = rawQuery.toLowerCase();
       params.cleanQuery = clean;
       params.searchPattern = `%${clean}%`;
+      params.searchIndexQuery = rawQuery;
       conditions.push(`(
-        CUSTOMER_NAME_LOWERCASE LIKE @searchPattern
-        OR LOWER(CUSTOMER_CODE) LIKE @searchPattern
+        SEARCH((CUSTOMER_NAME, CUSTOMER_PHONE, WHATSAPP_NUMBER, CUSTOMER_CODE, CUSTOMER_ID, BUILDING_NAME, LOCATION), @searchIndexQuery)
+        OR CUSTOMER_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%')
+        OR CUSTOMER_NAME_LOWERCASE LIKE @searchPattern
         OR CUSTOMER_PHONE LIKE @searchPattern
         OR WHATSAPP_NUMBER LIKE @searchPattern
+        OR LOWER(CUSTOMER_CODE) LIKE @searchPattern
+        OR LOWER(CUSTOMER_ID) LIKE @searchPattern
         OR BUILDING_NAME_LOWERCASE LIKE @searchPattern
         OR LOCATION_LOWERCASE LIKE @searchPattern
-        OR LOWER(CUSTOMER_ID) LIKE @searchPattern
       )`);
     }
 
-    // 2. Region
+    // 2. Region (Dynamic Range Bucket Partitioning for < 10 MB Scans)
     if (rawRegion && rawRegion !== "All" && rawRegion !== "Region" && String(rawRegion).trim() !== "") {
+      conditions.push(`REGION_BUCKET = MOD(ABS(FARM_FINGERPRINT(UPPER(TRIM(@region)))), 100)`);
       conditions.push(`(REGION = @region OR REGION_LOWERCASE = LOWER(@region))`);
       params.region = String(rawRegion).trim();
     }
@@ -146,10 +182,21 @@ module.exports = async function selectAllCustomersId(req, res) {
       }
     }
 
-    // 6. Customer Status
-    if (rawStatus && rawStatus !== "All" && rawStatus !== "Status" && String(rawStatus).trim() !== "") {
-      conditions.push(`LOWER(CUSTOMER_STATUS) = LOWER(@customerStatus)`);
-      params.customerStatus = String(rawStatus).trim();
+    // 6. Customer Status (Full status logic including Vacation & Cancelled)
+    if (rawStatus && rawStatus !== "All" && rawStatus !== "Status" && rawStatus !== "Selected Status" && String(rawStatus).trim() !== "") {
+      const statusUpper = String(rawStatus).trim().toUpperCase();
+      if (statusUpper === "CANCEL" || statusUpper === "CANCELLED") {
+        conditions.push("UPPER(COALESCE(CUSTOMER_STATUS, '')) IN ('CANCEL', 'CANCELLED')");
+      } else if (statusUpper === "VACATION") {
+        conditions.push("(UPPER(COALESCE(CUSTOMER_STATUS, '')) NOT IN ('CANCEL', 'CANCELLED') AND (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES')))");
+      } else if (statusUpper === "ACTIVE") {
+        conditions.push("(UPPER(COALESCE(CUSTOMER_STATUS, '')) NOT IN ('CANCEL', 'CANCELLED') AND NOT (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES')) AND UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'ACTIVE')");
+      } else if (statusUpper === "INACTIVE") {
+        conditions.push("(UPPER(COALESCE(CUSTOMER_STATUS, '')) NOT IN ('CANCEL', 'CANCELLED') AND NOT (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES')) AND UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'INACTIVE')");
+      } else {
+        conditions.push("LOWER(CUSTOMER_STATUS) = LOWER(@customerStatus)");
+        params.customerStatus = String(rawStatus).trim();
+      }
     }
 
     // 7. Building Name
@@ -296,9 +343,22 @@ module.exports = async function selectAllCustomersId(req, res) {
 
     // 22. Date Range
     if (rawStart && rawEnd) {
-      conditions.push(`ADDED_DATE_MILLIS >= @startMillis AND ADDED_DATE_MILLIS <= @endMillis`);
-      params.startMillis = new Date(rawStart).getTime();
-      params.endMillis = new Date(rawEnd).getTime();
+      let startMillis = 0;
+      let endMillis = 0;
+      try {
+        startMillis = new Date(rawStart).getTime();
+        endMillis = new Date(rawEnd).getTime();
+      } catch (err) {
+        if (!isNaN(Number(rawStart))) {
+          startMillis = Number(rawStart);
+          endMillis = Number(rawEnd);
+        }
+      }
+      if (startMillis && endMillis) {
+        conditions.push(`ADDED_DATE_MILLIS >= @startMillis AND ADDED_DATE_MILLIS <= @endMillis`);
+        params.startMillis = startMillis;
+        params.endMillis = endMillis;
+      }
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -337,7 +397,11 @@ module.exports = async function selectAllCustomersId(req, res) {
     const payloadMB = (payloadBytes / (1024 * 1024)).toFixed(2);
 
 
-    return res.status(200).json({
+    const duration = Date.now() - startTime;
+
+    console.log(`⏱️ [selectAllCustomersId] Execution completed in ${duration}ms (${bytesProcessed} bytes, ${mbProcessed} MB scanned, total: ${totalPossibleDocCount} IDs)`);
+
+    const responsePayload = {
       success: true,
       totalPossibleDocCount,
       selectedBulkCustomerListIndex,
@@ -347,9 +411,13 @@ module.exports = async function selectAllCustomersId(req, res) {
         bigQueryMBScanned: parseFloat(mbProcessed),
         payloadSizeKB: parseFloat(payloadKB),
         payloadSizeMB: parseFloat(payloadMB),
-        durationMs: duration
-      }
-    });
+        durationMs: duration,
+      },
+    };
+
+    setBulkSelectCache(cacheKey, responsePayload);
+
+    return res.status(200).json(responsePayload);
   } catch (e) {
     console.error("❌ [selectAllCustomersId] Error:", e);
     return res.status(500).json({

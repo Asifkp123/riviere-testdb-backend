@@ -1,0 +1,2264 @@
+[
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgPi_sJEK",
+    "index_id": "5705932755435520",
+    "last_known_usage_time": "2025-11-20 10:04:53",
+    "bytes": 203703556,
+    "size_mb": 194.267,
+    "doc_count": 1246088,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), REGION_ID (ASCENDING), ROUTE_NUMBER (ASCENDING), STATUS (ASCENDING), ADDED_BY_DATE (ASCENDING), DSR_BOTTLES (ASCENDING)",
+    "field_count": 6,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ROUTE_NUMBER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "STATUS",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "DSR_BOTTLES",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgPi_sJEK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgJiXnIYK",
+    "index_id": "5656856110301184",
+    "last_known_usage_time": "2025-08-26 10:17:31",
+    "bytes": 186250320,
+    "size_mb": 177.622,
+    "doc_count": 1246088,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), REGION_ID (ASCENDING), ADDED_BY_DATE (ASCENDING), RETURN_BOTTLES (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "RETURN_BOTTLES",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgJiXnIYK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLiKqYoK",
+    "index_id": "5674891550392320",
+    "last_known_usage_time": "2025-09-28 09:29:12",
+    "bytes": 185050423,
+    "size_mb": 176.478,
+    "doc_count": 1246088,
+    "fields_formatted": "ADDED_BY_DESIGNATION (ASCENDING), REGION_ID (ASCENDING), ROUTE_NUMBER (ASCENDING), ADDED_BY_DATE (ASCENDING), RETURN_BOTTLES (ASCENDING)",
+    "field_count": 5,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_DESIGNATION",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ROUTE_NUMBER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "RETURN_BOTTLES",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLiKqYoK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLiY0J8K",
+    "index_id": "5768594315018240",
+    "last_known_usage_time": "2025-08-12 11:56:01",
+    "bytes": 181765890,
+    "size_mb": 173.345,
+    "doc_count": 1239849,
+    "fields_formatted": "CUSTOMER_ID (ASCENDING), SECTION (ASCENDING), STATUS (ASCENDING), ADDED_BY_DATE (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "CUSTOMER_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "SECTION",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "STATUS",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLiY0J8K",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgPi4lZ0K",
+    "index_id": "5757779721584640",
+    "last_known_usage_time": "2025-10-13 12:14:16",
+    "bytes": 177223686,
+    "size_mb": 169.014,
+    "doc_count": 1246088,
+    "fields_formatted": "CUSTOMER_CATEGORY (ASCENDING), ADDED_BY_DATE (ASCENDING), ADDED_BY_ID (ASCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "CUSTOMER_CATEGORY",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgPi4lZ0K",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgJjOyooK",
+    "index_id": "5676043608260608",
+    "last_known_usage_time": "2025-08-15 08:38:17",
+    "bytes": 173718354,
+    "size_mb": 165.671,
+    "doc_count": 1246088,
+    "fields_formatted": "REGION_ID (ASCENDING), ROUTE_NUMBER (ASCENDING), ADDED_BY_DATE (ASCENDING), RETURN_BOTTLES (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ROUTE_NUMBER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "RETURN_BOTTLES",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgJjOyooK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLioiIgK",
+    "index_id": "5664969639067648",
+    "last_known_usage_time": "2025-04-25 04:05:17",
+    "bytes": 160004310,
+    "size_mb": 152.592,
+    "doc_count": 1246088,
+    "fields_formatted": "STATUS (ASCENDING), ADDED_BY_DATE (ASCENDING), DSR_BOTTLES (ASCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "STATUS",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "DSR_BOTTLES",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLioiIgK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLiY84UK",
+    "index_id": "5655447696572416",
+    "last_known_usage_time": "2025-07-03 08:56:35",
+    "bytes": 149545790,
+    "size_mb": 142.618,
+    "doc_count": 1246088,
+    "fields_formatted": "REGION_ID (ASCENDING), ROUTE_NUMBER (ASCENDING), RETURN_BOTTLES (ASCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ROUTE_NUMBER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "RETURN_BOTTLES",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLiY84UK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgNibgJYK",
+    "index_id": "5726263989764096",
+    "last_known_usage_time": "2025-09-28 09:26:45",
+    "bytes": 145040795,
+    "size_mb": 138.322,
+    "doc_count": 769996,
+    "fields_formatted": "ADDED_TYPE (ASCENDING), REGION_ID (ASCENDING), ROUTE_NUMBER (ASCENDING), STATUS (ASCENDING), ADDED_BY_DATE (DESCENDING)",
+    "field_count": 5,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_TYPE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ROUTE_NUMBER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "STATUS",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgNibgJYK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgPiojZcK",
+    "index_id": "5731112269643776",
+    "last_known_usage_time": "2025-09-28 09:17:51",
+    "bytes": 143549048,
+    "size_mb": 136.899,
+    "doc_count": 1246088,
+    "fields_formatted": "CUSTOMER_ID (ASCENDING), DSR_BOTTLES (ASCENDING)",
+    "field_count": 2,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "CUSTOMER_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "DSR_BOTTLES",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgPiojZcK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgJiWkpMK",
+    "index_id": "5713686849126400",
+    "last_known_usage_time": "2025-09-04 07:59:55",
+    "bytes": 135077506,
+    "size_mb": 128.82,
+    "doc_count": 769993,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), ADDED_BY_DATE (DESCENDING), CREDIT (DESCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "CREDIT",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgJiWkpMK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLj48YwK",
+    "index_id": "5686191072477184",
+    "last_known_usage_time": "2025-09-23 10:04:07",
+    "bytes": 134299960,
+    "size_mb": 128.078,
+    "doc_count": 769993,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), STATUS (ASCENDING), ADDED_BY_DATE (ASCENDING), CARD (ASCENDING), CASH (ASCENDING), COUPON (ASCENDING), CREDIT (ASCENDING), TOTAL_SALES_AMOUNT (ASCENDING)",
+    "field_count": 8,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "STATUS",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CARD",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CASH",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "COUPON",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CREDIT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "TOTAL_SALES_AMOUNT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLj48YwK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgJje_Z0K",
+    "index_id": "5761363133595648",
+    "last_known_usage_time": "2025-09-26 05:02:55",
+    "bytes": 134299960,
+    "size_mb": 128.078,
+    "doc_count": 769993,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), STATUS (ASCENDING), ADDED_BY_DATE (ASCENDING), CARD (ASCENDING), CASH (ASCENDING), COUPON (ASCENDING), CREDIT (ASCENDING), GRAND_TOTAL (ASCENDING)",
+    "field_count": 8,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "STATUS",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CARD",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CASH",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "COUPON",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CREDIT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "GRAND_TOTAL",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgJje_Z0K",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgNi2jo8J",
+    "index_id": "5133015994859520",
+    "last_known_usage_time": "2025-12-01 08:16:16",
+    "bytes": 133532552,
+    "size_mb": 127.347,
+    "doc_count": 770279,
+    "fields_formatted": "CREDIT_CUSTOMER (ASCENDING), REGION_ID (ASCENDING), ADDED_BY_DATE (DESCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "CREDIT_CUSTOMER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgNi2jo8J",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgJi-wYYK",
+    "index_id": "5658137889603584",
+    "last_known_usage_time": "2025-09-23 07:57:56",
+    "bytes": 126600030,
+    "size_mb": 120.735,
+    "doc_count": 769993,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), ADDED_BY_DATE (ASCENDING), CARD (ASCENDING), CASH (ASCENDING), COUPON (ASCENDING), CREDIT (ASCENDING), TOTAL_SALES_AMOUNT (ASCENDING)",
+    "field_count": 7,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CARD",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CASH",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "COUPON",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CREDIT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "TOTAL_SALES_AMOUNT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgJi-wYYK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgNj2n4IK",
+    "index_id": "5639392639057920",
+    "last_known_usage_time": "2025-10-13 12:14:16",
+    "bytes": 115563827,
+    "size_mb": 110.21,
+    "doc_count": 770279,
+    "fields_formatted": "CUSTOMER_CATEGORY (ASCENDING), ADDED_BY_DATE (ASCENDING), ADDED_BY_ID (ASCENDING), GRAND_TOTAL (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "CUSTOMER_CATEGORY",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "GRAND_TOTAL",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgNj2n4IK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgPjYko8K",
+    "index_id": "5696112581148672",
+    "last_known_usage_time": "2025-09-23 07:57:32",
+    "bytes": 115523924,
+    "size_mb": 110.172,
+    "doc_count": 769993,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), CUSTOMER_CATEGORY (ASCENDING), ADDED_BY_DATE (ASCENDING), CREDIT (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CUSTOMER_CATEGORY",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CREDIT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgPjYko8K",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLjpoZ8K",
+    "index_id": "5767001150586880",
+    "last_known_usage_time": "2025-12-16 09:07:21",
+    "bytes": 114897405,
+    "size_mb": 109.575,
+    "doc_count": 749228,
+    "fields_formatted": "REGION_ID (ASCENDING), STATUS (ASCENDING), ADDED_BY_DATE (ASCENDING), FILLED_FIVE_GALLON_BOTTLE (ASCENDING), FOC_BOTTLES (ASCENDING)",
+    "field_count": 5,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "STATUS",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "FILLED_FIVE_GALLON_BOTTLE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "FOC_BOTTLES",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLjpoZ8K",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgNib5I8K",
+    "index_id": "5698913638023168",
+    "last_known_usage_time": "2025-09-28 09:29:12",
+    "bytes": 114391151,
+    "size_mb": 109.092,
+    "doc_count": 770279,
+    "fields_formatted": "ADDED_BY_DESIGNATION (ASCENDING), REGION_ID (ASCENDING), ROUTE_NUMBER (ASCENDING), ADDED_BY_DATE (ASCENDING), FILLED_FIVE_GALLON_BOTTLE (ASCENDING)",
+    "field_count": 5,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_DESIGNATION",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ROUTE_NUMBER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "FILLED_FIVE_GALLON_BOTTLE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgNib5I8K",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLjpoZ8J",
+    "index_id": "5204051197165568",
+    "last_known_usage_time": "2025-12-16 08:09:19",
+    "bytes": 113244303,
+    "size_mb": 107.998,
+    "doc_count": 748136,
+    "fields_formatted": "REGION_ID (ASCENDING), ADDED_BY_DATE (ASCENDING), DEPOSIT_TOTAL (ASCENDING), LOST_AMOUNT (ASCENDING), TOTAL_SALES_AMOUNT (ASCENDING)",
+    "field_count": 5,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "DEPOSIT_TOTAL",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "LOST_AMOUNT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "TOTAL_SALES_AMOUNT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLjpoZ8J",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLiEipsK",
+    "index_id": "5748591578578944",
+    "last_known_usage_time": "2025-10-13 12:14:16",
+    "bytes": 109697636,
+    "size_mb": 104.616,
+    "doc_count": 770272,
+    "fields_formatted": "STATUS (ASCENDING), ADDED_BY_DATE (ASCENDING), ADDED_BY_ID (ASCENDING), COUPON (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "STATUS",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "COUPON",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLiEipsK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgPiimoIK",
+    "index_id": "5639198358896640",
+    "last_known_usage_time": "2025-11-10 08:26:43",
+    "bytes": 109660184,
+    "size_mb": 104.58,
+    "doc_count": 769993,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), STATUS (ASCENDING), ADDED_BY_DATE (ASCENDING), CREDIT (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "STATUS",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CREDIT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgPiimoIK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLjx5oUK",
+    "index_id": "5655024910729216",
+    "last_known_usage_time": "2025-11-10 08:26:43",
+    "bytes": 109660184,
+    "size_mb": 104.58,
+    "doc_count": 769993,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), STATUS (ASCENDING), ADDED_BY_DATE (ASCENDING), CASH (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "STATUS",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CASH",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLjx5oUK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgNjEupsK",
+    "index_id": "5750258092998656",
+    "last_known_usage_time": "2025-11-10 08:26:43",
+    "bytes": 109660184,
+    "size_mb": 104.58,
+    "doc_count": 769993,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), STATUS (ASCENDING), ADDED_BY_DATE (ASCENDING), CARD (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "STATUS",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CARD",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgNjEupsK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgJj26pYK",
+    "index_id": "5729930415439872",
+    "last_known_usage_time": "2025-10-16 09:09:52",
+    "bytes": 109595976,
+    "size_mb": 104.519,
+    "doc_count": 773750,
+    "fields_formatted": "PAYMENT_TYPE (CONTAINS), REGION_ID (ASCENDING), ADDED_BY_DATE (ASCENDING), CASH (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "arrayConfig": "CONTAINS",
+          "fieldPath": "PAYMENT_TYPE"
+        },
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CASH",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgJj26pYK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgPiSxZwK",
+    "index_id": "5755020741967872",
+    "last_known_usage_time": "2025-09-01 05:39:04",
+    "bytes": 108120198,
+    "size_mb": 103.111,
+    "doc_count": 769993,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), ADDED_BY_DATE (ASCENDING), CREDIT (ASCENDING), GRAND_TOTAL (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CREDIT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "GRAND_TOTAL",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgPiSxZwK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLiE1IoK",
+    "index_id": "5676367408529408",
+    "last_known_usage_time": "2025-10-13 12:14:16",
+    "bytes": 107329833,
+    "size_mb": 102.358,
+    "doc_count": 773750,
+    "fields_formatted": "PAYMENT_TYPE (CONTAINS), ADDED_BY_DATE (ASCENDING), ADDED_BY_ID (ASCENDING), CARD (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "arrayConfig": "CONTAINS",
+          "fieldPath": "PAYMENT_TYPE"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CARD",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLiE1IoK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgNiO-JMK",
+    "index_id": "5717189529174016",
+    "last_known_usage_time": "2025-10-13 12:14:16",
+    "bytes": 106584356,
+    "size_mb": 101.647,
+    "doc_count": 769993,
+    "fields_formatted": "APPROVED_CREDIT_CUSTOMER (ASCENDING), CREDIT_CUSTOMER (ASCENDING), ADDED_BY_DATE (ASCENDING), ADDED_BY_ID (ASCENDING), CREDIT (ASCENDING)",
+    "field_count": 5,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "APPROVED_CREDIT_CUSTOMER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CREDIT_CUSTOMER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CREDIT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgNiO-JMK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgOjPjZMK",
+    "index_id": "5713530519027712",
+    "last_known_usage_time": "2025-10-16 09:09:52",
+    "bytes": 104252038,
+    "size_mb": 99.422,
+    "doc_count": 770279,
+    "fields_formatted": "REGION_ID (ASCENDING), ADDED_BY_DATE (ASCENDING), GRAND_TOTAL (ASCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "GRAND_TOTAL",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgOjPjZMK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgNjGgocK",
+    "index_id": "5660373554298880",
+    "last_known_usage_time": "2025-10-28 06:33:20",
+    "bytes": 101995785,
+    "size_mb": 97.271,
+    "doc_count": 770279,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), ADDED_BY_DATE (ASCENDING), FILLED_FIVE_GALLON_BOTTLE (ASCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "FILLED_FIVE_GALLON_BOTTLE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgNjGgocK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgOjf2pEJ",
+    "index_id": "5144434467405824",
+    "last_known_usage_time": "2025-10-13 12:14:16",
+    "bytes": 101960254,
+    "size_mb": 97.237,
+    "doc_count": 769993,
+    "fields_formatted": "ADDED_BY_DATE (ASCENDING), ADDED_BY_ID (ASCENDING), CARD (ASCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CARD",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgOjf2pEJ",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLiEipsJ",
+    "index_id": "5185641625157632",
+    "last_known_usage_time": "2025-10-13 12:14:16",
+    "bytes": 101960254,
+    "size_mb": 97.237,
+    "doc_count": 769993,
+    "fields_formatted": "ADDED_BY_DATE (ASCENDING), ADDED_BY_ID (ASCENDING), TOTAL_SALES_AMOUNT (ASCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "TOTAL_SALES_AMOUNT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLiEipsJ",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgOjf2pEK",
+    "index_id": "5707384420827136",
+    "last_known_usage_time": "2025-10-13 12:14:16",
+    "bytes": 101960254,
+    "size_mb": 97.237,
+    "doc_count": 769993,
+    "fields_formatted": "ADDED_BY_DATE (ASCENDING), ADDED_BY_ID (ASCENDING), CASH (ASCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CASH",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgOjf2pEK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgNjUxZ0K",
+    "index_id": "5759436438110208",
+    "last_known_usage_time": "2025-10-13 12:14:16",
+    "bytes": 100459375,
+    "size_mb": 95.806,
+    "doc_count": 770279,
+    "fields_formatted": "APPROVED_CREDIT_CUSTOMER (ASCENDING), CREDIT_CUSTOMER (ASCENDING), ADDED_BY_DATE (ASCENDING), ADDED_BY_ID (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "APPROVED_CREDIT_CUSTOMER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CREDIT_CUSTOMER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgNjUxZ0K",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgNi2mZ4K",
+    "index_id": "5762314603069440",
+    "last_known_usage_time": "2025-12-01 08:16:16",
+    "bytes": 100402749,
+    "size_mb": 95.752,
+    "doc_count": 770279,
+    "fields_formatted": "CREDIT_CUSTOMER (ASCENDING), REGION_ID (ASCENDING), ADDED_BY_DATE (ASCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "CREDIT_CUSTOMER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgNi2mZ4K",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgOiP45kJ",
+    "index_id": "5179906602303488",
+    "last_known_usage_time": "2025-05-08 04:39:42",
+    "bytes": 96442898,
+    "size_mb": 91.975,
+    "doc_count": 773750,
+    "fields_formatted": "PAYMENT_TYPE (CONTAINS), ADDED_BY_DATE (ASCENDING), CASH (ASCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "arrayConfig": "CONTAINS",
+          "fieldPath": "PAYMENT_TYPE"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CASH",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgOiP45kJ",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgJihhZ0K",
+    "index_id": "5757223590428672",
+    "last_known_usage_time": "2025-11-22 13:27:17",
+    "bytes": 94214092,
+    "size_mb": 89.85,
+    "doc_count": 769993,
+    "fields_formatted": "ROUTE_NUMBER (ASCENDING), ADDED_BY_DATE (ASCENDING), TOTAL_SALES_AMOUNT (ASCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ROUTE_NUMBER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "TOTAL_SALES_AMOUNT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgJihhZ0K",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgNi5mJIK",
+    "index_id": "5709504490504192",
+    "last_known_usage_time": "2025-07-03 08:56:34",
+    "bytes": 92448011,
+    "size_mb": 88.165,
+    "doc_count": 770279,
+    "fields_formatted": "REGION_ID (ASCENDING), ROUTE_NUMBER (ASCENDING), FILLED_FIVE_GALLON_BOTTLE (ASCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ROUTE_NUMBER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "FILLED_FIVE_GALLON_BOTTLE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgNi5mJIK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgOiP45kK",
+    "index_id": "5742856555724800",
+    "last_known_usage_time": "2025-05-08 04:39:42",
+    "bytes": 91158223,
+    "size_mb": 86.935,
+    "doc_count": 770279,
+    "fields_formatted": "ADDED_BY_DATE (ASCENDING), GRAND_TOTAL (ASCENDING)",
+    "field_count": 2,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "GRAND_TOTAL",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgOiP45kK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgPiw3ZgK",
+    "index_id": "5738261242707968",
+    "last_known_usage_time": "2025-05-08 04:39:42",
+    "bytes": 91126720,
+    "size_mb": 86.905,
+    "doc_count": 769993,
+    "fields_formatted": "ADDED_BY_DATE (ASCENDING), CREDIT (ASCENDING)",
+    "field_count": 2,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CREDIT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgPiw3ZgK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgNi0mIoK",
+    "index_id": "5674318776238080",
+    "last_known_usage_time": "2025-12-03 04:38:54",
+    "bytes": 18627170,
+    "size_mb": 17.764,
+    "doc_count": 109738,
+    "fields_formatted": "CREDIT_CUSTOMER (ASCENDING), SETTLED_BY (ASCENDING), ADDED_BY_DATE (DESCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "CREDIT_CUSTOMER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "SETTLED_BY",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgNi0mIoK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgNiO3ZcK",
+    "index_id": "5733854002282496",
+    "last_known_usage_time": "2025-10-27 08:17:04",
+    "bytes": 15112761,
+    "size_mb": 14.413,
+    "doc_count": 109696,
+    "fields_formatted": "PAYMENT_TYPE (CONTAINS), SETTLED_BY (ASCENDING), ADDED_BY_DATE (ASCENDING), CREDIT (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "arrayConfig": "CONTAINS",
+          "fieldPath": "PAYMENT_TYPE"
+        },
+        {
+          "fieldPath": "SETTLED_BY",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CREDIT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgNiO3ZcK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgJihoJkK",
+    "index_id": "5740559117320192",
+    "last_known_usage_time": "2025-12-03 04:38:41",
+    "bytes": 14454227,
+    "size_mb": 13.785,
+    "doc_count": 109729,
+    "fields_formatted": "SETTLED_BY (ASCENDING), ADDED_BY_DATE (ASCENDING), TOTAL_SALES_AMOUNT (ASCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "SETTLED_BY",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "TOTAL_SALES_AMOUNT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgJihoJkK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLix4JsK",
+    "index_id": "5751558595674112",
+    "last_known_usage_time": "2025-09-03 10:35:37",
+    "bytes": 8181489,
+    "size_mb": 7.802,
+    "doc_count": 47444,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), AGREEMENT_TYPE (ASCENDING), ADDED_BY_DATE (DESCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "AGREEMENT_TYPE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "DESCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLix4JsK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLj4mJkK",
+    "index_id": "5740307660406784",
+    "last_known_usage_time": "2025-09-01 05:34:54",
+    "bytes": 7581356,
+    "size_mb": 7.23,
+    "doc_count": 47447,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), CUSTOMER_CATEGORY (ASCENDING), STATUS (ASCENDING), ADDED_BY_DATE (ASCENDING), TOTAL_PRICE (ASCENDING)",
+    "field_count": 5,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "CUSTOMER_CATEGORY",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "STATUS",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "TOTAL_PRICE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLj4mJkK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgOjPvIwK",
+    "index_id": "5684359101153280",
+    "last_known_usage_time": "2025-08-11 09:56:05",
+    "bytes": 6991542,
+    "size_mb": 6.668,
+    "doc_count": 47444,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), AGREEMENT_TYPE (ASCENDING), STATUS (ASCENDING), ADDED_BY_DATE (ASCENDING), TOTAL_PRICE (ASCENDING)",
+    "field_count": 5,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "AGREEMENT_TYPE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "STATUS",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "TOTAL_PRICE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgOjPvIwK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLj4u4IJ",
+    "index_id": "5077405228072960",
+    "last_known_usage_time": "2025-10-02 12:28:25",
+    "bytes": 6951523,
+    "size_mb": 6.629,
+    "doc_count": 41205,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), AGREEMENT_TYPE (ASCENDING), REGION_ID (ASCENDING), ROUTE_NUMBER (ASCENDING), SECTION (ASCENDING), ADDED_BY_DATE (ASCENDING), FILLED_FIVE_GALLON_BOTTLE (ASCENDING)",
+    "field_count": 7,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "AGREEMENT_TYPE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ROUTE_NUMBER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "SECTION",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "FILLED_FIVE_GALLON_BOTTLE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLj4u4IJ",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgJj2kJoJ",
+    "index_id": "5181480271609856",
+    "last_known_usage_time": "2025-10-16 09:09:52",
+    "bytes": 6656778,
+    "size_mb": 6.348,
+    "doc_count": 47444,
+    "fields_formatted": "AGREEMENT_TYPE (ASCENDING), REGION_ID (ASCENDING), ADDED_BY_DATE (ASCENDING), TOTAL_PRICE (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "AGREEMENT_TYPE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "TOTAL_PRICE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgJj2kJoJ",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgPi9o4UK",
+    "index_id": "5652708983832576",
+    "last_known_usage_time": "2025-10-02 12:28:26",
+    "bytes": 6621883,
+    "size_mb": 6.315,
+    "doc_count": 41205,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), AGREEMENT_TYPE (ASCENDING), REGION_ID (ASCENDING), ROUTE_NUMBER (ASCENDING), SECTION (ASCENDING), ADDED_BY_DATE (ASCENDING)",
+    "field_count": 6,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "AGREEMENT_TYPE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ROUTE_NUMBER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "SECTION",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgPi9o4UK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLizkYAK",
+    "index_id": "5630097457414144",
+    "last_known_usage_time": "2025-10-13 12:14:16",
+    "bytes": 6137550,
+    "size_mb": 5.853,
+    "doc_count": 47444,
+    "fields_formatted": "AGREEMENT_TYPE (ASCENDING), ADDED_BY_DATE (ASCENDING), ADDED_BY_ID (ASCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "AGREEMENT_TYPE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLizkYAK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgNiZuIYK",
+    "index_id": "5657818854064128",
+    "last_known_usage_time": "2025-11-11 06:06:59",
+    "bytes": 6137550,
+    "size_mb": 5.853,
+    "doc_count": 47444,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), ADDED_BY_DATE (ASCENDING), AGREEMENT_TYPE (ASCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "AGREEMENT_TYPE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgNiZuIYK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLiLuoYK",
+    "index_id": "5657883748335616",
+    "last_known_usage_time": "2025-12-31 10:56:57",
+    "bytes": 3922332,
+    "size_mb": 3.741,
+    "doc_count": 26327,
+    "fields_formatted": "REGION_ID (ASCENDING), ROUTE_NUMBER (ASCENDING), STATUS (ASCENDING), ADDED_BY_DATE (ASCENDING), RETURN_AMOUNT (ASCENDING)",
+    "field_count": 5,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ROUTE_NUMBER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "STATUS",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "RETURN_AMOUNT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLiLuoYK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLj4goQK",
+    "index_id": "5647192769429504",
+    "last_known_usage_time": "2025-12-31 13:49:02",
+    "bytes": 3737646,
+    "size_mb": 3.564,
+    "doc_count": 26327,
+    "fields_formatted": "ADDED_BY_ID (ASCENDING), STATUS (ASCENDING), ADDED_BY_DATE (ASCENDING), RETURN_AMOUNT (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "STATUS",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "RETURN_AMOUNT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLj4goQK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgLi4z4gK",
+    "index_id": "5667413475459072",
+    "last_known_usage_time": "2025-10-07 05:22:17",
+    "bytes": 3667471,
+    "size_mb": 3.498,
+    "doc_count": 25909,
+    "fields_formatted": "AGREEMENT_TYPE (ASCENDING), REGION_ID (ASCENDING), ADDED_BY_DATE (ASCENDING), LOST_AMOUNT (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "AGREEMENT_TYPE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "LOST_AMOUNT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgLi4z4gK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgPjSpocK",
+    "index_id": "5661613793214464",
+    "last_known_usage_time": "2025-10-13 12:14:16",
+    "bytes": 3591523,
+    "size_mb": 3.425,
+    "doc_count": 25909,
+    "fields_formatted": "AGREEMENT_TYPE (ASCENDING), ADDED_BY_DATE (ASCENDING), ADDED_BY_ID (ASCENDING), LOST_AMOUNT (ASCENDING)",
+    "field_count": 4,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "AGREEMENT_TYPE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "LOST_AMOUNT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgPjSpocK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgPi_2pkL",
+    "index_id": "6305510189957120",
+    "last_known_usage_time": "2025-10-14 06:32:28",
+    "bytes": 3227354,
+    "size_mb": 3.078,
+    "doc_count": 25909,
+    "fields_formatted": "AGREEMENT_TYPE (ASCENDING), ADDED_BY_DATE (ASCENDING), LOST_AMOUNT (ASCENDING)",
+    "field_count": 3,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "AGREEMENT_TYPE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_BY_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "LOST_AMOUNT",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgPi_2pkL",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgPjo8pAK",
+    "index_id": "5703813457510400",
+    "last_known_usage_time": "2025-08-04 13:18:21",
+    "bytes": 2871443,
+    "size_mb": 2.738,
+    "doc_count": 21249,
+    "fields_formatted": "BILL_TYPE (ASCENDING), REGION_ID (ASCENDING), ROUTE_NUMBER (ASCENDING), STATUS (ASCENDING), ADDED_DATE (ASCENDING)",
+    "field_count": 5,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "BILL_TYPE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "REGION_ID",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ROUTE_NUMBER",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "STATUS",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgPjo8pAK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  },
+  {
+    "collection": "BILLS",
+    "alphanumeric_id": "CICAgJj-3YUK",
+    "index_id": "5654719095635968",
+    "last_known_usage_time": "2025-10-04 08:19:53",
+    "bytes": 2369249,
+    "size_mb": 2.259,
+    "doc_count": 21270,
+    "fields_formatted": "REGION (ASCENDING), ADDED_DATE (ASCENDING)",
+    "field_count": 2,
+    "raw_index": {
+      "density": "SPARSE_ALL",
+      "fields": [
+        {
+          "fieldPath": "REGION",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ADDED_DATE",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "name": "projects/riviere-a1ff4/databases/(default)/collectionGroups/BILLS/indexes/CICAgJj-3YUK",
+      "queryScope": "COLLECTION",
+      "state": "READY"
+    }
+  }
+]
