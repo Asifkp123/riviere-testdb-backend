@@ -69,6 +69,8 @@ async function fetchCouponSalesForBM({ startDate, endDate, regionId }) {
 
         const customerPhone = (data["CUSTOMER_PHONE"]?.toString() || "").trim();
         const customerName = data["CUSTOMER_NAME"] || "Unknown";
+        const customerCode = (data["CUSTOMER_CODE"] || data["CUSTOMER_NUMBER"] || data["CUST_CODE"] || data["customerCode"] || "").toString().trim();
+        const customerId = (data["CUSTOMER_ID"] || "").toString().trim();
 
         let saleDateStr = new Date().toISOString();
         if (data["ADDED_BY_DATE"]) {
@@ -99,6 +101,8 @@ async function fetchCouponSalesForBM({ startDate, endDate, regionId }) {
             const billDetail = {
                 customerName,
                 customerPhone,
+                customerCode: customerCode || customerId,
+                customerId,
                 quantity: redeemedCount,
                 totalPrice: lineTotal,
                 time: saleDateStr,

@@ -79,6 +79,10 @@ async function fetchCouponReportsFM({ startDate, endDate, regionID, from, staffI
     query = query.select(
         "CUSTOMER_PHONE",
         "CUSTOMER_NAME",
+        "CUSTOMER_CODE",
+        "CUSTOMER_NUMBER",
+        "CUST_CODE",
+        "CUSTOMER_ID",
         "ADDED_BY_DATE",
         "COUPON_DETAILS",
         "BILL_ID"
@@ -103,6 +107,8 @@ async function fetchCouponReportsFM({ startDate, endDate, regionID, from, staffI
 
         const customerPhone = (data.CUSTOMER_PHONE ?? "").toString().trim();
         const customerName = data.CUSTOMER_NAME ?? "Unknown";
+        const customerCode = (data.CUSTOMER_CODE ?? data.CUSTOMER_NUMBER ?? data.CUST_CODE ?? data.customerCode ?? data.customer_code ?? "").toString().trim();
+        const customerId = (data.CUSTOMER_ID ?? data.customerId ?? "").toString().trim();
 
         // Resolve sale date
         let saleDate = new Date();
@@ -137,8 +143,11 @@ async function fetchCouponReportsFM({ startDate, endDate, regionID, from, staffI
 
             // ✅ Create bill detail for this coupon entry
             const billDetail = {
+                billId:        (data.BILL_ID ?? "").toString().trim(),
                 customerName:  customerName,
                 customerPhone: customerPhone,
+                customerCode:  customerCode || customerId,
+                customerId:    customerId,
                 quantity:      redeemedCount,
                 totalPrice:    lineTotal,
                 time:          saleDate,

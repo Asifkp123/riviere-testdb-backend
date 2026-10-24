@@ -292,6 +292,7 @@ async function fetchCustomersCreditDash({
             route: data.ROUTE_NUMBER || "",
             "customer phone": data.CUSTOMER_PHONE || "",
             "customer id": data.CUSTOMER_ID || "",
+            "customer code": data.CUSTOMER_CODE || data.CUSTOMER_NUMBER || data.CUST_CODE || "",
             "by cash": data.CASH ?? 0,
             "by card": data.CARD ?? 0,
             totalAmount: grandTotalAmount,

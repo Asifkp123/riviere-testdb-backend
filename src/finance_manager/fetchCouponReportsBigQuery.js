@@ -123,6 +123,8 @@ async function fetchCouponReportsBigQuery({ startDate, endDate, regionID, from, 
 
         const customerPhone = (data.CUSTOMER_PHONE ?? "").toString().trim();
         const customerName = data.CUSTOMER_NAME ?? "Unknown";
+        const customerCode = (data.CUSTOMER_CODE ?? data.CUSTOMER_NUMBER ?? data.CUST_CODE ?? data.customerCode ?? data.customer_code ?? "").toString().trim();
+        const customerId = (data.CUSTOMER_ID ?? data.customerId ?? "").toString().trim();
 
         // Resolve sale date
         let saleDate = new Date();
@@ -158,8 +160,11 @@ async function fetchCouponReportsBigQuery({ startDate, endDate, regionID, from, 
 
             // ✅ Create bill detail for this coupon entry
             const billDetail = {
+                billId:        (data.BILL_ID ?? "").toString().trim(),
                 customerName:  customerName,
                 customerPhone: customerPhone,
+                customerCode:  customerCode || customerId,
+                customerId:    customerId,
                 quantity:      redeemedCount,
                 totalPrice:    lineTotal,
                 time:          saleDate,

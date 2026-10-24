@@ -143,6 +143,8 @@ async function fetchCouponReportsByRouteHeadCashier({
                 const billDetail = {
                     customerName: data.CUSTOMER_NAME || "Unknown",
                     customerPhone: customerPhone,
+                    customerCode: data.CUSTOMER_CODE || data.CUSTOMER_NUMBER || data.CUST_CODE || data.CUSTOMER_ID || "",
+                    customerId: data.CUSTOMER_ID || "",
                     quantity: redeemedCount,
                     totalPrice: lineTotal,
                     time: saleDate,

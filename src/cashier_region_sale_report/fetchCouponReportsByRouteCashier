@@ -72,6 +72,10 @@ async function fetchCouponReportsByRouteCashier(params) {
         "CUSTOMER_PHONE",
         "ADDED_BY_DATE",
         "CUSTOMER_NAME",
+        "CUSTOMER_CODE",
+        "CUSTOMER_NUMBER",
+        "CUST_CODE",
+        "CUSTOMER_ID",
         "COUPON_DETAILS",
         "BILL_ID",
         "ROUTE_NUMBER"
@@ -121,6 +125,8 @@ async function fetchCouponReportsByRouteCashier(params) {
                     const billDetail = {
                         customerName: data.CUSTOMER_NAME ?? "Unknown",
                         customerPhone: customerPhone,
+                        customerCode: (data.CUSTOMER_CODE ?? data.CUSTOMER_NUMBER ?? data.CUST_CODE ?? data.CUSTOMER_ID ?? "").toString().trim(),
+                        customerId: (data.CUSTOMER_ID ?? "").toString().trim(),
                         quantity: redeemedCount,
                         totalPrice: lineTotal,
                         time: saleDate
