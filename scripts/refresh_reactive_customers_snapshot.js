@@ -12,7 +12,7 @@ async function refreshReactiveCustomersSnapshot() {
   // 2. Create new clustered snapshot from changelog up to cutoff
   console.log("\n📦 Step 1: Baking latest deduplicated re-active customers into `reactive_customers_snapshot_refreshed`...");
   const createSql = `
-    CREATE OR REPLACE TABLE \`${BQ_PROJECT}.CUSTOMERS.reactive_customers_snapshot_refreshed\`
+    CREATE OR REPLACE TABLE \`${BQ_PROJECT}.CUSTOMERS.reactive_customers_snapshot\`
     CLUSTER BY REGION, ROUTE_NUMBER
     AS
     WITH latest_docs AS (
@@ -80,23 +80,8 @@ async function refreshReactiveCustomersSnapshot() {
   const [j1] = await bigquery.createQueryJob({ query: createSql });
   await j1.getQueryResults();
 
-  const [meta] = await bigquery.dataset("CUSTOMERS").table("reactive_customers_snapshot_refreshed").getMetadata();
-  console.log(`✅ reactive_customers_snapshot_refreshed created with ${meta.numRows} verified reactive customers!`);
-
-  // 3. Atomically replace base table
-  console.log("\n🔄 Step 2: Atomically replacing `reactive_customers_snapshot` with fresh clustered table...");
-  const swapSql = `
-    CREATE OR REPLACE TABLE \`${BQ_PROJECT}.CUSTOMERS.reactive_customers_snapshot\`
-    CLUSTER BY REGION, ROUTE_NUMBER
-    AS
-    SELECT * FROM \`${BQ_PROJECT}.CUSTOMERS.reactive_customers_snapshot_refreshed\`;
-  `;
-  const [j2] = await bigquery.createQueryJob({ query: swapSql });
-  await j2.getQueryResults();
-
-  // Clean up temp refreshed table
-  await bigquery.dataset("CUSTOMERS").table("reactive_customers_snapshot_refreshed").delete();
-  console.log("✅ `reactive_customers_snapshot` successfully replaced!");
+  const [meta] = await bigquery.dataset("CUSTOMERS").table("reactive_customers_snapshot").getMetadata();
+  console.log(`✅ reactive_customers_snapshot updated with ${meta.numRows} verified reactive customers!`);
 
   // 4. Create BigQuery Search Index
   console.log("\n🔍 Step 3: Re-applying Search Index `reactive_customers_search_idx`...");
