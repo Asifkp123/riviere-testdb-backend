@@ -51,6 +51,7 @@ const {
   initStartupMasterCatchup,
   executeSequentialSnapshots,
 } = require("./cron/masterSnapshotRunner");
+const { executeEffectiveDateNotificationDispatch } = require("./cron/effectiveDateNotificationCron");
 
 // Run automated stale snapshot audit & catch-up for all 12 tables (low cost: only refreshes > 24h stale)
 initStartupMasterCatchup();
@@ -3273,6 +3274,16 @@ app.post("/api/admin/refresh-cancelled-dsr-snapshot", async (req, res) => {
     res.status(200).json(result);
   } catch (error) {
     console.error("Error refreshing cancelled DSR snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/trigger-effective-date-notifications", async (req, res) => {
+  try {
+    const result = await executeEffectiveDateNotificationDispatch("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error dispatching effective date notifications:", error);
     res.status(500).json({ success: false, error: error.message });
   }
 });
