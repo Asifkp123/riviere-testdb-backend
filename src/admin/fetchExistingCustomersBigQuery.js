@@ -133,7 +133,8 @@ async function fetchExistingCustomersBigQuery(params = {}) {
   const conditions = [];
   const queryParams = {};
 
-  // Base Condition: Existing customers are those that are not cancelled (ACTIVE, INACTIVE, VACATION)
+  // Base Condition: Only existing customers (EXISTING_CUSTOMER = 'YES' or CALL_TYPE = 'EXISTING CUSTOMER')
+  conditions.push("(UPPER(COALESCE(EXISTING_CUSTOMER, '')) = 'YES' OR UPPER(COALESCE(CALL_TYPE, '')) = 'EXISTING CUSTOMER')");
   conditions.push("UPPER(COALESCE(CUSTOMER_STATUS, '')) NOT IN ('CANCEL', 'CANCELLED')");
 
   // 1. Text Search (Search Index + Substring fallback)
@@ -449,6 +450,8 @@ async function fetchExistingCustomersBigQuery(params = {}) {
       COALESCE(NULLIF(SALES_MAN, ''), NULLIF(ADDED_BY_NAME, ''), '') AS SALES_MAN,
       COALESCE(NULLIF(SALES_EXECUTIVE, ''), NULLIF(ADDED_BY_NAME, ''), '') AS SALES_EXECUTIVE,
       COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) AS ADDED_DATE,
+      EXISTING_CUSTOMER,
+      CALL_TYPE,
       COUNT(1) OVER() AS TOTAL_RECORDS_COUNT
     FROM ${VIEW_REF}
     ${whereClause}
