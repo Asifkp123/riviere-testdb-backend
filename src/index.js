@@ -20,6 +20,7 @@ const { generateDepositReportExcel } = require('./admin/adminDepositReportExcel'
 const { searchCustomersBigQuery } = require('./admin/adminCustomerController');
 const { customersAdvancedSearch } = require('./salesMan/customersAdvancedSearchController');
 const { searchCustomersCustomerCareBigQuery } = require('./admin/customerCareCustomerController');
+const { searchCustomerCareAdvBigQuery } = require('./customer_care/customer_care_customers_adv_search');
 const { searchStaffBigQuery } = require('./admin/adminStaffController');
 const express = require("express");
 const path = require("path");
@@ -46,6 +47,14 @@ const { executePriceRequestSnapshotRefresh } = require("./cron/priceRequestSnaps
 const { executeFocRequestSnapshotRefresh } = require("./cron/focRequestSnapshotCron");
 const { executeCancelledDsrSnapshotRefresh } = require("./cron/cancelledDsrSnapshotCron");
 const { executeReactiveCustomersSnapshotRefresh } = require("./cron/reactiveCustomersSnapshotCron");
+const {
+  initStartupMasterCatchup,
+  executeSequentialSnapshots,
+} = require("./cron/masterSnapshotRunner");
+const { executeEffectiveDateNotificationDispatch } = require("./cron/effectiveDateNotificationCron");
+
+// Run automated stale snapshot audit & catch-up for all 12 tables (low cost: only refreshes > 24h stale)
+initStartupMasterCatchup();
 
 const todayDeliveryOverview = require("./today_delivery_overview");
 const todayDeliveryOverviewGM = require("./today_delivery_overview_gm");
@@ -335,10 +344,33 @@ app.post("/api/admin/search-customers-bigquery", (req, res) => searchCustomersBi
 app.post("/api/search-customers-bigquery", (req, res) => searchCustomersBigQuery(req, res));
 app.post("/api/salesman/search-customers-bigquery", (req, res) => searchCustomersBigQuery(req, res));
 app.post("/api/customer-care/search-customers-bigquery", (req, res) => searchCustomersCustomerCareBigQuery(req, res));
+app.post("/api/customer-care/customers-adv-search-bigquery", (req, res) => searchCustomerCareAdvBigQuery(req, res));
+app.post("/api/customer-care/customer-care-customers-adv-search", (req, res) => searchCustomerCareAdvBigQuery(req, res));
 app.post("/api/select-all-customers-id", (req, res) => selectAllCustomersId(req, res));
 app.post("/api/coupon-customers/initial", (req, res) => fetchInitialCouponCustomers(req, res)); // ADD THIS LINE
 app.post("/api/coupon-customers/page", (req, res) => fetchCouponCustomerAtPage(req, res)); // ADD THIS LINE
 app.get("/api/health", (req, res) => res.status(200).json({ status: "ok" }));
+
+// Master Cron Endpoint to trigger all snapshots sequentially (For Cloud Scheduler / Manual Trigger)
+app.all("/api/cron/refresh-all-snapshots", async (req, res) => {
+  const force = req.query.force === "true" || req.body?.force === true;
+  const key = req.query.key || req.body?.key;
+  const forceKeys = key ? key.split(",").map((k) => k.trim()) : [];
+
+  console.log(`📡 [HTTP CRON TRIGGER] Received request to refresh snapshots (force=${force}, keys=${forceKeys.join(",") || "ALL"})`);
+
+  try {
+    const result = await executeSequentialSnapshots({
+      onlyStale: !force,
+      forceKeys,
+      triggerType: "HTTP_TRIGGER",
+    });
+
+    res.status(result.success ? 200 : 500).json(result);
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
 app.use("/api/customers", customerRoutes);   // GET /api/customers/report
 // GET /api/customers/report/excel
 app.use("/api/agreements", agreementRoutes);  // GET /api/agreements/report
@@ -3244,6 +3276,16 @@ app.post("/api/admin/refresh-cancelled-dsr-snapshot", async (req, res) => {
     res.status(200).json(result);
   } catch (error) {
     console.error("Error refreshing cancelled DSR snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/trigger-effective-date-notifications", async (req, res) => {
+  try {
+    const result = await executeEffectiveDateNotificationDispatch("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error dispatching effective date notifications:", error);
     res.status(500).json({ success: false, error: error.message });
   }
 });
