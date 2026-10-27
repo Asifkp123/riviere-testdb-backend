@@ -51,6 +51,7 @@ const {
   initStartupMasterCatchup,
   executeSequentialSnapshots,
 } = require("./cron/masterSnapshotRunner");
+const { executeEffectiveDateNotificationDispatch } = require("./cron/effectiveDateNotificationCron");
 
 // Run automated stale snapshot audit & catch-up for all 12 tables (low cost: only refreshes > 24h stale)
 initStartupMasterCatchup();
@@ -200,6 +201,7 @@ const getDriverStockHome = require("./salesMan/getDriverStockHome");
 const fetchServiceAgreementsForSalesMan = require("./salesMan/fetchServiceAgreementsForSalesMan");
 const decrementInStockBigquery = require("./decrementInStockBigquery");
 const couponSaleStockModule = require("./CouponNewLogic/couponSaleStock");
+const updateFiveGallonStockBigquery = require("./updateFiveGallonStockBigquery");
 console.log("couponSaleStock module keys:", Object.keys(couponSaleStockModule));
 const couponSaleStock =
   typeof couponSaleStockModule === "function"
@@ -241,6 +243,7 @@ app.use((req, res, next) => {
   next();
 });
 app.post("/api/decrement-in-stocks-bigquery", decrementInStockBigquery);
+app.post("/api/update-five-gallon-stock-bigquery", updateFiveGallonStockBigquery);
 app.post("/api/fetch-cashier-settlement-report", fetchCashierSettlementReport);
 app.post("/api/fetch-credit-settlement-report", fetchCreditSettlementGm);
 app.post("/api/increment-receiver-stock-driver-test", incrementReceiverStockDriverTest);
@@ -3273,6 +3276,16 @@ app.post("/api/admin/refresh-cancelled-dsr-snapshot", async (req, res) => {
     res.status(200).json(result);
   } catch (error) {
     console.error("Error refreshing cancelled DSR snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/trigger-effective-date-notifications", async (req, res) => {
+  try {
+    const result = await executeEffectiveDateNotificationDispatch("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error dispatching effective date notifications:", error);
     res.status(500).json({ success: false, error: error.message });
   }
 });
