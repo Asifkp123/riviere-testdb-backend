@@ -97,8 +97,7 @@ async function updateCustomersSearchLive() {
         2 AS priority,
         ROW_NUMBER() OVER(PARTITION BY document_name ORDER BY timestamp DESC) as rn
       FROM \`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_changelog\`
-      WHERE added_date >= DATE(TIMESTAMP '2026-10-14 10:19:39 UTC')
-        AND timestamp >= TIMESTAMP '2026-10-14 10:19:39 UTC'
+      WHERE timestamp >= TIMESTAMP '2026-10-14 10:19:39 UTC'
     ),
     recent_live AS (
       SELECT * EXCEPT(rn) FROM recent_changelog_latest WHERE rn = 1
