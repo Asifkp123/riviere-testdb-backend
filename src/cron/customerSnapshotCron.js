@@ -6,11 +6,11 @@ const { clearCustomerCareAdvSearchCache } = require("../customer_care/customer_c
 let isRefreshInProgress = false;
 
 /**
- * Daily Customer Snapshot Auto-Refresh Cron Job
- * Schedule: 03:00 PM (15:00) every day - right before heavy evening searches
+ * Customer Snapshot Auto-Refresh Cron Job
+ * Schedule: 03:00 AM & 03:00 PM (every 12 hours) to keep changelog delta minimal and queries lightning fast
  * Timezone: Asia/Dubai (Gulf Standard Time / UAE Time)
  */
-const CRON_SCHEDULE = "0 15 * * *"; // 15:00 = 03:00 PM UAE Time
+const CRON_SCHEDULE = "0 3,15 * * *"; // 03:00 AM & 03:00 PM UAE Time
 const TIMEZONE = "Asia/Dubai";
 
 async function executeCustomerSnapshotRefresh(triggerType = "SCHEDULED_CRON") {
@@ -66,8 +66,8 @@ async function checkAndCatchUpIfStale() {
       const cutoffTime = new Date(match[1]).getTime();
       const ageHours = (Date.now() - cutoffTime) / (1000 * 60 * 60);
       console.log(`🔍 [CRON CATCHUP CHECK] Current customer snapshot cutoff is ${ageHours.toFixed(1)} hours old (${match[1]})`);
-      if (ageHours >= 24) {
-        console.log(`⚠️ [CRON CATCHUP CHECK] Snapshot is ${ageHours.toFixed(1)}h old (> 24h)! Triggering automatic catchup refresh...`);
+      if (ageHours >= 12) {
+        console.log(`⚠️ [CRON CATCHUP CHECK] Snapshot is ${ageHours.toFixed(1)}h old (> 12h)! Triggering automatic catchup refresh...`);
         executeCustomerSnapshotRefresh("STARTUP_STALE_CATCHUP");
       } else {
         console.log(`✅ [CRON CATCHUP CHECK] Snapshot is fresh (${ageHours.toFixed(1)}h old). No catchup needed.`);
