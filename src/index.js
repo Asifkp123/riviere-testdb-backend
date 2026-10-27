@@ -192,6 +192,7 @@ const getDriverStockHome = require("./salesMan/getDriverStockHome");
 const fetchServiceAgreementsForSalesMan = require("./salesMan/fetchServiceAgreementsForSalesMan");
 const decrementInStockBigquery = require("./decrementInStockBigquery");
 const couponSaleStockModule = require("./CouponNewLogic/couponSaleStock");
+const updateFiveGallonStockBigquery = require("./updateFiveGallonStockBigquery");
 console.log("couponSaleStock module keys:", Object.keys(couponSaleStockModule));
 const couponSaleStock =
   typeof couponSaleStockModule === "function"
@@ -233,6 +234,7 @@ app.use((req, res, next) => {
   next();
 });
 app.post("/api/decrement-in-stocks-bigquery", decrementInStockBigquery);
+app.post("/api/update-five-gallon-stock-bigquery", updateFiveGallonStockBigquery);
 app.post("/api/fetch-cashier-settlement-report", fetchCashierSettlementReport);
 app.post("/api/fetch-credit-settlement-report", fetchCreditSettlementGm);
 app.post("/api/increment-receiver-stock-driver-test", incrementReceiverStockDriverTest);

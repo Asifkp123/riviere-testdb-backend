@@ -11,18 +11,24 @@ const T = (dataset, table) => `\`${BQ_PROJECT}.${dataset}.${table}\``;
 // false = same writes as original code.
 const DRY_RUN = false;
 
+// !! Staff coupon-stock collection (Firestore -> BigQuery extension table: coupon_stocks_raw_changelog).
+// !! CHECK the dataset name in BigQuery Explorer: riviere-a1ff4.COUPON_STOCKS.coupon_stocks_raw_changelog
+const COUPON_DATASET = "COUPON_STOCKS";
+
 // REAL tables. STOCK_TRANSFER / BILLS / MARK_DAMAGE are partitioned by DATE(timestamp).
 const TBL_NAME = {
   STOCKS: "STOCKS_raw_changelog",
   ST: "STOCK_TRANSFER_raw_changelog",
   BILLS: "BILLS_raw_changelog",
   MD: "MARK_DAMAGE_raw_changelog",
+  CPN: "coupon_stocks_raw_changelog",
 };
 const TBL = {
   STOCKS: T("STOCKS", TBL_NAME.STOCKS),
   ST: T("STOCK_TRANSFER", TBL_NAME.ST),
   BILLS: T("BILLS", TBL_NAME.BILLS),
   MD: T("MARK_DAMAGE", TBL_NAME.MD),
+  CPN: T(COUPON_DATASET, TBL_NAME.CPN),
 };
 
 const MB = 1024 * 1024;
@@ -87,8 +93,8 @@ function safeParse(value) {
   return value;
 }
 
-module.exports = async function decrementInStock(req, res) {
-  console.log("🔥 API HIT decrementInStock v3 (Q11/Q12/Q15 cluster-only, no NULL)");
+module.exports = async function decrementInStockBigquery(req, res) {
+  console.log("🔥 API HIT decrementInStockBigquery v5 (Q0 Firestore doc, coupon stock from coupon_stocks PENDING_COUPONS)");
   try {
     const { routeId, regionId, routeNumber, billId, userId, customerData, billDate } = req.body;
 
@@ -124,14 +130,15 @@ module.exports = async function decrementInStock(req, res) {
       return res.status(400).json({ error: "Missing required fields" });
     }
 
-    console.log(`--- DEBUG: decrementInStocks | Route: ${routeNumber} | User: ${userId} ---`);
+    console.log(`--- DEBUG: decrementInStockBigquery | Route: ${routeNumber} | User: ${userId} ---`);
 
     const scanLog = [];
     const { runQuery, runAggregate, runQueryParsed } = makeRunners(scanLog);
 
     const futures = await Promise.all([
       // Q0: STOCKS (live table, unchanged)
-           (async () => {
+      // Q0: read the ONE STOCKS document straight from Firestore (no BigQuery scan, always latest).
+      (async () => {
         console.log("READ START | Q0 STOCKS | FIRESTORE STOCKS/" + routeId);
         const snap = await db.collection("STOCKS").doc(routeId).get();
         const docData = snap.exists ? snap.data() : null;
@@ -308,32 +315,39 @@ module.exports = async function decrementInStock(req, res) {
         { designations2: ["STRING"] }
       ),
 
-      // Q11: Coupon transfers LOADING (no date filter in original - logic unchanged)
-      runQueryParsed(
-        "Q11 STOCK_TRANSFER Coupon LOADING",
-        TBL_NAME.ST,
-        `SELECT data FROM ${TBL.ST}
-         WHERE TRANSFER_TO_STAFF_ID = @userId
-         AND TRANSFER_TYPE = 'COUPON_TRANSFER'
-         AND operation != 'DELETE'
-         AND JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @userId
-         AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'COUPON_TRANSFER'
-         AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
-         AND JSON_VALUE(data, '$.TYPE') = 'LOADING'`,
-        { userId }
-      ),
+      // Q11: staff coupon-stock document (replaces old Q11 / Q12 / Q15).
+      //   step 1 -> latest doc of this staff for TODAY (STOCK_DATE = today) from today's partition only
+      //   step 2 -> only if none today: latest doc of this staff (cluster on TRANSFER_TO_STAFF_ID)
+      // NULL-safe: newest rows are not filled by the extension (column NULL) so they must still be read.
+      (async () => {
+        const todayRows = await runQueryParsed(
+          "Q11a COUPON_STOCKS staff doc TODAY",
+          TBL_NAME.CPN,
+          `SELECT data FROM ${TBL.CPN}
+           WHERE timestamp >= TIMESTAMP(@partFrom)
+           AND (TRANSFER_TO_STAFF_ID = @userId OR TRANSFER_TO_STAFF_ID IS NULL)
+           AND operation != 'DELETE'
+           AND JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @userId
+           AND JSON_VALUE(data, '$.STOCK_DATE') = @dayStr
+           ORDER BY timestamp DESC
+           LIMIT 1`,
+          { partFrom, userId, dayStr }
+        );
+        if (todayRows.length > 0) return todayRows;
 
-      // Q12: BILLS coupon book (no date filter in original - logic unchanged)
-      runQueryParsed(
-        "Q12 BILLS Coupon Book",
-        TBL_NAME.BILLS,
-        `SELECT data FROM ${TBL.BILLS}
-         WHERE ADDED_BY_ID = @userId
-         AND COUPON_BOOK = 'YES'
-         AND operation != 'DELETE'
-         AND JSON_VALUE(data, '$.ADDED_BY_ID') = @userId AND JSON_VALUE(data, '$.COUPON_BOOK') = 'YES'`,
-        { userId }
-      ),
+        console.log("Q11 | no coupon-stock doc for today -> taking latest doc of this staff");
+        return await runQueryParsed(
+          "Q11b COUPON_STOCKS staff latest doc",
+          TBL_NAME.CPN,
+          `SELECT data FROM ${TBL.CPN}
+           WHERE (TRANSFER_TO_STAFF_ID = @userId OR TRANSFER_TO_STAFF_ID IS NULL)
+           AND operation != 'DELETE'
+           AND JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @userId
+           ORDER BY timestamp DESC
+           LIMIT 1`,
+          { userId }
+        );
+      })(),
 
       // Q13: BILLS SERVICE_RETURN
       runQueryParsed(
@@ -364,27 +378,13 @@ module.exports = async function decrementInStock(req, res) {
         { partFrom, regionId, routeNumber, startDate, endDate }
       ),
 
-      // Q15: Coupon transfers UNLOADING (no date filter in original - logic unchanged)
-      runQueryParsed(
-        "Q15 STOCK_TRANSFER Coupon UNLOADING",
-        TBL_NAME.ST,
-        `SELECT data FROM ${TBL.ST}
-         WHERE TRANSFER_TO_STAFF_ID = @userId
-         AND TRANSFER_TYPE = 'COUPON_TRANSFER'
-         AND operation != 'DELETE'
-         AND JSON_VALUE(data, '$.TRANSFER_TO_STAFF_ID') = @userId
-         AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'COUPON_TRANSFER'
-         AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
-         AND JSON_VALUE(data, '$.TYPE') = 'UNLOADING'`,
-        { userId }
-      ),
     ]);
 
     // ===== FINAL SCAN SUMMARY (all queries, MB + count + collection name) =====
     const qNum = (l) => Number((l.match(/^Q(\d+)/) || [])[1] ?? 0);
     scanLog.sort((a, b) => qNum(a.label) - qNum(b.label));
     let totScanned = 0, totFetched = 0, totRows = 0;
-    console.log("================== QUERY SCAN SUMMARY (Q0 - Q15) ==================");
+    console.log("================== QUERY SCAN SUMMARY ==================");
     for (const s of scanLog) {
       totScanned += s.scannedBytes;
       totFetched += s.fetchedBytes;
@@ -424,17 +424,14 @@ module.exports = async function decrementInStock(req, res) {
     const damageEmptyAgg = futures[8];
     const focBottleAgg = futures[9];
     const mfocBottleAgg = futures[10];
-    const couponTransferRows = futures[11];
-    const couponBillRows = futures[12];
-    const serviceReturnRows = futures[13];
-    const totalFocDeductionAgg = futures[14];
-    const couponUnloadingRows = futures[15];
+    const couponDocRows = futures[11];
+    const serviceReturnRows = futures[12];
+    const totalFocDeductionAgg = futures[13];
 
-    console.log("==================DEBUG COUPON QUERIES==================");
-    console.log("userId: " + userId);
-    console.log("Coupon Transfer Docs Count: " + couponTransferRows.length);
-    console.log("Coupon Bill Docs Count: " + couponBillRows.length);
-    console.log("========================================================");
+    console.log("==================DEBUG COUPON STOCK DOC==================");
+    console.log("userId: " + userId + " | today: " + dayStr);
+    console.log("Coupon stock doc found : " + (couponDocRows.length > 0 ? "YES" : "NO"));
+    console.log("==========================================================");
 
     if (!stockRows || stockRows.length === 0) {
       console.log("Stock document not found for route: " + routeId);
@@ -523,60 +520,29 @@ module.exports = async function decrementInStock(req, res) {
       }
     }
 
-    // ---------- Coupon Approved ----------
-    let couponApprovedMap = {};
-    for (const data of couponTransferRows) {
-      const coupons = safeParse(data["COUPONS"]);
-      if (Array.isArray(coupons)) {
-        for (const coupon of coupons) {
-          const couponId = coupon["couponId"] ?? "";
-          const quantity = coupon["quantity"] ?? 0;
-          if (couponId !== "") {
-            couponApprovedMap[couponId] = (couponApprovedMap[couponId] ?? 0) + quantity;
-          }
-        }
-      }
-    }
-
-    // ---------- Coupon Unloading ----------
-    let couponUnloadingMap = {};
-    for (const data of couponUnloadingRows) {
-      const coupons = safeParse(data["COUPONS"]);
-      if (Array.isArray(coupons)) {
-        for (const coupon of coupons) {
-          const couponId = coupon["couponId"] ?? "";
-          const quantity = coupon["quantity"] ?? 0;
-          if (couponId !== "") {
-            couponUnloadingMap[couponId] = (couponUnloadingMap[couponId] ?? 0) + quantity;
-          }
-        }
-      }
-    }
-
-    // ---------- Coupon Sold ----------
-    let couponSoldMap = {};
-    for (const data of couponBillRows) {
-      const couponsMap = safeParse(data["COUPON_DATA"]);
-      if (couponsMap) {
-        for (const couponData of Object.values(couponsMap)) {
-          const couponId = couponData["COUPON_ID"] ?? "";
-          let quantity = 0;
-          if (typeof couponData["QUANTITY"] === "number") quantity = Math.trunc(couponData["QUANTITY"]);
-          if (couponId !== "" && quantity > 0) {
-            couponSoldMap[couponId] = (couponSoldMap[couponId] ?? 0) + quantity;
+    // ---------- Coupon stock: read PENDING_COUPONS map of the staff coupon-stock doc ----------
+    const couponDoc = couponDocRows.length > 0 ? couponDocRows[0] : null;
+    const couponStockMap = {};
+    if (couponDoc) {
+      const pendingCoupons = safeParse(couponDoc["PENDING_COUPONS"]);
+      if (pendingCoupons && typeof pendingCoupons === "object") {
+        for (const [key, c] of Object.entries(pendingCoupons)) {
+          const couponId = (c && c["couponId"]) ?? key;
+          const stockNum = Number(c?.["stock"]);
+          if (couponId !== "" && couponId !== undefined && !Number.isNaN(stockNum)) {
+            couponStockMap[couponId] = stockNum;
+          } else {
+            console.log(`COUPON SKIPPED | key=${key} | stock=${c?.["stock"]}`);
           }
         }
       }
     }
 
     console.log("================== COUPON SECTION DEBUG ==================");
-    console.log("userId used for coupon queries : " + userId);
-    console.log("Q11 LOADING docs count : " + couponTransferRows.length);
-    console.log("Q15 UNLOADING docs count : " + couponUnloadingRows.length);
-    console.log("Q12 SOLD bills count : " + couponBillRows.length);
-    console.log("couponApprovedMap : " + JSON.stringify(couponApprovedMap));
-    console.log("couponUnloadingMap : " + JSON.stringify(couponUnloadingMap));
-    console.log("couponSoldMap : " + JSON.stringify(couponSoldMap));
+    console.log("userId used for coupon doc : " + userId);
+    console.log("STOCK_DATE of doc used : " + (couponDoc ? (couponDoc["STOCK_DATE"] ?? "N/A") : "NO DOC"));
+    console.log("TRANSFER_TO_STAFF_ID of doc : " + (couponDoc ? (couponDoc["TRANSFER_TO_STAFF_ID"] ?? "N/A") : "NO DOC"));
+    console.log("couponStockMap (PENDING_COUPONS stock) : " + JSON.stringify(couponStockMap));
     console.log("==========================================================");
 
     const actualFilledGallonStock = totalFilledGallonStock - totalUnloadedFilledGallonStock - totalSentFilledGallonStock;
@@ -731,23 +697,14 @@ module.exports = async function decrementInStock(req, res) {
       );
     }
 
-    // ---------- Coupon final ----------
+    // ---------- Coupon final: stock = PENDING_COUPONS[couponId].stock ----------
     const couponRows = [];
-    const allCouponIds = new Set([
-      ...Object.keys(couponApprovedMap),
-      ...Object.keys(couponUnloadingMap),
-      ...Object.keys(couponSoldMap),
-    ]);
-    console.log("================== COUPON FINAL CALCULATION ==================");
-    for (const couponId of allCouponIds) {
-      const approvedQty = couponApprovedMap[couponId] ?? 0;
-      const unloadingQty = couponUnloadingMap[couponId] ?? 0;
-      const soldQty = couponSoldMap[couponId] ?? 0;
-      const finalCouponStock = approvedQty - unloadingQty - soldQty;
-      couponRows.push({ productId: couponId, stock: finalCouponStock });
-      console.log(`COUPON_ID=${couponId} | LOADED(Approved)=${approvedQty} | UNLOADED=${unloadingQty} | SOLD=${soldQty} | FINAL_STOCK=${finalCouponStock}`);
+    console.log("================== COUPON FINAL (from PENDING_COUPONS) ==================");
+    for (const [couponId, stock] of Object.entries(couponStockMap)) {
+      couponRows.push({ productId: couponId, stock });
+      console.log(`COUPON_ID=${couponId} | STOCK(PENDING_COUPONS)=${stock}`);
     }
-    console.log("==============================================================");
+    console.log("=========================================================================");
 
     console.log("================== WRITE SUMMARY (BEFORE COMMIT) ==================");
     console.log("routeProductsRows count : " + routeProductsRows.length);
@@ -828,7 +785,7 @@ module.exports = async function decrementInStock(req, res) {
             useLegacySql: false,
           });
           bqWriteSuccess = true;
-          console.log(`WRITE SUCCESS | decrementInStock | attempt=${attempt} | STOCKS_PRODUCTS write committed`);
+          console.log(`WRITE SUCCESS | decrementInStockBigquery | attempt=${attempt} | STOCKS_PRODUCTS write committed`);
         } catch (err) {
           lastError = err;
           const isConcurrencyError = err.message && err.message.includes("concurrent update");
@@ -881,7 +838,7 @@ module.exports = async function decrementInStock(req, res) {
       console.log(`DOC_ID (userId) : ${userId} | Coupon rows written : ${couponRows.length}`);
       console.log("=========================================================================");
     } catch (writeError) {
-      console.error(`WRITE ERROR | decrementInStock | write transaction failed | Error: ${writeError.message}`);
+      console.error(`WRITE ERROR | decrementInStockBigquery | write transaction failed | Error: ${writeError.message}`);
       throw writeError;
     }
 
