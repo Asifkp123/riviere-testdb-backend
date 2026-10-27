@@ -173,11 +173,8 @@ async function searchCustomerCareAdvBigQuery(req, res) {
     const conditions = [];
     const params = {};
 
-    const hasSpecificIdentifier = Boolean(rawCustomerName || rawPhone || rawWhatsapp || rawCustomerId || rawEmail);
-
     // ================= 1. TARGETED TEXT SEARCH (Name, Phone, WhatsApp, Code, ID) =================
-    // Apply multi-column search only when generic queryText is supplied without specific fields
-    if (rawQueryText && String(rawQueryText).trim().length > 0 && !hasSpecificIdentifier) {
+    if (rawQueryText && String(rawQueryText).trim().length > 0) {
       const rawQuery = String(rawQueryText).trim();
       const clean = rawQuery.toLowerCase();
 
@@ -197,44 +194,47 @@ async function searchCustomerCareAdvBigQuery(req, res) {
       ];
 
       conditions.push(`(${searchClauses.join(" OR ")})`);
-    }
+    } else {
+      // Specific Customer Name
+      if (rawCustomerName && String(rawCustomerName).trim() !== "") {
+        const cleanName = String(rawCustomerName).trim().toLowerCase();
+        params.customerNamePattern = `%${cleanName}%`;
+        params.customerNameIndex = String(rawCustomerName).trim();
+        conditions.push(`(SEARCH(CUSTOMER_NAME, @customerNameIndex) OR CUSTOMER_NAME_LOWERCASE LIKE @customerNamePattern)`);
+      }
 
-    // Specific Customer Name
-    if (rawCustomerName && String(rawCustomerName).trim() !== "") {
-      const cleanName = String(rawCustomerName).trim().toLowerCase();
-      params.customerNamePattern = `%${cleanName}%`;
-      conditions.push(`CUSTOMER_NAME_LOWERCASE LIKE @customerNamePattern`);
-    }
+      // Specific Customer Phone
+      if (rawPhone && String(rawPhone).trim() !== "") {
+        params.phonePattern = `%${String(rawPhone).trim()}%`;
+        params.phoneIndex = String(rawPhone).trim();
+        conditions.push(`(SEARCH(CUSTOMER_PHONE, @phoneIndex) OR CUSTOMER_PHONE LIKE @phonePattern)`);
+      }
 
-    // Specific Customer Phone
-    if (rawPhone && String(rawPhone).trim() !== "") {
-      params.phonePattern = `%${String(rawPhone).trim()}%`;
-      conditions.push(`CUSTOMER_PHONE LIKE @phonePattern`);
-    }
+      // Specific WhatsApp
+      if (rawWhatsapp && String(rawWhatsapp).trim() !== "") {
+        params.whatsappPattern = `%${String(rawWhatsapp).trim()}%`;
+        params.whatsappIndex = String(rawWhatsapp).trim();
+        conditions.push(`(SEARCH(WHATSAPP_NUMBER, @whatsappIndex) OR WHATSAPP_NUMBER LIKE @whatsappPattern)`);
+      }
 
-    // Specific WhatsApp
-    if (rawWhatsapp && String(rawWhatsapp).trim() !== "") {
-      params.whatsappPattern = `%${String(rawWhatsapp).trim()}%`;
-      conditions.push(`WHATSAPP_NUMBER LIKE @whatsappPattern`);
-    }
+      // Specific Customer ID / Code
+      if (rawCustomerId && String(rawCustomerId).trim() !== "") {
+        const cId = String(rawCustomerId).trim().toLowerCase();
+        params.customerIdParam = cId;
+        params.customerIdPattern = `%${cId}%`;
+        conditions.push(`(
+          LOWER(CUSTOMER_ID) = @customerIdParam OR
+          LOWER(CUSTOMER_CODE) = @customerIdParam OR
+          LOWER(CUSTOMER_ID) LIKE @customerIdPattern OR
+          LOWER(CUSTOMER_CODE) LIKE @customerIdPattern
+        )`);
+      }
 
-    // Specific Customer ID / Code
-    if (rawCustomerId && String(rawCustomerId).trim() !== "") {
-      const cId = String(rawCustomerId).trim().toLowerCase();
-      params.customerIdParam = cId;
-      params.customerIdPattern = `%${cId}%`;
-      conditions.push(`(
-        LOWER(CUSTOMER_ID) = @customerIdParam OR
-        LOWER(CUSTOMER_CODE) = @customerIdParam OR
-        LOWER(CUSTOMER_ID) LIKE @customerIdPattern OR
-        LOWER(CUSTOMER_CODE) LIKE @customerIdPattern
-      )`);
-    }
-
-    // Specific Email
-    if (rawEmail && String(rawEmail).trim() !== "") {
-      params.emailParam = String(rawEmail).trim().toLowerCase();
-      conditions.push(`LOWER(EMAIL_ID) LIKE CONCAT('%', @emailParam, '%')`);
+      // Specific Email
+      if (rawEmail && String(rawEmail).trim() !== "") {
+        params.emailParam = String(rawEmail).trim().toLowerCase();
+        conditions.push(`LOWER(EMAIL_ID) LIKE CONCAT('%', @emailParam, '%')`);
+      }
     }
 
     // ================= 2. LOCATION & ADDRESS FILTERS =================

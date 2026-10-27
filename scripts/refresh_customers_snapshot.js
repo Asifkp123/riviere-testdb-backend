@@ -125,7 +125,8 @@ async function refreshSnapshot() {
         2 AS priority,
         ROW_NUMBER() OVER(PARTITION BY document_name ORDER BY timestamp DESC) as rn
       FROM \`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_changelog\`
-      WHERE timestamp >= TIMESTAMP '${currentUtcTimestamp}'
+      WHERE added_date >= DATE(TIMESTAMP '${currentUtcTimestamp}')
+        AND timestamp >= TIMESTAMP '${currentUtcTimestamp}'
     ),
     recent_live AS (
       SELECT * EXCEPT(rn) FROM recent_changelog_latest WHERE rn = 1
