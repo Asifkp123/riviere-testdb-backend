@@ -10,6 +10,7 @@ const { fetchFocRequestReportBigQueryBM } = require("./branch_manager/fetchFocRe
 const { fetchPriceRequestReportBigQuery } = require("./admin/fetchPriceRequestReportBigQuery");
 const { fetchPriceRequestReportBigQueryGM } = require("./general_manager/fetchPriceRequestReportBigQueryGM");
 const { fetchPriceRequestReportBigQueryBM } = require("./branch_manager/fetchPriceRequestReportBigQueryBM");
+const { fetchCustomersBigQueryBM } = require("./branch_manager/fetchCustomersBigQueryBM");
 const ExcelJS = require('exceljs');
 const fetchCustomerConsumptionBigQuery = require('./admin/fetchCustomerConsumptionBigQuery');
 const fetchShiftedCustomersBigQuery = require('./admin/fetchShiftedCustomersBigQuery');
@@ -2882,6 +2883,10 @@ app.get("/api/general-manager/foc-request-report-bigquery/excel", (req, res) => 
 app.get("/api/gm/foc-request-report-bigquery/excel", (req, res) => adminFocRequestReportExcel.generateFocRequestReportExcel(req, res));
 app.get("/api/branch-manager/foc-request-report-bigquery/excel", (req, res) => adminFocRequestReportExcel.generateFocRequestReportExcel(req, res));
 app.get("/api/bm/foc-request-report-bigquery/excel", (req, res) => adminFocRequestReportExcel.generateFocRequestReportExcel(req, res));
+
+app.all(["/api/branch-manager/customers-bigquery", "/api/bm/customers-bigquery"], async (req, res) => {
+  return fetchCustomersBigQueryBM(req, res);
+});
 
 app.get("/api/branch-manager/foc-request-report-bigquery", async (req, res) => {
   try {
