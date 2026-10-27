@@ -80,7 +80,8 @@ const depositReportExcel = require("./deposit-report-excel");
 const shiftedCustomerReportExcel = require("./shifted-customer-report-excel");
 const newEnquiriesReportExcel = require("./new-enquiries-report-excel");
 const { generateNewEnquiriesExcel } = require("./branch_manager/new_enquiries_excel_BM");
-const { generateNewCustomersExcel } = require("./branch_manager/new_customers_excel_BM");
+const { generateNewCustomersExcel } = require("./branch_manager/fetchNewCustomersBigQueryBM_excel");
+const { fetchNewCustomersBigQueryBM } = require("./branch_manager/fetchNewCustomersBigQueryBM");
 const couponCustomerReportExcel = require("./coupon-customer-report-excel");
 const fetchSeOrRouteSalesReportForCashier = require("./cashier_region_sale_report/fetchSeOrRouteSalesReportForCashier");
 const fetchSeOrRouteSalesReportForHeadCashier = require("./head_cashier_total_sales_report/fetchSeOrRouteSalesReportForHeadCashier");
@@ -5383,7 +5384,8 @@ app.all("/api/branch-manager/new-enquiries-bigquery/excel", generateNewEnquiries
 app.all("/api/branch-manager/enquiries/excel-direct", generateNewEnquiriesExcel);
 app.all("/api/admin/new-enquiries-bigquery/excel", generateNewEnquiriesExcel);
 app.all("/api/new-enquiries/report/new-enquiry-report/excel-direct", generateNewEnquiriesExcel);
-// ==================== NEW CUSTOMERS STREAMING BIGQUERY EXCEL ====================
+// ==================== NEW CUSTOMERS STREAMING BIGQUERY EXCEL & DATA ====================
+app.all(["/api/branch-manager/new-customers-bigquery", "/api/bm/new-customers-bigquery", "/api/admin/new-customers-bigquery"], fetchNewCustomersBigQueryBM);
 app.all("/api/branch-manager/new-customers-bigquery/excel", generateNewCustomersExcel);
 app.all("/api/branch-manager/new-customers/excel", generateNewCustomersExcel);
 app.all("/api/branch-manager/new-customers/excel-direct", generateNewCustomersExcel);
