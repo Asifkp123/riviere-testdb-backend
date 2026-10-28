@@ -17,6 +17,8 @@ const fetchShiftedCustomersBigQuery = require('./admin/fetchShiftedCustomersBigQ
 const fetchNewEnquiriesBigQuery = require('./admin/fetchNewEnquiriesBigQuery');
 const fetchAllCustomersBigQuery = require('./admin/fetchAllCustomersBigQuery');
 const fetchDepositReportBigQuery = require('./admin/fetchDepositReportBigQuery');
+const fetchCouponIssueReportBigQuery = require('./admin/fetchCouponIssueReportBigQuery');
+
 const { generateDepositReportExcel } = require('./admin/adminDepositReportExcel');
 const { searchCustomersBigQuery } = require('./admin/adminCustomerController');
 const { customersAdvancedSearch } = require('./salesMan/customersAdvancedSearchController');
@@ -4231,6 +4233,51 @@ app.get("/api/admin/deposit-report-bigquery", async (req, res) => {
     });
   } catch (error) {
     console.error("Error in deposit report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+
+app.get("/api/admin/coupon-issue-report-bigquery", async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      region,
+      staffType,
+      staff,
+      couponName,
+      search,
+      page,
+      pageSize,
+      isExport,
+    } = req.query;
+
+    const result = await fetchCouponIssueReportBigQuery({
+      startDate,
+      endDate,
+      region,
+      staffType,
+      staff,
+      couponName,
+      search,
+      page,
+      pageSize,
+      isExport: isExport === "true" || isExport === true,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: result.data,
+      totalCount: result.totalCount,
+      totalPages: result.totalPages,
+      currentPage: result.currentPage,
+      pageSize: result.pageSize,
+    });
+  } catch (error) {
+    console.error("Error in coupon issue report BigQuery:", error);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message });
     }
