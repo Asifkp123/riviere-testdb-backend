@@ -1,5 +1,9 @@
 const ExcelJS = require('exceljs');
 const { bigquery } = require('../bigquery');
+const { db } = require('../firebase');
+
+// Clean, fully-featured, 100% real-time hybrid search view:
+const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customers_search_live`";
 
 function resolveStaffTypeRoles(staffType) {
   if (!staffType || staffType === 'All' || staffType === 'Select Added Type') {
@@ -81,13 +85,13 @@ async function resolveRegion(regionId, regionName) {
  * 13. 2nd Last Week
  */
 async function downloadNewCustomersBigQueryExcelBM(req, res) {
-  console.log('📥 [NEW CUSTOMERS BIGQUERY EXCEL] Request received:', JSON.stringify(req.query || req.body));
+  const startTime = Date.now();
+  const params = { ...(req.query || {}), ...(req.body || {}) };
 
   if (typeof req.setTimeout === 'function') req.setTimeout(0);
   if (typeof res.setTimeout === 'function') res.setTimeout(0);
 
   try {
-    const params = { ...(req.query || {}), ...(req.body || {}) };
     const {
       regionId,
       region,
@@ -103,7 +107,7 @@ async function downloadNewCustomersBigQueryExcelBM(req, res) {
       toDate,
     } = params;
 
-    const conditions = ["JSON_VALUE(data, '$.RECENTLY_ADDED') = 'YES'"];
+    const conditions = [];
     const queryParams = {};
 
     // 1. Region Filter
@@ -112,22 +116,17 @@ async function downloadNewCustomersBigQueryExcelBM(req, res) {
       region || regionName
     );
 
-    if (resolvedRegionId && resolvedRegionId !== 'all' && resolvedRegionId !== 'All' && resolvedRegionName && resolvedRegionName !== 'all' && resolvedRegionName !== 'All' && resolvedRegionName !== 'Region' && resolvedRegionName !== 'All Regions') {
-      conditions.push("(JSON_VALUE(data, '$.REGION_ID') = @regionId OR UPPER(JSON_VALUE(data, '$.REGION')) = UPPER(@region))");
-      queryParams.regionId = resolvedRegionId;
-      queryParams.region = resolvedRegionName;
-    } else if (resolvedRegionId && resolvedRegionId !== 'all' && resolvedRegionId !== 'All') {
-      conditions.push("JSON_VALUE(data, '$.REGION_ID') = @regionId");
-      queryParams.regionId = resolvedRegionId;
-    } else if (resolvedRegionName && resolvedRegionName !== 'all' && resolvedRegionName !== 'All' && resolvedRegionName !== 'Region' && resolvedRegionName !== 'All Regions') {
-      conditions.push("(UPPER(JSON_VALUE(data, '$.REGION')) = UPPER(@region) OR UPPER(JSON_VALUE(data, '$.REGION_NAME')) = UPPER(@region))");
-      queryParams.region = resolvedRegionName;
+    const effRegion = resolvedRegionName || region || regionName || "";
+    if (effRegion && effRegion !== 'all' && effRegion !== 'All' && effRegion !== 'Region' && effRegion !== 'All Regions' && effRegion.trim() !== '') {
+      conditions.push(`REGION_BUCKET = MOD(ABS(FARM_FINGERPRINT(UPPER(TRIM(@region)))), 100)`);
+      conditions.push(`(REGION = @region OR REGION_LOWERCASE = LOWER(@region))`);
+      queryParams.region = effRegion.trim();
     }
 
     // 2. Route Filter
     const effRoute = (route || routeNumber || routeNo || '').trim();
     if (effRoute && effRoute !== 'All' && effRoute !== 'all' && effRoute !== 'Route' && effRoute !== 'Select Route' && effRoute !== 'All Routes') {
-      conditions.push("JSON_VALUE(data, '$.ROUTE_NUMBER') = @route");
+      conditions.push(`ROUTE_NUMBER = @route`);
       queryParams.route = effRoute;
     }
 
@@ -135,7 +134,7 @@ async function downloadNewCustomersBigQueryExcelBM(req, res) {
     const effStaffType = staffType || addedAdminType;
     const roles = resolveStaffTypeRoles(effStaffType);
     if (roles.length > 0) {
-      conditions.push("LOWER(COALESCE(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE'), '')) IN UNNEST(@roles)");
+      conditions.push(`LOWER(COALESCE(ADDED_ADMIN_TYPE, '')) IN UNNEST(@roles)`);
       queryParams.roles = roles;
     }
 
@@ -157,35 +156,15 @@ async function downloadNewCustomersBigQueryExcelBM(req, res) {
       }
     }
 
-    const dateFieldExpr = `
-      COALESCE(
-        IF(JSON_VALUE(data, '$.JOINED_DATE._seconds') IS NOT NULL,
-           SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE._seconds') AS INT64) * 1000, NULL),
-        IF(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') IS NOT NULL,
-           SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') AS INT64) * 1000, NULL),
-        SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE_MILLIS') AS INT64),
-        SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') AS INT64),
-        IF(JSON_VALUE(data, '$.ADDED_DATE._seconds') IS NOT NULL,
-           SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE._seconds') AS INT64) * 1000, NULL),
-        SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE_MILLIS') AS INT64),
-        SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64),
-        UNIX_MILLIS(SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%S', SUBSTR(JSON_VALUE(data, '$.ADDED_DATE'), 1, 19))),
-        UNIX_MILLIS(SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%S', SUBSTR(JSON_VALUE(data, '$.ADDED_BY_DATE'), 1, 19))),
-        UNIX_MILLIS(SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%S', SUBSTR(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE'), 1, 19))),
-        UNIX_MILLIS(SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%S', SUBSTR(JSON_VALUE(data, '$.JOINED_DATE'), 1, 19))),
-        0
-      )
-    `;
-
     if (startMillis && endMillis) {
-      conditions.push(`(${dateFieldExpr} >= @startMillis AND ${dateFieldExpr} <= @endMillis)`);
+      conditions.push(`COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) >= @startMillis AND COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) <= @endMillis`);
       queryParams.startMillis = startMillis;
       queryParams.endMillis = endMillis;
     } else if (startMillis) {
-      conditions.push(`(${dateFieldExpr} >= @startMillis)`);
+      conditions.push(`COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) >= @startMillis`);
       queryParams.startMillis = startMillis;
     } else if (endMillis) {
-      conditions.push(`(${dateFieldExpr} <= @endMillis)`);
+      conditions.push(`COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) <= @endMillis`);
       queryParams.endMillis = endMillis;
     }
 
@@ -206,33 +185,30 @@ async function downloadNewCustomersBigQueryExcelBM(req, res) {
     queryParams.secondLastWeekStart = secondLastWeekStart.getTime();
     queryParams.secondLastWeekEnd = secondLastWeekEnd.getTime();
 
-    const whereClause = conditions.join(' AND ');
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : "";
 
     const sql = `
       WITH filtered_customers AS (
         SELECT 
-          document_id AS CUSTOMER_ID,
-          COALESCE(JSON_VALUE(data, '$.CUSTOMER_NAME'), '-') AS CUSTOMER_NAME,
-          COALESCE(JSON_VALUE(data, '$.REGION'), '-') AS REGION,
-          COALESCE(JSON_VALUE(data, '$.ROUTE_NUMBER'), '-') AS ROUTE_NUMBER,
-          COALESCE(JSON_VALUE(data, '$.CUSTOMER_CATEGORY'), '-') AS CUSTOMER_CATEGORY,
-          COALESCE(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE'), '-') AS ADDED_ADMIN_TYPE,
-          COALESCE(NULLIF(JSON_VALUE(data, '$.ADDED_BY_NAME'), ''), '-') AS ADDED_BY_STAFF,
+          CUSTOMER_ID,
+          COALESCE(CUSTOMER_NAME, '-') AS CUSTOMER_NAME,
+          COALESCE(REGION, '-') AS REGION,
+          COALESCE(ROUTE_NUMBER, '-') AS ROUTE_NUMBER,
+          COALESCE(CUSTOMER_CATEGORY, '-') AS CUSTOMER_CATEGORY,
+          COALESCE(ADDED_ADMIN_TYPE, '-') AS ADDED_ADMIN_TYPE,
+          COALESCE(NULLIF(ADDED_BY_NAME, ''), NULLIF(ADDED_BY, ''), NULLIF(SALES_MAN, ''), NULLIF(SALES_EXECUTIVE, ''), '-') AS ADDED_BY_STAFF,
           COALESCE(
-            IF(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') IS NOT NULL,
-               CAST(TIMESTAMP_SECONDS(SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') AS INT64)) AS STRING),
-               NULL),
-            NULLIF(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE'), ''),
-            IF(JSON_VALUE(data, '$.JOINED_DATE._seconds') IS NOT NULL,
-               CAST(TIMESTAMP_SECONDS(SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE._seconds') AS INT64)) AS STRING),
-               NULL),
-            NULLIF(JSON_VALUE(data, '$.JOINED_DATE'), ''),
+            NULLIF(CUSTOMER_JOINED_DATE, ''),
+            NULLIF(ADDED_BY_DATE, ''),
+            NULLIF(CAST(NULLIF(ADDED_BY_DATE_MILLIS, 0) AS STRING), ''),
+            NULLIF(CAST(NULLIF(ADDED_DATE_MILLIS, 0) AS STRING), ''),
             '-'
           ) AS JOIN_DATE,
-          COALESCE(SAFE_CAST(JSON_VALUE(data, '$.FIVE_GALLON_BOTTLE.TOTAL_COUNT') AS INT64), 0) AS INITIAL_BOTTLES,
-          COALESCE(SAFE_CAST(JSON_VALUE(data, '$.DSR_BOTTLES') AS INT64), 0) AS DSR_BOTTLES
-        FROM \`riviere-a1ff4.CUSTOMERS.CUSTOMERS_raw_latest\`
-        WHERE ${whereClause}
+          COALESCE(REQUIRED_BOTTLES, 0) AS INITIAL_BOTTLES,
+          COALESCE(DSR_BOTTLES, 0) AS DSR_BOTTLES
+        FROM ${VIEW_REF}
+        ${whereClause}
+        ORDER BY JOIN_DATE DESC
       )
       SELECT 
         c.*,
@@ -253,6 +229,8 @@ async function downloadNewCustomersBigQueryExcelBM(req, res) {
       ) b ON c.CUSTOMER_ID = b.CUSTOMER_ID
       ORDER BY c.JOIN_DATE DESC
     `;
+
+    console.log(`[Page: fetchNewCustomersBigQueryBM_excel] [Collection: CUSTOMERS] Streaming Excel`);
 
     const todayStr = new Date().toISOString().slice(0, 10);
     const fileName = `new_customers_report_${todayStr}.xlsx`;
@@ -376,19 +354,28 @@ async function downloadNewCustomersBigQueryExcelBM(req, res) {
     queryStream.on('end', async () => {
       sheet.commit();
       await workbook.commit();
-      console.log(`🎉 [NEW CUSTOMERS BIGQUERY EXCEL] Generated successfully with ${rowIndex} rows.`);
+      const duration = Date.now() - startTime;
+      console.log(`[Page: fetchNewCustomersBigQueryBM_excel] [Collection: CUSTOMERS] Generated successfully with ${rowIndex} rows (${duration}ms)`);
     });
 
     queryStream.on('error', (streamErr) => {
-      console.error('❌ [NEW CUSTOMERS BIGQUERY EXCEL] Stream error:', streamErr);
+      console.error('❌ [fetchNewCustomersBigQueryBM_excel] Stream error:', streamErr);
       if (!res.headersSent) {
-        res.status(500).json({ error: 'Failed to stream Excel from BigQuery', details: streamErr.message });
+        res.status(500).json({
+          success: false,
+          message: 'Failed to stream Excel from BigQuery',
+          error: streamErr.message,
+        });
       }
     });
   } catch (err) {
-    console.error('❌ [NEW CUSTOMERS BIGQUERY EXCEL] Fatal error:', err);
+    console.error('❌ [fetchNewCustomersBigQueryBM_excel] Fatal error:', err);
     if (!res.headersSent) {
-      res.status(500).json({ error: 'Failed to generate New Customers Excel', details: err.message });
+      res.status(500).json({
+        success: false,
+        message: 'Failed to generate New Customers Excel',
+        error: err.message,
+      });
     }
   }
 }
@@ -397,3 +384,4 @@ module.exports = {
   downloadNewCustomersBigQueryExcelBM,
   generateNewCustomersExcel: downloadNewCustomersBigQueryExcelBM,
 };
+

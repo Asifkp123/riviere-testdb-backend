@@ -1,27 +1,35 @@
 const { bigquery } = require("../bigquery");
 const { db } = require("../firebase");
 
-// In-memory cache for fast repeat requests (TTL: 60s)
-const cache = new Map();
-const CACHE_TTL_MS = 60 * 1000;
-const MAX_CACHE_ENTRIES = 100;
+// Clean, fully-featured, 100% real-time hybrid search view:
+const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customers_search_live`";
 
-function getCached(key) {
-  const entry = cache.get(key);
+// In-memory LRU cache for search results (TTL: 60 seconds)
+const searchCache = new Map();
+const CACHE_TTL_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
+
+function getSearchCache(key) {
+  const entry = searchCache.get(key);
   if (!entry) return null;
   if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
-    cache.delete(key);
+    searchCache.delete(key);
     return null;
   }
   return entry.data;
 }
 
-function setCached(key, data) {
-  if (cache.size >= MAX_CACHE_ENTRIES) {
-    const oldestKey = cache.keys().next().value;
-    cache.delete(oldestKey);
+function setSearchCache(key, data) {
+  if (searchCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = searchCache.keys().next().value;
+    searchCache.delete(oldestKey);
   }
-  cache.set(key, { data, timestamp: Date.now() });
+  searchCache.set(key, { data, timestamp: Date.now() });
+}
+
+function clearNewCustomersBigQueryBMCache() {
+  searchCache.clear();
+  console.log("🧹 [fetchNewCustomersBigQueryBM] searchCache invalidated.");
 }
 
 // In-memory region cache to resolve regionId -> regionName
@@ -80,10 +88,12 @@ async function fetchNewCustomersBigQueryBM(req, res) {
   const startTime = Date.now();
   const payload = { ...(req.query || {}), ...(req.body || {}) };
 
+  // Fast In-Memory Cache Check for identical search/filter payloads
   const cacheKey = JSON.stringify(payload);
-  const cached = getCached(cacheKey);
-  if (cached) {
-    return res.status(200).json(cached);
+  const cachedResult = getSearchCache(cacheKey);
+  if (cachedResult) {
+    console.log(`[Page: fetchNewCustomersBigQueryBM] [Collection: CUSTOMERS] Total Memory Used: 0 MB [CACHE HIT]`);
+    return res.status(200).json(cachedResult);
   }
 
   try {
@@ -109,7 +119,7 @@ async function fetchNewCustomersBigQueryBM(req, res) {
     const limitInt = Math.max(1, parseInt(limit || pageSize, 10) || 50);
     const offsetInt = pageInt * limitInt;
 
-    const conditions = ["JSON_VALUE(data, '$.RECENTLY_ADDED') = 'YES'"];
+    const conditions = [];
     const params = {
       limit: limitInt,
       offset: offsetInt,
@@ -121,22 +131,17 @@ async function fetchNewCustomersBigQueryBM(req, res) {
       region || regionName
     );
 
-    if (resolvedRegionId && resolvedRegionId !== "all" && resolvedRegionId !== "All" && resolvedRegionName && resolvedRegionName !== "all" && resolvedRegionName !== "All" && resolvedRegionName !== "Region" && resolvedRegionName !== "All Regions") {
-      conditions.push("(JSON_VALUE(data, '$.REGION_ID') = @regionId OR UPPER(JSON_VALUE(data, '$.REGION')) = UPPER(@region))");
-      params.regionId = resolvedRegionId;
-      params.region = resolvedRegionName;
-    } else if (resolvedRegionId && resolvedRegionId !== "all" && resolvedRegionId !== "All") {
-      conditions.push("JSON_VALUE(data, '$.REGION_ID') = @regionId");
-      params.regionId = resolvedRegionId;
-    } else if (resolvedRegionName && resolvedRegionName !== "all" && resolvedRegionName !== "All" && resolvedRegionName !== "Region" && resolvedRegionName !== "All Regions") {
-      conditions.push("(UPPER(JSON_VALUE(data, '$.REGION')) = UPPER(@region) OR UPPER(JSON_VALUE(data, '$.REGION_NAME')) = UPPER(@region))");
-      params.region = resolvedRegionName;
+    const effRegion = resolvedRegionName || region || regionName || "";
+    if (effRegion && effRegion !== "all" && effRegion !== "All" && effRegion !== "Region" && effRegion !== "All Regions" && effRegion.trim() !== "") {
+      conditions.push(`REGION_BUCKET = MOD(ABS(FARM_FINGERPRINT(UPPER(TRIM(@region)))), 100)`);
+      conditions.push(`(REGION = @region OR REGION_LOWERCASE = LOWER(@region))`);
+      params.region = effRegion.trim();
     }
 
     // 2. Route Filter
     const effRoute = (route || routeNumber || routeNo || "").trim();
     if (effRoute && effRoute !== "All" && effRoute !== "all" && effRoute !== "Route" && effRoute !== "Select Route" && effRoute !== "All Routes") {
-      conditions.push("JSON_VALUE(data, '$.ROUTE_NUMBER') = @route");
+      conditions.push(`ROUTE_NUMBER = @route`);
       params.route = effRoute;
     }
 
@@ -144,7 +149,7 @@ async function fetchNewCustomersBigQueryBM(req, res) {
     const effStaffType = staffType || addedAdminType;
     const roles = resolveStaffTypeRoles(effStaffType);
     if (roles.length > 0) {
-      conditions.push("LOWER(COALESCE(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE'), '')) IN UNNEST(@roles)");
+      conditions.push(`LOWER(COALESCE(ADDED_ADMIN_TYPE, '')) IN UNNEST(@roles)`);
       params.roles = roles;
     }
 
@@ -166,35 +171,15 @@ async function fetchNewCustomersBigQueryBM(req, res) {
       }
     }
 
-    const dateFieldExpr = `
-      COALESCE(
-        IF(JSON_VALUE(data, '$.JOINED_DATE._seconds') IS NOT NULL,
-           SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE._seconds') AS INT64) * 1000, NULL),
-        IF(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') IS NOT NULL,
-           SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') AS INT64) * 1000, NULL),
-        SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE_MILLIS') AS INT64),
-        SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE_MILLIS') AS INT64),
-        IF(JSON_VALUE(data, '$.ADDED_DATE._seconds') IS NOT NULL,
-           SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE._seconds') AS INT64) * 1000, NULL),
-        SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE_MILLIS') AS INT64),
-        SAFE_CAST(JSON_VALUE(data, '$.ADDED_BY_DATE_MILLIS') AS INT64),
-        UNIX_MILLIS(SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%S', SUBSTR(JSON_VALUE(data, '$.ADDED_DATE'), 1, 19))),
-        UNIX_MILLIS(SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%S', SUBSTR(JSON_VALUE(data, '$.ADDED_BY_DATE'), 1, 19))),
-        UNIX_MILLIS(SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%S', SUBSTR(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE'), 1, 19))),
-        UNIX_MILLIS(SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%S', SUBSTR(JSON_VALUE(data, '$.JOINED_DATE'), 1, 19))),
-        0
-      )
-    `;
-
     if (startMillis && endMillis) {
-      conditions.push(`(${dateFieldExpr} >= @startMillis AND ${dateFieldExpr} <= @endMillis)`);
+      conditions.push(`COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) >= @startMillis AND COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) <= @endMillis`);
       params.startMillis = startMillis;
       params.endMillis = endMillis;
     } else if (startMillis) {
-      conditions.push(`(${dateFieldExpr} >= @startMillis)`);
+      conditions.push(`COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) >= @startMillis`);
       params.startMillis = startMillis;
     } else if (endMillis) {
-      conditions.push(`(${dateFieldExpr} <= @endMillis)`);
+      conditions.push(`COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) <= @endMillis`);
       params.endMillis = endMillis;
     }
 
@@ -215,35 +200,31 @@ async function fetchNewCustomersBigQueryBM(req, res) {
     params.secondLastWeekStart = secondLastWeekStart.getTime();
     params.secondLastWeekEnd = secondLastWeekEnd.getTime();
 
-    const whereClause = conditions.join(" AND ");
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
     const query = `
       WITH filtered_customers AS (
         SELECT 
-          document_id AS CUSTOMER_ID,
-          COALESCE(JSON_VALUE(data, '$.CUSTOMER_NAME'), '-') AS CUSTOMER_NAME,
-          COALESCE(JSON_VALUE(data, '$.REGION'), '-') AS REGION,
-          COALESCE(JSON_VALUE(data, '$.ROUTE_NUMBER'), '-') AS ROUTE_NUMBER,
-          COALESCE(JSON_VALUE(data, '$.CUSTOMER_CATEGORY'), '-') AS CUSTOMER_CATEGORY,
+          CUSTOMER_ID,
+          COALESCE(CUSTOMER_NAME, '-') AS CUSTOMER_NAME,
+          COALESCE(REGION, '-') AS REGION,
+          COALESCE(ROUTE_NUMBER, '-') AS ROUTE_NUMBER,
+          COALESCE(CUSTOMER_CATEGORY, '-') AS CUSTOMER_CATEGORY,
           '-' AS CUSTOMER_TYPE,
-          COALESCE(JSON_VALUE(data, '$.ADDED_ADMIN_TYPE'), '-') AS ADDED_ADMIN_TYPE,
-          COALESCE(NULLIF(JSON_VALUE(data, '$.ADDED_BY_NAME'), ''), '-') AS ADDED_BY_STAFF,
+          COALESCE(ADDED_ADMIN_TYPE, '-') AS ADDED_ADMIN_TYPE,
+          COALESCE(NULLIF(ADDED_BY_NAME, ''), NULLIF(ADDED_BY, ''), NULLIF(SALES_MAN, ''), NULLIF(SALES_EXECUTIVE, ''), '-') AS ADDED_BY_STAFF,
           COALESCE(
-            IF(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') IS NOT NULL,
-               CAST(TIMESTAMP_SECONDS(SAFE_CAST(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE._seconds') AS INT64)) AS STRING),
-               NULL),
-            NULLIF(JSON_VALUE(data, '$.CUSTOMER_JOINED_DATE'), ''),
-            IF(JSON_VALUE(data, '$.JOINED_DATE._seconds') IS NOT NULL,
-               CAST(TIMESTAMP_SECONDS(SAFE_CAST(JSON_VALUE(data, '$.JOINED_DATE._seconds') AS INT64)) AS STRING),
-               NULL),
-            NULLIF(JSON_VALUE(data, '$.JOINED_DATE'), ''),
+            NULLIF(CUSTOMER_JOINED_DATE, ''),
+            NULLIF(ADDED_BY_DATE, ''),
+            NULLIF(CAST(NULLIF(ADDED_BY_DATE_MILLIS, 0) AS STRING), ''),
+            NULLIF(CAST(NULLIF(ADDED_DATE_MILLIS, 0) AS STRING), ''),
             '-'
           ) AS JOIN_DATE,
-          COALESCE(SAFE_CAST(JSON_VALUE(data, '$.FIVE_GALLON_BOTTLE.TOTAL_COUNT') AS INT64), 0) AS INITIAL_BOTTLES,
-          COALESCE(SAFE_CAST(JSON_VALUE(data, '$.DSR_BOTTLES') AS INT64), 0) AS DSR_BOTTLES,
+          COALESCE(REQUIRED_BOTTLES, 0) AS INITIAL_BOTTLES,
+          COALESCE(DSR_BOTTLES, 0) AS DSR_BOTTLES,
           COUNT(1) OVER() AS TOTAL_RECORDS_COUNT
-        FROM \`riviere-a1ff4.CUSTOMERS.CUSTOMERS_raw_latest\`
-        WHERE ${whereClause}
+        FROM ${VIEW_REF}
+        ${whereClause}
         ORDER BY JOIN_DATE DESC
         LIMIT @limit OFFSET @offset
       )
@@ -267,8 +248,21 @@ async function fetchNewCustomersBigQueryBM(req, res) {
       ORDER BY c.JOIN_DATE DESC
     `;
 
-    const [rows] = await bigquery.query({ query, params });
-    const totalCount = rows.length > 0 ? Number(rows[0].TOTAL_RECORDS_COUNT || 0) : 0;
+    // Run unified query (Count + Data in 1 single scan)
+    const [dataJob] = await bigquery.createQueryJob({ query, params });
+    const [rows] = await dataJob.getQueryResults();
+
+    // Fetch fresh completed job metadata to get actual scanned bytes
+    const [metadata] = await dataJob.getMetadata();
+    const queryStats = metadata?.statistics?.query || metadata?.statistics || {};
+    const dataBytesProcessed = Number(queryStats.totalBytesProcessed || metadata?.statistics?.totalBytesProcessed || 0);
+    const totalBytesProcessed_MB = (dataBytesProcessed / 1024 / 1024).toFixed(4);
+
+    console.log(`[Page: fetchNewCustomersBigQueryBM] [Collection: CUSTOMERS] Total Memory Used: ${totalBytesProcessed_MB} MB`);
+
+    const totalCount = rows.length > 0 ? parseInt(rows[0]?.TOTAL_RECORDS_COUNT || 0, 10) : 0;
+    const totalPages = Math.ceil(totalCount / limitInt) || 1;
+    const duration = Date.now() - startTime;
 
     const data = rows.map((r, index) => {
       let formattedJoinDate = r.JOIN_DATE || "-";
@@ -304,28 +298,38 @@ async function fetchNewCustomersBigQueryBM(req, res) {
       };
     });
 
-    const result = {
+    const responsePayload = {
       success: true,
-      data,
-      customers: data,
-      total: totalCount,
       totalCount,
+      total: totalCount,
+      totalPages,
+      currentPage: pageInt,
       page: pageInt,
       pageSize: limitInt,
-      durationMs: Date.now() - startTime,
+      data,
+      customers: data,
+      durationMs: duration,
     };
 
-    setCached(cacheKey, result);
-    return res.status(200).json(result);
-  } catch (err) {
-    console.error("❌ [fetchNewCustomersBigQueryBM] Error:", err);
-    return res.status(500).json({
-      success: false,
-      message: err.message || "Failed to fetch new customers from BigQuery",
-    });
+    setSearchCache(cacheKey, responsePayload);
+
+    return res.status(200).json(responsePayload);
+  } catch (error) {
+    console.error("❌ [fetchNewCustomersBigQueryBM] BigQuery Customer Search Error:", error);
+    if (!res.headersSent) {
+      return res.status(500).json({
+        success: false,
+        message: "Failed to fetch new customers from BigQuery",
+        error: error.message,
+      });
+    }
   }
 }
 
-module.exports = { fetchNewCustomersBigQueryBM };
+module.exports = {
+  fetchNewCustomersBigQueryBM,
+  clearNewCustomersBigQueryBMCache,
+};
 module.exports.fetchNewCustomersBigQueryBM = fetchNewCustomersBigQueryBM;
 module.exports.default = fetchNewCustomersBigQueryBM;
+
