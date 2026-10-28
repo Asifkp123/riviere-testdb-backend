@@ -199,6 +199,7 @@ async function searchCustomerCareAdvBigQuery(req, res) {
       if (rawCustomerName && String(rawCustomerName).trim() !== "") {
         const cleanName = String(rawCustomerName).trim().toLowerCase();
         params.customerNamePattern = `%${cleanName}%`;
+        params.cleanCustomerName = cleanName;
         params.customerNameIndex = String(rawCustomerName).trim();
         conditions.push(`(SEARCH(CUSTOMER_NAME, @customerNameIndex) OR CUSTOMER_NAME_LOWERCASE LIKE @customerNamePattern)`);
       }
@@ -253,8 +254,9 @@ async function searchCustomerCareAdvBigQuery(req, res) {
 
     // Building Name
     if (rawBuilding && rawBuilding !== "All" && rawBuilding !== "Building Name" && rawBuilding !== "Select Building" && String(rawBuilding).trim() !== "") {
-      conditions.push(`(BUILDING_NAME_LOWERCASE = LOWER(@buildingName) OR BUILDING_NAME_LOWERCASE LIKE CONCAT('%', LOWER(@buildingName), '%'))`);
+      params.buildingNameIndex = String(rawBuilding).trim();
       params.buildingName = String(rawBuilding).trim();
+      conditions.push(`(SEARCH(BUILDING_NAME, @buildingNameIndex) OR BUILDING_NAME_LOWERCASE = LOWER(@buildingName) OR BUILDING_NAME_LOWERCASE LIKE CONCAT('%', LOWER(@buildingName), '%'))`);
     }
 
     // Building Number
@@ -265,8 +267,9 @@ async function searchCustomerCareAdvBigQuery(req, res) {
 
     // Location
     if (rawLocation && rawLocation !== "All" && rawLocation !== "Location" && rawLocation !== "Select Location" && String(rawLocation).trim() !== "") {
-      conditions.push(`(LOCATION_LOWERCASE = LOWER(@customerLocation) OR LOCATION_LOWERCASE LIKE CONCAT('%', LOWER(@customerLocation), '%'))`);
+      params.customerLocationIndex = String(rawLocation).trim();
       params.customerLocation = String(rawLocation).trim();
+      conditions.push(`(SEARCH(LOCATION, @customerLocationIndex) OR LOCATION_LOWERCASE = LOWER(@customerLocation) OR LOCATION_LOWERCASE LIKE CONCAT('%', LOWER(@customerLocation), '%'))`);
     }
 
     // Floor
@@ -545,7 +548,7 @@ async function searchCustomerCareAdvBigQuery(req, res) {
         COALESCE(NULLIF(ADDED_BY, ''), NULLIF(ADDED_BY_NAME, ''), '') AS ADDED_BY,
         COALESCE(NULLIF(SALES_MAN, ''), NULLIF(ADDED_BY_NAME, ''), '') AS SALES_MAN,
         COALESCE(NULLIF(SALES_EXECUTIVE, ''), NULLIF(ADDED_BY_NAME, ''), '') AS SALES_EXECUTIVE,
-        COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) AS ADDED_DATE,
+        ADDED_DATE_MILLIS AS ADDED_DATE,
         COUNT(1) OVER() AS TOTAL_RECORDS_COUNT
       FROM ${VIEW_REF}
       ${whereClause}
@@ -553,19 +556,20 @@ async function searchCustomerCareAdvBigQuery(req, res) {
         ORDER BY 
           CASE 
             WHEN CUSTOMER_NAME_LOWERCASE = @cleanQuery THEN 1
-            WHEN CUSTOMER_NAME_LOWERCASE LIKE @searchPattern THEN 2
-            WHEN CUSTOMER_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%') THEN 3
+            WHEN CUSTOMER_NAME_LOWERCASE LIKE CONCAT(@cleanQuery, '%') THEN 2
+            WHEN CUSTOMER_NAME_LOWERCASE LIKE @searchPattern THEN 3
             ELSE 4 
           END ASC,
-          COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) DESC
+          ADDED_DATE_MILLIS DESC
       ` : (params.customerNamePattern ? `
         ORDER BY 
           CASE 
-            WHEN CUSTOMER_NAME_LOWERCASE LIKE @customerNamePattern THEN 1
-            ELSE 2 
+            WHEN CUSTOMER_NAME_LOWERCASE = @cleanCustomerName THEN 1
+            WHEN CUSTOMER_NAME_LOWERCASE LIKE @customerNamePattern THEN 2
+            ELSE 3 
           END ASC,
-          COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) DESC
-      ` : 'ORDER BY COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) DESC')}
+          ADDED_DATE_MILLIS DESC
+      ` : 'ORDER BY ADDED_DATE_MILLIS DESC')}
       LIMIT @limitInt OFFSET @offsetInt
     `;
 

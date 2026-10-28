@@ -257,16 +257,6 @@ router.get('/coupon-issue/excel-direct', async (req, res) => {
     sheet.addRow(['Coupon Issue Report']);
     sheet.addRow([]);
 
-    // Unique coupon names across all rows -> dynamic trailing columns
-    const uniqueCoupons = new Set();
-    exportList.forEach((report) => {
-      report.coupons.forEach((c) => {
-        const trimmed = (c.couponName || '').trim();
-        if (trimmed) uniqueCoupons.add(trimmed);
-      });
-    });
-    const sortedCoupons = Array.from(uniqueCoupons).sort((a, b) => a.localeCompare(b));
-
     const headers = [
       'SL',
       'Added Date',
@@ -275,7 +265,8 @@ router.get('/coupon-issue/excel-direct', async (req, res) => {
       'Transfer Staff Name',
       'Accepted Staff Name',
       'Accepted Staff Type',
-      ...sortedCoupons,
+      'Issued Coupon Book',
+      'Issued Coupon Count',
     ];
 
     // ---- Header row (row 3, after title + blank row) ----
@@ -290,7 +281,14 @@ router.get('/coupon-issue/excel-direct', async (req, res) => {
 
     // ---- Data rows ----
     const rows = exportList.map((report) => {
-      const row = [
+      const couponNames = report.coupons.length > 0
+        ? report.coupons.map((c) => c.couponName).filter(Boolean).join(', ')
+        : '-';
+      const couponCounts = report.coupons.length > 0
+        ? report.coupons.map((c) => formatCountDisplay(c)).join(', ')
+        : '-';
+
+      return [
         report.serialNumber ?? '',
         fmt(report.transferDate),
         report.regionName,
@@ -298,19 +296,9 @@ router.get('/coupon-issue/excel-direct', async (req, res) => {
         report.transferStaffName,
         report.staff,
         report.staffType,
+        couponNames,
+        couponCounts,
       ];
-
-      sortedCoupons.forEach((couponName) => {
-        let count = 0;
-        report.coupons.forEach((c) => {
-          if ((c.couponName || '').trim().toLowerCase() === couponName.toLowerCase()) {
-            count += c.quantity;
-          }
-        });
-        row.push(count);
-      });
-
-      return row;
     });
 
     sheet.addRows(rows, 'i');
@@ -326,8 +314,9 @@ router.get('/coupon-issue/excel-direct', async (req, res) => {
     }
 
     // ---- Column widths ----
-    headers.forEach((_, i) => {
-      sheet.getColumn(i + 1).width = 20;
+    const colWidths = [8, 15, 16, 22, 25, 25, 22, 25, 35];
+    colWidths.forEach((w, i) => {
+      sheet.getColumn(i + 1).width = w;
     });
 
     const fileName = `coupon_issue_report_${fmt(new Date())}.xlsx`;
