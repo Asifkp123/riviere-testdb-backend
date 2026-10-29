@@ -94,7 +94,7 @@ function safeParse(value) {
 }
 
 module.exports = async function decrementInStockBigquery(req, res) {
-  console.log("🔥 API HIT decrementInStockBigquery v5 (Q0 Firestore doc, coupon stock from coupon_stocks PENDING_COUPONS)");
+  console.log("🔥 API HIT decrementInStockBigquery v6 (STOCK_TRANSFER merged into ONE query, same logic)");
   try {
     const { routeId, regionId, routeNumber, billId, userId, customerData, billDate } = req.body;
 
@@ -135,8 +135,14 @@ module.exports = async function decrementInStockBigquery(req, res) {
     const scanLog = [];
     const { runQuery, runAggregate, runQueryParsed } = makeRunners(scanLog);
 
-    const futures = await Promise.all([
-      // Q0: STOCKS (live table, unchanged)
+    const [
+      stockRows,              // Q0
+      stRows,                 // Q1 MERGED  (old Q1,Q2,Q3,Q4,Q5,Q6,Q9,Q10,Q14 -> ONE scan of STOCK_TRANSFER)
+      damageFilledAgg,        // Q7
+      damageEmptyAgg,         // Q8
+      couponDocRows,          // Q11
+      serviceReturnRows,      // Q13
+    ] = await Promise.all([
       // Q0: read the ONE STOCKS document straight from Firestore (no BigQuery scan, always latest).
       (async () => {
         console.log("READ START | Q0 STOCKS | FIRESTORE STOCKS/" + routeId);
@@ -148,103 +154,24 @@ module.exports = async function decrementInStockBigquery(req, res) {
         return snap.exists ? [{ data: docData }] : [];
       })(),
 
-      // Q1: Loaded transfers
+      // Q1 MERGED: ONE read of STOCK_TRANSFER (replaces old Q1, Q2, Q3, Q4, Q5, Q6, Q9, Q10, Q14).
+      // It returns every row that ANY of the old 9 queries could have returned (union of their filters).
+      // The exact per-query filters are re-applied in JS below, so results are identical.
+      //   - REGION_ID filter : present in all 9 old queries
+      //   - route filter     : TRANSFER_TO_ROUTE_NUMBER (Q1,Q2) OR ROUTE_NUMBER (Q4,Q5,Q6,Q9,Q10,Q14) OR ROUTE_ID array (Q3)
       runQueryParsed(
-        "Q1 STOCK_TRANSFER Loaded",
+        "Q1 STOCK_TRANSFER MERGED (old Q1-Q6,Q9,Q10,Q14)",
         TBL_NAME.ST,
         `SELECT data FROM ${TBL.ST}
          WHERE timestamp >= TIMESTAMP(@partFrom)
-         AND (TRANSFER_TO_ROUTE_NUMBER = @routeNumber OR TRANSFER_TO_ROUTE_NUMBER IS NULL)
-         AND (TRANSFER_TYPE = 'LOADED' OR TRANSFER_TYPE IS NULL)
-         AND operation != 'DELETE'
-         AND JSON_VALUE(data, '$.TRANSFER_TO_ROUTE_NUMBER') = @routeNumber
-         AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
-         AND JSON_VALUE(data, '$.REGION_ID') = @regionId
-         AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'LOADED'
-         AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
-        { partFrom, routeNumber, regionId, startDate, endDate }
-      ),
-
-      // Q2: Unloaded transfers
-      runQueryParsed(
-        "Q2 STOCK_TRANSFER Unloaded",
-        TBL_NAME.ST,
-        `SELECT data FROM ${TBL.ST}
-         WHERE timestamp >= TIMESTAMP(@partFrom)
-         AND (TRANSFER_TO_ROUTE_NUMBER = @routeNumber OR TRANSFER_TO_ROUTE_NUMBER IS NULL)
-         AND (TRANSFER_TYPE = 'UNLOADED' OR TRANSFER_TYPE IS NULL)
-         AND operation != 'DELETE'
-         AND JSON_VALUE(data, '$.TRANSFER_TO_ROUTE_NUMBER') = @routeNumber
-         AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
-         AND JSON_VALUE(data, '$.REGION_ID') = @regionId
-         AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'UNLOADED'
-         AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
-        { partFrom, routeNumber, regionId, startDate, endDate }
-      ),
-
-      // Q3: Sent transfers (ROUTE_ID array-contains routeId) - array cannot be cluster column, so date prune only
-      runQueryParsed(
-        "Q3 STOCK_TRANSFER Sent",
-        TBL_NAME.ST,
-        `SELECT data FROM ${TBL.ST}
-         WHERE timestamp >= TIMESTAMP(@partFrom)
-         AND (TRANSFER_TYPE = 'LOADED' OR TRANSFER_TYPE IS NULL)
-         AND operation != 'DELETE'
-         AND EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_ID')) AS rid WHERE rid = @routeId)
-         AND JSON_VALUE(data, '$.TRANSFER_STATUS') = 'Approved'
-         AND JSON_VALUE(data, '$.ADDED_BY_TYPE') = 'Driver'
-         AND JSON_VALUE(data, '$.REGION_ID') = @regionId
-         AND JSON_VALUE(data, '$.TRANSFER_TYPE') = 'LOADED'
-         AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
-        { partFrom, routeId, regionId, startDate, endDate }
-      ),
-
-      // Q4: Bills for today
-      runQueryParsed(
-        "Q4 STOCK_TRANSFER BillsToday",
-        TBL_NAME.ST,
-        `SELECT data FROM ${TBL.ST}
-         WHERE timestamp >= TIMESTAMP(@partFrom)
-         AND (ROUTE_NUMBER = @routeNumber OR ROUTE_NUMBER IS NULL)
          AND operation != 'DELETE'
          AND JSON_VALUE(data, '$.REGION_ID') = @regionId
-         AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
-         AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN UNNEST(@designations1)
-         AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
-        { partFrom, regionId, routeNumber, designations1: ["SALESMAN", "DRIVER", "CUSTOMER CARE", "SERVICE TECHNICIAN"], startDate, endDate },
-        { designations1: ["STRING"] }
-      ),
-
-      // Q5: Aggregate filled bottle sales
-      runAggregate(
-        "Q5 SUM FILLED_FIVE_GALLON_BOTTLE (sold)",
-        TBL_NAME.ST,
-        `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.FILLED_FIVE_GALLON_BOTTLE') AS FLOAT64)) AS filledSum
-         FROM ${TBL.ST}
-         WHERE timestamp >= TIMESTAMP(@partFrom)
-         AND (ROUTE_NUMBER = @routeNumber OR ROUTE_NUMBER IS NULL)
-         AND operation != 'DELETE'
-         AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
-         AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN UNNEST(@designations2)
-         AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
-        { partFrom, regionId, routeNumber, designations2: ["SALESMAN", "DRIVER", "CUSTOMER CARE"], startDate, endDate },
-        { designations2: ["STRING"] }
-      ),
-
-      // Q6: Aggregate return bottles
-      runAggregate(
-        "Q6 SUM RETURN_BOTTLES",
-        TBL_NAME.ST,
-        `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.RETURN_BOTTLES') AS FLOAT64)) AS returnSum
-         FROM ${TBL.ST}
-         WHERE timestamp >= TIMESTAMP(@partFrom)
-         AND (ROUTE_NUMBER = @routeNumber OR ROUTE_NUMBER IS NULL)
-         AND operation != 'DELETE'
-         AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
-         AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN UNNEST(@designations2)
-         AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
-        { partFrom, regionId, routeNumber, designations2: ["SALESMAN", "DRIVER", "CUSTOMER CARE"], startDate, endDate },
-        { designations2: ["STRING"] }
+         AND (
+           JSON_VALUE(data, '$.TRANSFER_TO_ROUTE_NUMBER') = @routeNumber
+           OR JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
+           OR EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_ID')) AS rid WHERE rid = @routeId)
+         )`,
+        { partFrom, regionId, routeNumber, routeId }
       ),
 
       // Q7: MARK_DAMAGE filled (latest version per doc; partition filter pushed INSIDE subquery so no full scan)
@@ -281,38 +208,6 @@ module.exports = async function decrementInStockBigquery(req, res) {
          AND EXISTS (SELECT 1 FROM UNNEST(JSON_EXTRACT_STRING_ARRAY(data, '$.ROUTE_NUMBER')) AS rn2 WHERE rn2 = @routeNumber)
          AND JSON_VALUE(data, '$.ADDED_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_DATE') < @endDate`,
         { partFrom, regionId, routeNumber, startDate, endDate }
-      ),
-
-      // Q9: FOC_BOTTLES
-      runAggregate(
-        "Q9 SUM FOC_BOTTLES",
-        TBL_NAME.ST,
-        `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.FOC_BOTTLES') AS FLOAT64)) AS focSum
-         FROM ${TBL.ST}
-         WHERE timestamp >= TIMESTAMP(@partFrom)
-         AND (ROUTE_NUMBER = @routeNumber OR ROUTE_NUMBER IS NULL)
-         AND operation != 'DELETE'
-         AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
-         AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN UNNEST(@designations2)
-         AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
-        { partFrom, regionId, routeNumber, designations2: ["SALESMAN", "DRIVER", "CUSTOMER CARE"], startDate, endDate },
-        { designations2: ["STRING"] }
-      ),
-
-      // Q10: M_FOC_BOTTLES
-      runAggregate(
-        "Q10 SUM M_FOC_BOTTLES",
-        TBL_NAME.ST,
-        `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.M_FOC_BOTTLES') AS FLOAT64)) AS mfocSum
-         FROM ${TBL.ST}
-         WHERE timestamp >= TIMESTAMP(@partFrom)
-         AND (ROUTE_NUMBER = @routeNumber OR ROUTE_NUMBER IS NULL)
-         AND operation != 'DELETE'
-         AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
-         AND JSON_VALUE(data, '$.ADDED_BY_DESIGNATION') IN UNNEST(@designations2)
-         AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
-        { partFrom, regionId, routeNumber, designations2: ["SALESMAN", "DRIVER", "CUSTOMER CARE"], startDate, endDate },
-        { designations2: ["STRING"] }
       ),
 
       // Q11: staff coupon-stock document (replaces old Q11 / Q12 / Q15).
@@ -362,22 +257,6 @@ module.exports = async function decrementInStockBigquery(req, res) {
          AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
         { partFrom, regionId, routeNumber, startDate, endDate }
       ),
-
-      // Q14: EXTRA_APPROVED_FOC_COUNT
-      runAggregate(
-        "Q14 SUM EXTRA_APPROVED_FOC_COUNT",
-        TBL_NAME.ST,
-        `SELECT SUM(SAFE_CAST(JSON_VALUE(data, '$.EXTRA_APPROVED_FOC_COUNT') AS FLOAT64)) AS extraFocSum
-         FROM ${TBL.ST}
-         WHERE timestamp >= TIMESTAMP(@partFrom)
-         AND (ROUTE_NUMBER = @routeNumber OR ROUTE_NUMBER IS NULL)
-         AND operation != 'DELETE'
-         AND JSON_VALUE(data, '$.REGION_ID') = @regionId AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
-         AND JSON_VALUE(data, '$.IS_EXTRA_APPROVED_FOC_BILL') = 'YES'
-         AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startDate AND JSON_VALUE(data, '$.ADDED_BY_DATE') < @endDate`,
-        { partFrom, regionId, routeNumber, startDate, endDate }
-      ),
-
     ]);
 
     // ===== FINAL SCAN SUMMARY (all queries, MB + count + collection name) =====
@@ -413,20 +292,113 @@ module.exports = async function decrementInStockBigquery(req, res) {
     );
     console.log("====================================================================");
 
-    const stockRows = futures[0];
-    const transferQueryRows = futures[1];
-    const unloadedTransferQueryRows = futures[2];
-    const sentTransferQueryRows = futures[3];
-    const billsSnapshotRows = futures[4];
-    const filledBottleAgg = futures[5];
-    const returnAgg = futures[6];
-    const damageFilledAgg = futures[7];
-    const damageEmptyAgg = futures[8];
-    const focBottleAgg = futures[9];
-    const mfocBottleAgg = futures[10];
-    const couponDocRows = futures[11];
-    const serviceReturnRows = futures[12];
-    const totalFocDeductionAgg = futures[13];
+    // =====================================================================
+    // Split the ONE STOCK_TRANSFER result into the same 9 result sets the old
+    // queries returned. Each filter below is a 1:1 copy of the old SQL WHERE.
+    // BigQuery JSON_VALUE returns a STRING for scalars (NULL for object/array/null),
+    // so jv() does the same, and all comparisons are string comparisons like before.
+    // =====================================================================
+    const rnStr = String(routeNumber);
+    const ridStr = String(routeId);
+    const regStr = String(regionId);
+
+    const jv = (v) => (v === null || v === undefined || typeof v === "object" ? null : String(v));
+    const inDate = (v) => {
+      const s = jv(v);
+      return s !== null && s >= startDate && s < endDate;
+    };
+    // SUM(SAFE_CAST(JSON_VALUE(..) AS FLOAT64)) : NULL / non-numeric values are skipped
+    const sumField = (rows, key) => {
+      let total = 0;
+      for (const d of rows) {
+        const s = jv(d[key]);
+        if (s === null) continue;
+        const n = Number(s);
+        if (s.trim() !== "" && Number.isFinite(n)) total += n;
+      }
+      return total;
+    };
+
+    // every merged row already has REGION_ID = regionId in SQL; keep the check for safety
+    const stAll = stRows.filter((d) => jv(d["REGION_ID"]) === regStr);
+
+    // Old Q1: Loaded transfers
+    const transferQueryRows = stAll.filter(
+      (d) =>
+        jv(d["TRANSFER_TO_ROUTE_NUMBER"]) === rnStr &&
+        jv(d["TRANSFER_STATUS"]) === "Approved" &&
+        jv(d["TRANSFER_TYPE"]) === "LOADED" &&
+        inDate(d["ADDED_DATE"])
+    );
+
+    // Old Q2: Unloaded transfers
+    const unloadedTransferQueryRows = stAll.filter(
+      (d) =>
+        jv(d["TRANSFER_TO_ROUTE_NUMBER"]) === rnStr &&
+        jv(d["TRANSFER_STATUS"]) === "Approved" &&
+        jv(d["TRANSFER_TYPE"]) === "UNLOADED" &&
+        inDate(d["ADDED_DATE"])
+    );
+
+    // Old Q3: Sent transfers (ROUTE_ID array contains routeId)
+    const sentTransferQueryRows = stAll.filter(
+      (d) =>
+        Array.isArray(d["ROUTE_ID"]) &&
+        d["ROUTE_ID"].some((x) => jv(x) === ridStr) &&
+        jv(d["TRANSFER_STATUS"]) === "Approved" &&
+        jv(d["ADDED_BY_TYPE"]) === "Driver" &&
+        jv(d["TRANSFER_TYPE"]) === "LOADED" &&
+        inDate(d["ADDED_DATE"])
+    );
+
+    // Old Q4: Bills for today
+    const DESIGNATIONS_1 = ["SALESMAN", "DRIVER", "CUSTOMER CARE", "SERVICE TECHNICIAN"];
+    const billsSnapshotRows = stAll.filter(
+      (d) =>
+        jv(d["ROUTE_NUMBER"]) === rnStr &&
+        DESIGNATIONS_1.includes(jv(d["ADDED_BY_DESIGNATION"])) &&
+        inDate(d["ADDED_BY_DATE"])
+    );
+
+    // Old Q5, Q6, Q9, Q10 share the same row filter (designations2)
+    const DESIGNATIONS_2 = ["SALESMAN", "DRIVER", "CUSTOMER CARE"];
+    const aggBaseRows = stAll.filter(
+      (d) =>
+        jv(d["ROUTE_NUMBER"]) === rnStr &&
+        DESIGNATIONS_2.includes(jv(d["ADDED_BY_DESIGNATION"])) &&
+        inDate(d["ADDED_BY_DATE"])
+    );
+
+    // Old Q5
+    const filledBottleAgg = { filledSum: sumField(aggBaseRows, "FILLED_FIVE_GALLON_BOTTLE") };
+    // Old Q6
+    const returnAgg = { returnSum: sumField(aggBaseRows, "RETURN_BOTTLES") };
+    // Old Q9
+    const focBottleAgg = { focSum: sumField(aggBaseRows, "FOC_BOTTLES") };
+    // Old Q10
+    const mfocBottleAgg = { mfocSum: sumField(aggBaseRows, "M_FOC_BOTTLES") };
+
+    // Old Q14: EXTRA_APPROVED_FOC_COUNT (no designation filter, same as before)
+    const totalFocDeductionAgg = {
+      extraFocSum: sumField(
+        stAll.filter(
+          (d) =>
+            jv(d["ROUTE_NUMBER"]) === rnStr &&
+            jv(d["IS_EXTRA_APPROVED_FOC_BILL"]) === "YES" &&
+            inDate(d["ADDED_BY_DATE"])
+        ),
+        "EXTRA_APPROVED_FOC_COUNT"
+      ),
+    };
+
+    console.log("================== STOCK_TRANSFER MERGED SPLIT ==================");
+    console.log("merged rows read from BigQuery : " + stRows.length);
+    console.log("Loaded rows (old Q1)           : " + transferQueryRows.length);
+    console.log("Unloaded rows (old Q2)         : " + unloadedTransferQueryRows.length);
+    console.log("Sent rows (old Q3)             : " + sentTransferQueryRows.length);
+    console.log("Bills today rows (old Q4)      : " + billsSnapshotRows.length);
+    console.log("Agg base rows (old Q5/6/9/10)  : " + aggBaseRows.length);
+    console.log("=================================================================");
 
     console.log("==================DEBUG COUPON STOCK DOC==================");
     console.log("userId: " + userId + " | today: " + dayStr);

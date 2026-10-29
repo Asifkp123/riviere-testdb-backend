@@ -209,7 +209,7 @@ async function executeSequentialSnapshots({
       if (onlyStale && !forceKeys.includes(cfg.key)) {
         const check = await inspectSnapshotCutoffAge(cfg.dataset, cfg.view);
         if (!check.isStale && check.ageHours !== null) {
-          console.log(`⏭️ [MASTER CRON] ${cfg.name} is FRESH (${check.ageHours}h old). Skipping (Saved 100% cost).`);
+          // console.log(`⏭️ [MASTER CRON] ${cfg.name} is FRESH (${check.ageHours}h old). Skipping (Saved 100% cost).`);
           results.push({
             key: cfg.key,
             name: cfg.name,

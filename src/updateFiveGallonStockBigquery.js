@@ -106,6 +106,7 @@ module.exports = async function updateFiveGallonStockBigquery(req, res) {
     if (!loginUserId || typeof loginUserId !== "string")
       return res.status(400).json({ error: "Invalid loginUserId" });
 
+    
     if (!billId || typeof billId !== "string")
       return res.status(400).json({ error: "Invalid billId" });
 

@@ -346,13 +346,25 @@ module.exports = async function selectAllCustomersId(req, res) {
       let startMillis = 0;
       let endMillis = 0;
       try {
-        startMillis = new Date(rawStart).getTime();
-        endMillis = new Date(rawEnd).getTime();
+        const sParts = String(rawStart).slice(0, 10).split('-').map(Number);
+        const eParts = String(rawEnd).slice(0, 10).split('-').map(Number);
+        if (sParts.length === 3 && eParts.length === 3 && !sParts.some(isNaN) && !eParts.some(isNaN)) {
+          startMillis = Date.UTC(sParts[0], sParts[1] - 1, sParts[2], 0, 0, 0, 0) - (4 * 3600 * 1000);
+          endMillis = Date.UTC(eParts[0], eParts[1] - 1, eParts[2], 23, 59, 59, 999) - (4 * 3600 * 1000);
+        } else {
+          const s = new Date(rawStart);
+          const e = new Date(rawEnd);
+          startMillis = new Date(Date.UTC(s.getUTCFullYear(), s.getUTCMonth(), s.getUTCDate(), 0, 0, 0, 0)).getTime() - (4 * 3600 * 1000);
+          endMillis = new Date(Date.UTC(e.getUTCFullYear(), e.getUTCMonth(), e.getUTCDate(), 23, 59, 59, 999)).getTime() - (4 * 3600 * 1000);
+        }
       } catch (err) {
         if (!isNaN(Number(rawStart))) {
           startMillis = Number(rawStart);
           endMillis = Number(rawEnd);
         }
+      }
+      if (startMillis && endMillis && endMillis <= startMillis) {
+        endMillis = startMillis + (24 * 3600 * 1000) - 1;
       }
       if (startMillis && endMillis) {
         conditions.push(`ADDED_DATE_MILLIS >= @startMillis AND ADDED_DATE_MILLIS <= @endMillis`);
