@@ -233,6 +233,7 @@ async function fetchCustomersByCashReceivedForHCBigQuery({ startDate, endDate })
         console.log("=============================================================");
 
         console.log("\n=================== BIGQUERY MB STATS ===================");
+        console.log(`📍 REGION ID           : ALL`);
         console.log(`🔥 TOTAL BYTES SCANNED : ${totalBytesProcessed_MB} MB (${dataBytesProcessed} bytes)`);
         console.log(`💳 TOTAL BYTES BILLED  : ${totalBytesBilled_MB} MB (${dataBytesBilled} bytes)`);
         console.log(`⚡ BigQuery Cache Hit   : ${isCacheHit ? "YES ($0.00 cost)" : "NO (Live Scanned from BigQuery Storage)"}`);

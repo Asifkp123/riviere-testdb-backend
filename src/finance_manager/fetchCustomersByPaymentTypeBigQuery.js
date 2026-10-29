@@ -62,14 +62,19 @@ async function fetchCustomersByPaymentTypeBigQuery({ fromWhere, startDate, endDa
     );
 
     let billsFilter = "";
+    let serviceFilter = "";
     if (fromWhere === "CASH") {
         billsFilter = " AND SAFE_CAST(JSON_VALUE(raw_data, '$.CASH') AS FLOAT64) > 0";
+        serviceFilter = " AND (SAFE_CAST(JSON_VALUE(raw_data, '$.CASH') AS FLOAT64) > 0 OR (AGREEMENT_TYPE = 'LOST' AND JSON_VALUE(raw_data, '$.APPROVED_CREDIT_CUSTOMER') = 'APPROVED'))";
     } else if (fromWhere === "CARD") {
         billsFilter = " AND SAFE_CAST(JSON_VALUE(raw_data, '$.CARD') AS FLOAT64) > 0";
+        serviceFilter = " AND SAFE_CAST(JSON_VALUE(raw_data, '$.CARD') AS FLOAT64) > 0";
     } else if (fromWhere === "CREDIT") {
         billsFilter = " AND UPPER(CUSTOMER_CATEGORY) = 'CORPORATE CUSTOMER'";
+        serviceFilter = " AND UPPER(CUSTOMER_CATEGORY) = 'CORPORATE CUSTOMER'";
     } else if (fromWhere === "ONLINE") {
         billsFilter = " AND SAFE_CAST(JSON_VALUE(raw_data, '$.BANK_AMOUNT') AS FLOAT64) > 0";
+        serviceFilter = " AND SAFE_CAST(JSON_VALUE(raw_data, '$.BANK_AMOUNT') AS FLOAT64) > 0";
     }
 
     let query = "";
@@ -205,6 +210,7 @@ async function fetchCustomersByPaymentTypeBigQuery({ fromWhere, startDate, endDa
             AGREEMENT_TYPE = 'CANCEL'
             OR AGREEMENT_TYPE = 'LOST'
           )
+          ${serviceFilter}
         `;
     }
 
@@ -283,6 +289,7 @@ async function fetchCustomersByPaymentTypeBigQuery({ fromWhere, startDate, endDa
         console.log("============================================================");
 
         console.log("\n=================== BIGQUERY MB STATS ===================");
+        console.log(`📍 REGION ID           : ALL`);
         console.log(`🔥 TOTAL BYTES SCANNED : ${totalBytesProcessed_MB} MB (${dataBytesProcessed} bytes)`);
         console.log(`💳 TOTAL BYTES BILLED  : ${totalBytesBilled_MB} MB (${dataBytesBilled} bytes)`);
         console.log(`⚡ BigQuery Cache Hit   : ${isCacheHit ? "YES ($0.00 cost)" : "NO (Live Scanned from BigQuery Storage)"}`);
