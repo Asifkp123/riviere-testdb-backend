@@ -1,41 +1,43 @@
 const { bigquery } = require("../bigquery");
-
-function toDouble(v) {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : 0.0;
-}
+const { getStaffCount } = require("./fetchAllSalesCountAndAmountsBigQuery");
+const { processPaymentTypeRows } = require("./processPaymentTypeRecords");
 
 function toInt(v) {
     const n = parseInt(v, 10);
     return Number.isFinite(n) ? n : 0;
 }
 
-function pad2(n) {
-    return n.toString().padStart(2, "0");
-}
-
 function toDateObj(input) {
     if (!input) return null;
     if (input instanceof Date) return input;
     if (typeof input.toDate === "function") return input.toDate();
+    if (typeof input === 'string' && /^\d{4}-\d{2}-\d{2}/.test(input)) {
+        const [year, month, day] = input.split('T')[0].split('-').map(Number);
+        return new Date(year, month - 1, day);
+    }
     const d = new Date(input);
     return isNaN(d.getTime()) ? null : d;
 }
 
 const BQ_PROJECT = "riviere-a1ff4";
-const T_BILLS = `\`${BQ_PROJECT}.BILLS.BILLS_raw_changelog\``;
-const T_SERVICE = `\`${BQ_PROJECT}.SERVICE_AGREEMENTS.SERVICE_AGREEMENTS_raw_changelog\``;
+const T_BILLS = `\`${BQ_PROJECT}.BILLS.bills_search_live\``;
+const T_SERVICE = `\`${BQ_PROJECT}.SERVICE_AGREEMENTS.service_agreements_search_live\``;
 
 /**
+ * High-Performance Global Customers By Payment Type Fetch for Head Cashier / General Manager
+ * Uses columnar storage projection, partition pruning, and fast in-memory Node V8 processing.
+ *
  * @param {Object} params
- * @param {string} params.fromWhere
+ * @param {string} params.fromWhere 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT' | 'LOST'
  * @param {string|Date} params.startDate
  * @param {string|Date} params.endDate
  */
 async function fetchCustomersByPaymentTypeBigQuery({ fromWhere, startDate, endDate }) {
     if (!fromWhere) throw new Error("fromWhere is required");
-    console.log("========== fetchCustomersByPaymentTypeBigQuery ==========");
-    console.log({ fromWhere, startDate, endDate });
+    console.log(`🚀 Function Started: fetchCustomersByPaymentTypeBigQuery (Global - Optimized)`);
+    console.log("💳 Payment Type:", fromWhere);
+    console.log("📅 Parameters:", { fromWhere, startDate, endDate });
+    const startTime = Date.now();
 
     const start = toDateObj(startDate);
     const end = toDateObj(endDate);
@@ -44,8 +46,13 @@ async function fetchCustomersByPaymentTypeBigQuery({ fromWhere, startDate, endDa
         throw new Error("Invalid startDate or endDate");
     }
 
-    const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())} 00:00:00`;
-    const endOfDay = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())} 23:59:59`;
+    const pad = (n) => String(n).padStart(2, '0');
+    const startDateStr = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`;
+    const endDateStr = `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())}`;
+
+    const startOfDay = `${startDateStr} 00:00:00`;
+    const endOfDay = `${endDateStr} 23:59:59`;
+    console.log(`🔍 Query Date Range: [${startOfDay}] to [${endOfDay}]`);
 
     const startTimestampSeconds = Math.floor(
         new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0).getTime() / 1000
@@ -54,686 +61,244 @@ async function fetchCustomersByPaymentTypeBigQuery({ fromWhere, startDate, endDa
         new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999).getTime() / 1000
     );
 
-    const limitDateObj = new Date(start.getTime() - (2 * 24 * 60 * 60 * 1000));
-    const timestampLimit = `${limitDateObj.getFullYear()}-${pad2(limitDateObj.getMonth() + 1)}-${pad2(limitDateObj.getDate())} 00:00:00 UTC`;
-
-    const getLatestDocsSql = (tableName, dateColumn, extraFilter = '') => {
-        return `
-          SELECT 
-            SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
-            ARRAY_AGG(data ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] AS data
-          FROM ${tableName}
-          WHERE timestamp >= TIMESTAMP('${timestampLimit}')
-            AND (
-              (JSON_VALUE(data, '$.${dateColumn}') IS NOT NULL AND JSON_VALUE(data, '$.${dateColumn}') >= @startOfDay AND JSON_VALUE(data, '$.${dateColumn}') <= @endOfDay)
-              OR 
-              (JSON_VALUE(data, '$.${dateColumn}._seconds') IS NOT NULL AND 
-               CAST(JSON_VALUE(data, '$.${dateColumn}._seconds') AS INT64) >= @startTimestampSeconds AND 
-               CAST(JSON_VALUE(data, '$.${dateColumn}._seconds') AS INT64) <= @endTimestampSeconds)
-            )${extraFilter}
-          GROUP BY document_name
-          HAVING ARRAY_AGG(operation ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] != 'DELETE'
-        `;
-    };
-
     let billsFilter = "";
     if (fromWhere === "CASH") {
-        billsFilter = " AND CAST(JSON_VALUE(data, '$.CASH') AS FLOAT64) > 0";
+        billsFilter = " AND SAFE_CAST(JSON_VALUE(raw_data, '$.CASH') AS FLOAT64) > 0";
     } else if (fromWhere === "CARD") {
-        billsFilter = " AND CAST(JSON_VALUE(data, '$.CARD') AS FLOAT64) > 0";
+        billsFilter = " AND SAFE_CAST(JSON_VALUE(raw_data, '$.CARD') AS FLOAT64) > 0";
     } else if (fromWhere === "CREDIT") {
-        billsFilter = " AND UPPER(JSON_VALUE(data, '$.CUSTOMER_CATEGORY')) = 'CORPORATE CUSTOMER'";
+        billsFilter = " AND UPPER(CUSTOMER_CATEGORY) = 'CORPORATE CUSTOMER'";
     } else if (fromWhere === "ONLINE") {
-        billsFilter = " AND CAST(JSON_VALUE(data, '$.BANK_AMOUNT') AS FLOAT64) > 0";
+        billsFilter = " AND SAFE_CAST(JSON_VALUE(raw_data, '$.BANK_AMOUNT') AS FLOAT64) > 0";
     }
 
-    let billsQuery = "";
+    let query = "";
+
     if (fromWhere === "LOST") {
-        // When LOST, billsDocs contains SERVICE_AGREEMENTS where AGREEMENT_TYPE == "LOST"
-        billsQuery = getLatestDocsSql(T_SERVICE, 'ADDED_BY_DATE', " AND JSON_VALUE(data, '$.AGREEMENT_TYPE') = 'LOST'");
+        query = `
+        SELECT 
+          'SERVICE_LOST' AS doc_type,
+          document_id,
+          CUSTOMER_NAME,
+          CUSTOMER_PHONE,
+          CUSTOMER_CODE,
+          CUSTOMER_ID,
+          ROUTE_NUMBER,
+          ADDED_BY_DATE,
+          AGREEMENT_TYPE,
+          0 as FOC_BOTTLES,
+          0 as M_FOC_BOTTLES,
+          0 as FILLED_FIVE_GALLON_BOTTLE,
+          GRAND_TOTAL,
+          TOTAL_PRICE as total_bill_amount,
+          FIVE_GALLON_BOTTLE,
+          PRODUCTS,
+          0.0 as cash,
+          0.0 as card,
+          0.0 as bank_amount,
+          0.0 as customer_price,
+          '' as bill_type,
+          CREDIT_CUSTOMER as credit_customer,
+          '' as coupon_data,
+          '' as coupon_details,
+          JSON_EXTRACT_STRING_ARRAY(raw_data, '$.AGREEMENTS') as agreements,
+          raw_data as raw_service_data,
+          '' as bank_type,
+          '' as card_type
+        FROM ${T_SERVICE}
+        WHERE added_date BETWEEN DATE_SUB(PARSE_DATE('%Y-%m-%d', @startDateStr), INTERVAL 1 DAY) 
+                             AND PARSE_DATE('%Y-%m-%d', @endDateStr)
+          AND (
+            (ADDED_BY_DATE != '' AND ADDED_BY_DATE >= @startOfDay AND ADDED_BY_DATE <= @endOfDay)
+            OR 
+            (JSON_VALUE(raw_data, '$.ADDED_BY_DATE._seconds') IS NOT NULL AND 
+             CAST(JSON_VALUE(raw_data, '$.ADDED_BY_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
+             CAST(JSON_VALUE(raw_data, '$.ADDED_BY_DATE._seconds') AS INT64) <= @endTimestampSeconds)
+          )
+          AND (AGREEMENT_TYPE = 'LOST' OR AGREEMENT_TYPE = 'CANCEL')
+        `;
     } else {
-        billsQuery = getLatestDocsSql(T_BILLS, 'ADDED_BY_DATE', billsFilter);
+        query = `
+        SELECT 
+          'BILL' AS doc_type,
+          document_id,
+          CUSTOMER_NAME,
+          CUSTOMER_PHONE,
+          CUSTOMER_CODE,
+          CUSTOMER_ID,
+          ROUTE_NUMBER,
+          ADDED_BY_DATE,
+          AGREEMENT_TYPE,
+          FOC_BOTTLES,
+          M_FOC_BOTTLES,
+          FILLED_FIVE_GALLON_BOTTLE,
+          GRAND_TOTAL,
+          SAFE_CAST(JSON_VALUE(raw_data, '$.TOTAL_BILL_AMOUNT') AS FLOAT64) as total_bill_amount,
+          FIVE_GALLON_BOTTLE,
+          PRODUCTS,
+          SAFE_CAST(JSON_VALUE(raw_data, '$.CASH') AS FLOAT64) as cash,
+          SAFE_CAST(JSON_VALUE(raw_data, '$.CARD') AS FLOAT64) as card,
+          SAFE_CAST(JSON_VALUE(raw_data, '$.BANK_AMOUNT') AS FLOAT64) as bank_amount,
+          SAFE_CAST(JSON_VALUE(raw_data, '$.CUSTOMER_PRICE') AS FLOAT64) as customer_price,
+          JSON_VALUE(raw_data, '$.BILL_TYPE') as bill_type,
+          JSON_VALUE(raw_data, '$.CREDIT_CUSTOMER') as credit_customer,
+          JSON_QUERY(raw_data, '$.COUPON_DATA') as coupon_data,
+          JSON_QUERY(raw_data, '$.COUPON_DETAILS') as coupon_details,
+          JSON_EXTRACT_STRING_ARRAY(raw_data, '$.AGREEMENTS') as agreements,
+          '' as raw_service_data,
+          JSON_QUERY(raw_data, '$.BANK_TYPE') as bank_type,
+          JSON_QUERY(raw_data, '$.CARD_TYPE') as card_type
+        FROM ${T_BILLS}
+        WHERE bill_date BETWEEN DATE_SUB(PARSE_DATE('%Y-%m-%d', @startDateStr), INTERVAL 1 DAY) 
+                            AND PARSE_DATE('%Y-%m-%d', @endDateStr)
+          AND (
+            (ADDED_BY_DATE != '' AND ADDED_BY_DATE >= @startOfDay AND ADDED_BY_DATE <= @endOfDay)
+            OR 
+            (JSON_VALUE(raw_data, '$.ADDED_BY_DATE._seconds') IS NOT NULL AND 
+             CAST(JSON_VALUE(raw_data, '$.ADDED_BY_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
+             CAST(JSON_VALUE(raw_data, '$.ADDED_BY_DATE._seconds') AS INT64) <= @endTimestampSeconds)
+          )
+          ${billsFilter}
+
+        UNION ALL
+
+        SELECT 
+          'SERVICE' AS doc_type,
+          document_id,
+          CUSTOMER_NAME,
+          CUSTOMER_PHONE,
+          CUSTOMER_CODE,
+          CUSTOMER_ID,
+          ROUTE_NUMBER,
+          ADDED_BY_DATE,
+          AGREEMENT_TYPE,
+          0 as FOC_BOTTLES,
+          0 as M_FOC_BOTTLES,
+          0 as FILLED_FIVE_GALLON_BOTTLE,
+          GRAND_TOTAL,
+          TOTAL_PRICE as total_bill_amount,
+          FIVE_GALLON_BOTTLE,
+          PRODUCTS,
+          SAFE_CAST(JSON_VALUE(raw_data, '$.CASH') AS FLOAT64) as cash,
+          SAFE_CAST(JSON_VALUE(raw_data, '$.CARD') AS FLOAT64) as card,
+          SAFE_CAST(JSON_VALUE(raw_data, '$.BANK_AMOUNT') AS FLOAT64) as bank_amount,
+          0.0 as customer_price,
+          '' as bill_type,
+          CREDIT_CUSTOMER as credit_customer,
+          '' as coupon_data,
+          '' as coupon_details,
+          JSON_EXTRACT_STRING_ARRAY(raw_data, '$.AGREEMENTS') as agreements,
+          raw_data as raw_service_data,
+          JSON_QUERY(raw_data, '$.BANK_TYPE') as bank_type,
+          JSON_QUERY(raw_data, '$.CARD_TYPE') as card_type
+        FROM ${T_SERVICE}
+        WHERE added_date BETWEEN DATE_SUB(PARSE_DATE('%Y-%m-%d', @startDateStr), INTERVAL 1 DAY) 
+                             AND PARSE_DATE('%Y-%m-%d', @endDateStr)
+          AND (
+            (ADDED_BY_DATE != '' AND ADDED_BY_DATE >= @startOfDay AND ADDED_BY_DATE <= @endOfDay)
+            OR 
+            (JSON_VALUE(raw_data, '$.ADDED_BY_DATE._seconds') IS NOT NULL AND 
+             CAST(JSON_VALUE(raw_data, '$.ADDED_BY_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
+             CAST(JSON_VALUE(raw_data, '$.ADDED_BY_DATE._seconds') AS INT64) <= @endTimestampSeconds)
+          )
+          AND (
+            AGREEMENT_TYPE = 'CANCEL'
+            OR AGREEMENT_TYPE = 'LOST'
+          )
+        `;
     }
-    
-    // serviceDocs always contains all SERVICE_AGREEMENTS in the date range
-    let servicesQuery = getLatestDocsSql(T_SERVICE, 'ADDED_BY_DATE', "");
 
-    const query = `
-      WITH 
-      Bills AS (${billsQuery}),
-      Services AS (${servicesQuery})
-      
-      SELECT 'BILL' AS doc_type, document_id, data FROM Bills
-      UNION ALL
-      SELECT 'SERVICE' AS doc_type, document_id, data FROM Services
-    `;
-
-    const bqOptions = {
-        query: query,
-        params: { startOfDay, endOfDay, startTimestampSeconds, endTimestampSeconds }
-    };
-
-    const [rows] = await bigquery.query(bqOptions);
-
-    const billsDocs = [];
-    const serviceDocs = [];
-
-    for (const row of rows) {
-        if (!row.data) continue;
-        let dataObj;
-        try {
-            dataObj = JSON.parse(row.data);
-        } catch (e) {
-            continue;
-        }
-
-        const doc = {
-            id: row.document_id,
-            data: () => dataObj
+    try {
+        const bqOptions = {
+            query,
+            params: {
+                startDateStr,
+                endDateStr,
+                startOfDay,
+                endOfDay,
+                startTimestampSeconds,
+                endTimestampSeconds
+            }
         };
 
-        if (row.doc_type === 'BILL') {
-            billsDocs.push(doc);
-        } else {
-            serviceDocs.push(doc);
-        }
-    }
+        console.log(`⏳ Running BigQuery query for Payment Type (${fromWhere})...`);
+        const bqStartTime = Date.now();
 
-    const customersByPaymentTypeList = [];
+        const bqJobPromise = (async () => {
+            const [dataJob] = await bigquery.createQueryJob(bqOptions);
+            const [rows, , dataResp] = await dataJob.getQueryResults();
+            const [metadata] = await dataJob.getMetadata();
+            return { rows, dataResp, metadata };
+        })();
 
-    // ================================================================
-    // PROCESS BILLS
-    // ================================================================
-    for (const doc of billsDocs) {
-        console.log(`${doc.id} Document ID`);
-        const data = doc.data();
-        const agreementType = data.AGREEMENT_TYPE || "";
+        const [bqResult, staffCount] = await Promise.all([
+            bqJobPromise,
+            getStaffCount(),
+        ]);
 
-        const agreements = data.AGREEMENTS ? Array.from(data.AGREEMENTS) : [];
-        const isCancelled = agreements.includes("CANCELLED");
-        const isLost = agreements.includes("LOST");
+        const bqDuration = Date.now() - bqStartTime;
+        const { rows, dataResp, metadata } = bqResult;
+        console.log(`✅ BigQuery query completed in ${bqDuration}ms (Returned ${rows.length} total rows)`);
 
-        if (agreementType === "CANCEL" || (isCancelled && isLost)) {
-            continue;
-        }
+        const queryStats = metadata?.statistics?.query || metadata?.statistics || {};
+        const dataBytesProcessed = Number(queryStats.totalBytesProcessed || metadata?.statistics?.totalBytesProcessed || 0);
+        const dataBytesBilled = Number(queryStats.totalBytesBilled || metadata?.statistics?.totalBytesBilled || 0);
+        const totalBytesProcessed_MB = (dataBytesProcessed / 1024 / 1024).toFixed(4);
+        const totalBytesBilled_MB = (dataBytesBilled / 1024 / 1024).toFixed(4);
+        const slotMs = queryStats.totalSlotMs || metadata?.statistics?.totalSlotMs || "N/A";
+        const isCacheHit = Boolean(queryStats.cacheHit || dataResp?.cacheHit || dataBytesProcessed === 0);
+        const totalStaffCount = toInt(staffCount);
 
-        let totalAmount = 0.0;
-        if (fromWhere === "LOST") {
-            totalAmount = toDouble(data.TOTAL_PRICE || 0);
-        } else if (fromWhere === "CREDIT") {
-            totalAmount = toDouble(data.GRAND_TOTAL || 0);
-        } else if (fromWhere === "ONLINE") {                     // ★ NEW
-            totalAmount = toDouble(data.BANK_AMOUNT || 0);
-        } else {
-            totalAmount = toDouble(data[fromWhere] || 0);
-        }
-
-        const productsList = [];
-
-        // FOC BOTTLES
-        if (data.FOC_BOTTLES !== undefined) {
-            const foc = toDouble(data.FOC_BOTTLES);
-            if (foc > 0) {
-                productsList.push({
-                    productName: "FOC Bottle",
-                    category: "FOC Bottle",
-                    price: 0.0,
-                    qty: foc,
-                    agreementType,
-                    plan: "",
-                    productId: "",
-                    returnProductId: "",
-                    imageUrl: "",
-                });
-            }
-        }
-
-        // M_FOC BOTTLES
-        if (data.M_FOC_BOTTLES !== undefined) {
-            const mFoc = toDouble(data.M_FOC_BOTTLES);
-            if (mFoc > 0) {
-                productsList.push({
-                    productName: "M FOC Bottle",
-                    category: "FOC Bottle",
-                    price: 0.0,
-                    qty: mFoc,
-                    agreementType,
-                    plan: "",
-                    productId: "",
-                    returnProductId: "",
-                    imageUrl: "",
-                });
-            }
-        }
-
-        // FIVE_GALLON_BOTTLE
-        if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
-            const fg = data.FIVE_GALLON_BOTTLE;
-            const totalQty = toInt(fg.TOTAL_COUNT || 0);
-            const depositCount = toInt(fg.DEPOSIT || 0);
-            const facilityCount = toInt(fg.FACILITY || 0);
-            const mainQty = totalQty - depositCount;
-            let price = 0.0;
-
-            if (agreementType === "LOST") {
-                if (depositCount > 0) {
-                    productsList.push({
-                        productName: "Five Gallon Deposit(Lost)",
-                        category: "Five Gallon Deposit(Lost)",
-                        price: 0.0,
-                        qty: toDouble(depositCount),
-                        agreementType,
-                        plan: "",
-                        productId: "",
-                        returnProductId: "",
-                        imageUrl: "",
-                    });
+        const billRows = [];
+        const serviceRows = [];
+        for (const r of rows) {
+            if (r.doc_type === 'BILL') {
+                billRows.push(r);
+            } else if (r.doc_type === 'SERVICE_LOST') {
+                if (r.AGREEMENT_TYPE === 'LOST') {
+                    billRows.push(r);
                 }
-            } else if (agreementType === "NEW" || agreementType === "EXTRA") {
-                if (depositCount > 0) {
-                    productsList.push({
-                        productName: "Five Gallon Deposit",
-                        category: "Five Gallon Deposit",
-                        price: 20.0,
-                        qty: toDouble(depositCount),
-                        agreementType,
-                        plan: "",
-                        productId: "",
-                        returnProductId: "",
-                        imageUrl: "",
-                    });
-                }
-            } else if (agreementType === "RETURN") {
-                if (depositCount > 0) {
-                    productsList.push({
-                        productName: "Five Gallon Deposit(Lost)",
-                        category: "Five Gallon Deposit",
-                        price: -20.0,
-                        qty: toDouble(depositCount),
-                        agreementType,
-                        plan: "",
-                        productId: "",
-                        returnProductId: "",
-                        imageUrl: "",
-                    });
-                }
+                serviceRows.push(r);
             } else {
-                if (depositCount > 0) {
-                    productsList.push({
-                        productName: "Five Gallon Deposit",
-                        category: "Five Gallon Deposit",
-                        price: 20.0,
-                        qty: toDouble(depositCount),
-                        agreementType,
-                        plan: "",
-                        productId: "",
-                        returnProductId: "",
-                        imageUrl: "",
-                    });
-                }
-            }
-
-            if (mainQty > 0 && agreementType === "LOST") {
-                const name = agreementType === "LOST" ? "Five Gallon Bottle(Lost)" : "Water";
-                productsList.push({
-                    productName: name,
-                    category: name,
-                    price: price,
-                    qty: toDouble(totalQty),
-                    agreementType,
-                    plan: "",
-                    productId: "",
-                    returnProductId: "",
-                    imageUrl: "",
-                });
-            }
-
-            const filled = toDouble(data.FILLED_FIVE_GALLON_BOTTLE || 0);
-            if (filled > 0) {
-                const price = toDouble(data.CUSTOMER_PRICE || 0);
-                productsList.push({
-                    productName: "Water",
-                    category: "Water",
-                    price: price,
-                    qty: filled,
-                    agreementType,
-                    plan: "",
-                    productId: "",
-                    returnProductId: "",
-                    imageUrl: "",
-                });
-            }
-        } else {
-            const filled = toDouble(data.FILLED_FIVE_GALLON_BOTTLE || 0);
-            if (filled > 0) {
-                const price = toDouble(data.CUSTOMER_PRICE || 0);
-                productsList.push({
-                    productName: "Water",
-                    category: "Water",
-                    price: price,
-                    qty: filled,
-                    agreementType,
-                    plan: "",
-                    productId: "",
-                    returnProductId: "",
-                    imageUrl: "",
-                });
+                serviceRows.push(r);
             }
         }
+        console.log(`📦 Partitioned Rows: ${billRows.length} Bills, ${serviceRows.length} Service Agreements`);
 
-        // COUPON_DATA
-        if (data.COUPON_DATA && typeof data.COUPON_DATA === "object") {
-            for (const [key, value] of Object.entries(data.COUPON_DATA)) {
-                if (value && typeof value === "object") {
-                    const coupon = value;
-                    productsList.push({
-                        productName: coupon.NAME || key,
-                        category: "Coupon",
-                        price: toDouble(coupon.PRICE || 0),
-                        qty: toDouble(coupon.QUANTITY || 0),
-                        agreementType: "",
-                        plan: "",
-                        productId: coupon.COUPON_ID || "",
-                        returnProductId: "",
-                        imageUrl: coupon.IMAGE_URL || "",
-                    });
-                }
-            }
+        console.log("⚙️ Processing payment type records in Node.js...");
+        const processStartTime = Date.now();
+        const customersByPaymentTypeList = processPaymentTypeRows(billRows, serviceRows, fromWhere);
+        const processDuration = Date.now() - processStartTime;
+        console.log(`✅ Processed ${customersByPaymentTypeList.length} customer records in ${processDuration}ms`);
+
+        let totalAmountSum = 0;
+        for (let i = 0; i < customersByPaymentTypeList.length; i++) {
+            totalAmountSum += (customersByPaymentTypeList[i].totalAmount || 0);
         }
 
-        // PRODUCTS MAP
-        if (data.PRODUCTS && typeof data.PRODUCTS === "object") {
-            for (const [key, value] of Object.entries(data.PRODUCTS)) {
-                if (value && typeof value === "object") {
-                    const product = value;
-                    const plan = product.PLAN || "";
-                    const category = product.CATEGORY || "";
-                    const prodAgreementType = product.AGREEMENT_TYPE || "";
+        console.log("\n=================== PAYMENT TYPE SUMMARY ===================");
+        console.log(`💳 Payment Type         : ${fromWhere}`);
+        console.log(`💰 Total Payment Amount  : AED ${totalAmountSum.toFixed(2)}`);
+        console.log(`👥 Total Customer Docs   : ${customersByPaymentTypeList.length}`);
+        console.log("============================================================");
 
-                    if (category === "Accessories" && plan === "Facility" && (prodAgreementType === "NEW" || prodAgreementType === "EXTRA")) {
-                        continue;
-                    }
-                    const productStatus = (product.PRODUCT_STATUS || "").toString();
-                    if (productStatus === "COUPON_PRODUCT") continue;
+        console.log("\n=================== BIGQUERY MB STATS ===================");
+        console.log(`🔥 TOTAL BYTES SCANNED : ${totalBytesProcessed_MB} MB (${dataBytesProcessed} bytes)`);
+        console.log(`💳 TOTAL BYTES BILLED  : ${totalBytesBilled_MB} MB (${dataBytesBilled} bytes)`);
+        console.log(`⚡ BigQuery Cache Hit   : ${isCacheHit ? "YES ($0.00 cost)" : "NO (Live Scanned from BigQuery Storage)"}`);
+        console.log(`⏱️ Total Slot Millis    : ${slotMs}`);
+        console.log(`⏱️ BigQuery Query Time  : ${bqDuration}ms`);
+        console.log(`⏱️ Node Processing Time : ${processDuration}ms`);
+        console.log(`📄 Total Result Docs    : ${customersByPaymentTypeList.length}`);
+        console.log(`📄 Total Active Staff   : ${totalStaffCount}`);
+        console.log(`⏱️ Total Execution Time : ${Date.now() - startTime}ms`);
+        console.log("=========================================================\n");
 
-                    const normalQty = toDouble(product.QUANTITY || 0);
-
-                    if (fromWhere === "LOST") {
-                        if (normalQty > 0) {
-                            productsList.push({
-                                productId: product.PRODUCT_ID || "",
-                                productName: product.NAME || "",
-                                category: product.CATEGORY || "",
-                                price: data.AGREEMENT_TYPE === "LOST"
-                                    ? (product.PLAN === "Deposit" ? 0.0 : toDouble(product.PRICE || 0))
-                                    : (product.PLAN === "Facility" ? 0.0 : toDouble(product.PRICE || 0)),
-                                originalPrice: toDouble(product.ORIGINAL_PRICE || 0),
-                                qty: normalQty,
-                                agreementType: product.AGREEMENT_TYPE || "",
-                                plan: product.PLAN || "",
-                                billId: product.BILL_ID || "",
-                                returnProductId: product.RETURN_PRODUCT_ID || "",
-                                imageUrl: product.IMAGE_URL || "",
-                            });
-                        }
-                    } else {
-                        if (normalQty > 0) {
-                            productsList.push({
-                                productName: product.NAME || "",
-                                category: product.CATEGORY || "",
-                                price: data.AGREEMENT_TYPE === "LOST"
-                                    ? (product.PLAN === "Deposit" ? 0.0 : toDouble(product.PRICE || 0))
-                                    : (product.PLAN === "Facility" ? 0.0 : toDouble(product.PRICE || 0)),
-                                qty: normalQty,
-                                agreementType: product.AGREEMENT_TYPE || "",
-                                plan: product.PLAN || "",
-                                productId: product.PRODUCT_ID || "",
-                                returnProductId: product.RETURN_PRODUCT_ID || "",
-                                imageUrl: product.IMAGE_URL || "",
-                            });
-                        }
-                    }
-
-                    const focCount = toInt(product.FOC || 0);
-                    if (focCount > 0) {
-                        productsList.push({
-                            productName: `${product.NAME || ""}(FOC)`,
-                            category: product.CATEGORY || "",
-                            price: 0.0,
-                            qty: toDouble(focCount),
-                            agreementType: product.AGREEMENT_TYPE || "",
-                            plan: product.PLAN || "",
-                            productId: product.PRODUCT_ID || "",
-                            returnProductId: product.RETURN_PRODUCT_ID || "",
-                            imageUrl: product.IMAGE_URL || "",
-                        });
-                    }
-                }
-            }
-        }
-
-        let timeVal = new Date().toISOString();
-        if (data.ADDED_BY_DATE) {
-            if (typeof data.ADDED_BY_DATE.toDate === "function") {
-                timeVal = data.ADDED_BY_DATE.toDate().toISOString();
-            } else {
-                timeVal = data.ADDED_BY_DATE;
-            }
-        }
-
-        customersByPaymentTypeList.push({
-            "customer name": data.CUSTOMER_NAME || "",
-            route: data.ROUTE_NUMBER || "",
-            "customer phone": data.CUSTOMER_PHONE || "",
-            "customer id": data.CUSTOMER_ID || "",
-            totalAmount: totalAmount,
-            products: productsList,
-            paymentMethod: (data.BANK_TYPE && typeof data.BANK_TYPE === "object") ? (data.BANK_TYPE.TYPE || "") : "",
-            cardType: (data.CARD_TYPE && typeof data.CARD_TYPE === "object") ? (data.CARD_TYPE.TYPE || "") : "",
-            time: timeVal,
-        });
+        return customersByPaymentTypeList;
+    } catch (e) {
+        console.error("Error in fetchCustomersByPaymentTypeBigQuery:", e);
+        throw e;
     }
-
-    // ================================================================
-    // PROCESS SERVICE AGREEMENTS (cancel/lost)
-    // ================================================================
-    for (const doc of serviceDocs) {
-        const data = doc.data();
-
-        const agreements = data.AGREEMENTS ? Array.from(data.AGREEMENTS) : [];
-        const isCancelled = agreements.includes("CANCELLED");
-        const isLost = agreements.includes("LOST");
-
-        const agreementType = data.AGREEMENT_TYPE || "";
-
-        // ---- LOST + APPROVED credit customer ----
-        if (agreementType === "LOST" && data.APPROVED_CREDIT_CUSTOMER === "APPROVED") {
-            const productsList = [];
-
-            if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
-                const fg = data.FIVE_GALLON_BOTTLE;
-                const totalQty = toInt(fg.TOTAL_COUNT || 0);
-
-                if (totalQty > 0) {
-                    productsList.push({
-                        productName: "Five Gallon Bottle(Lost)",
-                        category: "Five Gallon Bottle(Lost)",
-                        price: 0.0,
-                        qty: toDouble(totalQty),
-                        agreementType: "LOST",
-                        plan: "",
-                        productId: "",
-                        returnProductId: "",
-                        imageUrl: "",
-                    });
-                }
-            }
-
-            const productsMap = data.PRODUCTS && typeof data.PRODUCTS === "object" ? data.PRODUCTS : {};
-
-            for (const [key, value] of Object.entries(productsMap)) {
-                if (value && typeof value === "object") {
-                    const product = value;
-                    const productName = product.NAME || "";
-                    const category = product.CATEGORY || "";
-                    const plan = product.PLAN || "";
-                    const prodAgreementType = product.AGREEMENT_TYPE || "";
-
-                    if (category === "Accessories" && plan === "Facility" && (prodAgreementType === "NEW" || prodAgreementType === "EXTRA")) {
-                        continue;
-                    }
-                    const productStatus = (product.PRODUCT_STATUS || "").toString();
-                    if (productStatus === "COUPON_PRODUCT") continue;
-
-                    productsList.push({
-                        productName: `${productName}(Lost)`,
-                        category: product.CATEGORY || "",
-                        price: toDouble(product.PRICE || 0),
-                        qty: toDouble(product.QUANTITY || 0),
-                        agreementType: "LOST",
-                        plan: plan,
-                        productId: product.PRODUCT_ID || "",
-                        returnProductId: product.RETURN_PRODUCT_ID || "",
-                        imageUrl: product.IMAGE_URL || "",
-                    });
-                }
-            }
-
-            let timeVal = new Date().toISOString();
-            if (data.ADDED_BY_DATE) {
-                if (typeof data.ADDED_BY_DATE.toDate === "function") {
-                    timeVal = data.ADDED_BY_DATE.toDate().toISOString();
-                } else {
-                    timeVal = data.ADDED_BY_DATE;
-                }
-            }
-
-            customersByPaymentTypeList.push({
-                "customer name": data.CUSTOMER_NAME || "",
-                route: data.ROUTE_NUMBER || "",
-                "customer phone": data.CUSTOMER_PHONE || "",
-                "customer id": data.CUSTOMER_ID || "",
-                "by cash": toDouble(data.TOTAL_PRICE || 0),
-                "by card": 0.0,
-                totalAmount: toDouble(data.TOTAL_PRICE || 0),
-                time: timeVal,
-                products: productsList,
-            });
-
-            continue;
-        }
-
-        // ---- VALID SERVICE FILTER ----
-        const isValidService = agreementType === "CANCEL" || (agreementType === "LOST" && isCancelled && isLost);
-
-        if (!isValidService) continue;
-
-        if (fromWhere === "CASH" && toDouble(data.CASH) <= 0) continue;
-        if (fromWhere === "CARD" && toDouble(data.CARD) <= 0) continue;
-        if (fromWhere === "ONLINE" && toDouble(data.BANK_AMOUNT) <= 0) continue;
-        if (fromWhere === "CREDIT" && (data.CUSTOMER_CATEGORY || "").toUpperCase() !== "CORPORATE CUSTOMER") continue;
-
-        const productsList = [];
-
-        // FOC
-        if (data.FOC_BOTTLES !== undefined) {
-            const foc = toDouble(data.FOC_BOTTLES);
-            if (foc > 0) {
-                productsList.push({
-                    productName: "FOC Bottle",
-                    category: "FOC Bottle",
-                    price: 0.0,
-                    qty: foc,
-                    agreementType,
-                    plan: "",
-                    productId: "",
-                    returnProductId: "",
-                    imageUrl: "",
-                });
-            }
-        }
-
-        // M_FOC BOTTLES
-        if (data.M_FOC_BOTTLES !== undefined) {
-            const mFoc = toDouble(data.M_FOC_BOTTLES);
-            if (mFoc > 0) {
-                productsList.push({
-                    productName: "M FOC Bottle",
-                    category: "FOC Bottle",
-                    price: 0.0,
-                    qty: mFoc,
-                    agreementType,
-                    plan: "",
-                    productId: "",
-                    returnProductId: "",
-                    imageUrl: "",
-                });
-            }
-        }
-
-        // FIVE GALLON BOTTLE
-        if (data.FIVE_GALLON_BOTTLE && typeof data.FIVE_GALLON_BOTTLE === "object") {
-            const fg = data.FIVE_GALLON_BOTTLE;
-            const totalQty = toInt(fg.TOTAL_COUNT || 0);
-            const depositCount = toInt(fg.DEPOSIT || 0);
-            const facilityCount = toInt(fg.FACILITY || 0);
-            const mainQty = totalQty - depositCount;
-
-            // LOST
-            if (agreementType === "LOST") {
-                if (depositCount > 0) {
-                    productsList.push({
-                        productName: "Five Gallon Deposit(Lost)",
-                        category: "Five Gallon Deposit(Lost)",
-                        price: 0.0,
-                        qty: toDouble(depositCount),
-                        agreementType,
-                        plan: "",
-                        productId: "",
-                        returnProductId: "",
-                        imageUrl: "",
-                    });
-                }
-                if (mainQty > 0) {
-                    productsList.push({
-                        productName: "Five Gallon Bottle(Lost)",
-                        category: "Five Gallon Bottle(Lost)",
-                        price: 0.0,
-                        qty: toDouble(totalQty),
-                        agreementType,
-                        plan: "",
-                        productId: "",
-                        returnProductId: "",
-                        imageUrl: "",
-                    });
-                }
-            }
-
-            // CANCEL
-            if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
-                console.log("wsdffffffffffffff");
-                if (depositCount > 0) {
-                    productsList.push({
-                        productName: "Five Gallon Deposit(cancel)",
-                        category: "Five Gallon Deposit(cancel)",
-                        price: -20.0,
-                        qty: toDouble(depositCount),
-                        agreementType,
-                        plan: "",
-                        productId: "",
-                        returnProductId: "",
-                        imageUrl: "",
-                    });
-                }
-                if (facilityCount > 0) {
-                    productsList.push({
-                        productName: "Five Gallon(cancel)",
-                        category: "Five Gallon(cancel)",
-                        price: agreementType === "CANCEL" ? 0.0 : 20.0,
-                        qty: toDouble(facilityCount),
-                        agreementType,
-                        plan: "",
-                        productId: "",
-                        returnProductId: "",
-                        imageUrl: "",
-                    });
-                }
-                const filled = toDouble(data.FILLED_FIVE_GALLON_BOTTLE || 0);
-                const price = toDouble(data.CUSTOMER_PRICE || 0);
-                if (filled > 0) {
-                    productsList.push({
-                        productName: "Water",
-                        category: "Water",
-                        price: price,
-                        qty: filled,
-                        agreementType,
-                        plan: "",
-                        productId: "",
-                        returnProductId: "",
-                        imageUrl: "",
-                    });
-                }
-            }
-        }
-
-        // OTHER PRODUCTS
-        const productsMap = data.PRODUCTS && typeof data.PRODUCTS === "object" ? data.PRODUCTS : {};
-
-        for (const [key, value] of Object.entries(productsMap)) {
-            if (value && typeof value === "object") {
-                const product = value;
-                const plan = product.PLAN || "";
-                const category = product.CATEGORY || "";
-                const prodAgreementType = product.AGREEMENT_TYPE || "";
-
-                if (category === "Accessories" && plan === "Facility" && (prodAgreementType === "NEW" || prodAgreementType === "EXTRA")) {
-                    continue;
-                }
-                const productStatus = (product.PRODUCT_STATUS || "").toString();
-                if (productStatus === "COUPON_PRODUCT") continue;
-
-                productsList.push({
-                    productName: product.NAME || "",
-                    category: product.CATEGORY || "",
-                    price: agreementType === "LOST"
-                        ? (plan === "Deposit" ? 0.0 : toDouble(product.PRICE || 0))
-                        : (plan === "Facility" ? 0.0 : toDouble(product.PRICE || 0)),
-                    qty: toDouble(product.QUANTITY || 0),
-                    agreementType: product.AGREEMENT_TYPE || "",
-                    plan: plan,
-                    productId: product.PRODUCT_ID || "",
-                    returnProductId: product.RETURN_PRODUCT_ID || "",
-                    imageUrl: product.IMAGE_URL || "",
-                });
-            }
-        }
-
-        let timeVal = new Date().toISOString();
-        if (data.ADDED_BY_DATE) {
-            if (typeof data.ADDED_BY_DATE.toDate === "function") {
-                timeVal = data.ADDED_BY_DATE.toDate().toISOString();
-            } else {
-                timeVal = data.ADDED_BY_DATE;
-            }
-        }
-
-        if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
-            console.log("eeeeeeeeeeeeeee");
-            customersByPaymentTypeList.push({
-                "customer name": data.CUSTOMER_NAME || "",
-                route: data.ROUTE_NUMBER || "",
-                "customer phone": data.CUSTOMER_PHONE || "",
-                "customer id": data.CUSTOMER_ID || "",
-                "by cash": toDouble(data.CASH || 0),
-                "by card": toDouble(data.CARD || 0),
-                totalAmount: toDouble(data.TOTAL_BILL_AMOUNT || 0),
-                paymentMethod: (data.BANK_TYPE && typeof data.BANK_TYPE === "object") ? (data.BANK_TYPE.TYPE || "") : "",
-                cardType: (data.CARD_TYPE && typeof data.CARD_TYPE === "object") ? (data.CARD_TYPE.TYPE || "") : "",
-                time: timeVal,
-                products: productsList,
-            });
-        } else if (agreementType === "LOST") {
-            console.log("fffffffffffffffff");
-            customersByPaymentTypeList.push({
-                "customer name": data.CUSTOMER_NAME || "",
-                route: data.ROUTE_NUMBER || "",
-                "customer phone": data.CUSTOMER_PHONE || "",
-                "customer id": data.CUSTOMER_ID || "",
-                "by cash": toDouble(data.CASH || 0),
-                "by card": toDouble(data.CARD || 0),
-                totalAmount: toDouble(data.TOTAL_BILL_AMOUNT || 0),
-                paymentMethod: (data.BANK_TYPE && typeof data.BANK_TYPE === "object") ? (data.BANK_TYPE.TYPE || "") : "",
-                cardType: (data.CARD_TYPE && typeof data.CARD_TYPE === "object") ? (data.CARD_TYPE.TYPE || "") : "",
-                time: timeVal,
-                products: productsList,
-            });
-        } else {
-            console.log("rggggggggggggggggg");
-            continue;
-        }
-    }
-
-    return customersByPaymentTypeList;
 }
 
 module.exports = fetchCustomersByPaymentTypeBigQuery;
