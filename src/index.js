@@ -82,6 +82,7 @@ const depositReportExcel = require("./deposit-report-excel");
 const shiftedCustomerReportExcel = require("./shifted-customer-report-excel");
 const newEnquiriesReportExcel = require("./new-enquiries-report-excel");
 const { generateNewEnquiriesExcel } = require("./branch_manager/new_enquiries_excel_BM");
+const { fetchNewEnquiriesBigQueryBM } = require("./branch_manager/fetchNewEnquiriesBigQueryBM");
 const { generateNewCustomersExcel } = require("./branch_manager/fetchNewCustomersBigQueryBM_excel");
 const { fetchNewCustomersBigQueryBM } = require("./branch_manager/fetchNewCustomersBigQueryBM");
 const couponCustomerReportExcel = require("./coupon-customer-report-excel");
@@ -5341,6 +5342,10 @@ app.get("/api/admin/shifted-customers-bigquery/excel", async (req, res) => {
 
 
 
+// ==================== BRANCH MANAGER NEW ENQUIRIES BIGQUERY ====================
+app.all(["/api/branch-manager/new-enquiries-bigquery", "/api/bm/new-enquiries-bigquery"], fetchNewEnquiriesBigQueryBM);
+
+// ==================== ADMIN NEW ENQUIRIES BIGQUERY ====================
 app.all("/api/admin/new-enquiries-bigquery", async (req, res) => {
   try {
     const params = { ...(req.query || {}), ...(req.body || {}) };
@@ -5351,6 +5356,8 @@ app.all("/api/admin/new-enquiries-bigquery", async (req, res) => {
       toDate,
       regionQuery,
       region,
+      regionName,
+      regionId,
       routeQuery,
       routeNumber,
       rQuery,
@@ -5388,7 +5395,9 @@ app.all("/api/admin/new-enquiries-bigquery", async (req, res) => {
     const result = await fetchNewEnquiriesBigQuery({
       fromDate: fromDate || startDate,
       toDate: toDate || endDate,
-      regionQuery: regionQuery || region,
+      regionQuery: regionQuery || region || regionName,
+      regionId,
+      regionName: regionName || region || regionQuery,
       rQuery: rQuery || routeQuery || routeNumber || route,
       customerTypeQuery: customerTypeQuery || customerType,
       staffType,
