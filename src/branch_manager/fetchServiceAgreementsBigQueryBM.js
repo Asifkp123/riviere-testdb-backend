@@ -136,7 +136,7 @@ async function executeFetchServiceAgreementsBM({
 
     const cachedResult = getAgreementCache(cacheKey);
     if (cachedResult) {
-        console.log("⚡ [fetchServiceAgreementsBigQueryBM] Served from In-Memory Cache [CACHE HIT]");
+        console.log(`[Page: fetchServiceAgreementsBigQueryBM] [Collection: SERVICE_AGREEMENTS] Total Memory Used: 0 MB [CACHE HIT]`);
         return cachedResult;
     }
 
@@ -310,17 +310,26 @@ async function executeFetchServiceAgreementsBM({
       LIMIT @limit OFFSET @offset
     `;
 
-    console.log("🔍 [fetchServiceAgreementsBigQueryBM] Executing queries for BM...");
-
     const [countsJobPromise, dataJobPromise] = await Promise.all([
         bigquery.createQueryJob({ query: countsQuery, params: baseQueryParams }),
         bigquery.createQueryJob({ query: dataQuery, params: queryParams }),
     ]);
 
-    const [[countsRows], [dataRows, , dataResp]] = await Promise.all([
-        countsJobPromise[0].getQueryResults(),
-        dataJobPromise[0].getQueryResults(),
+    const countsJob = countsJobPromise[0];
+    const dataJob = dataJobPromise[0];
+
+    const [[countsRows], [dataRows], [countsMetadata], [dataMetadata]] = await Promise.all([
+        countsJob.getQueryResults(),
+        dataJob.getQueryResults(),
+        countsJob.getMetadata(),
+        dataJob.getMetadata(),
     ]);
+
+    const countsBytes = Number(countsMetadata?.statistics?.query?.totalBytesProcessed || countsMetadata?.statistics?.totalBytesProcessed || 0);
+    const dataBytes = Number(dataMetadata?.statistics?.query?.totalBytesProcessed || dataMetadata?.statistics?.totalBytesProcessed || 0);
+    const totalBytesProcessed_MB = ((countsBytes + dataBytes) / 1024 / 1024).toFixed(4);
+
+    console.log(`[Page: fetchServiceAgreementsBigQueryBM] [Collection: SERVICE_AGREEMENTS] Total Memory Used: ${totalBytesProcessed_MB} MB`);
 
     // Parse counts
     const countRow = countsRows && countsRows.length > 0 ? countsRows[0] : {};
@@ -352,8 +361,6 @@ async function executeFetchServiceAgreementsBM({
 
     const totalPages = Math.ceil(totalCount / limitVal) || 1;
     const duration = Date.now() - startTime;
-
-    console.log(`⏱️ [fetchServiceAgreementsBigQueryBM] Done in ${duration}ms, rows=${resultList.length}, counts=`, categoryCounts);
 
     const resultPayload = {
         success: true,
