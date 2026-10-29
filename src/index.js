@@ -178,6 +178,7 @@ const { fetchActivitiesBigQuery } = require("./admin/fetchActivitiesBigQuery");
 const { fetchPendingTasksBigQuery } = require("./admin/fetchPendingTasksBigQuery");
 const { fetchTicketCountsBigQuery } = require("./admin/fetchTicketCountsBigQuery");
 const fetchServiceAgreementsBigQuery = require("./admin/fetchServiceAgreementsBigQuery");
+const fetchServiceAgreementsBigQueryBM = require("./branch_manager/fetchServiceAgreementsBigQueryBM");
 const fetchServiceReportBigQuery = require("./admin/fetchServiceReportBigQuery");
 const fetchAdminRoutesBigQuery = require("./admin/fetchAdminRoutesBigQuery");
 const fetchComplaintReportBigQuery = require("./admin/fetchComplaintReportBigQuery");
@@ -2891,6 +2892,8 @@ app.get("/api/bm/foc-request-report-bigquery/excel", (req, res) => adminFocReque
 app.all(["/api/branch-manager/customers-bigquery", "/api/bm/customers-bigquery"], async (req, res) => {
   return fetchCustomersBigQueryBM(req, res);
 });
+
+app.all(["/api/branch-manager/service-agreements-bigquery", "/api/bm/service-agreements-bigquery"], fetchServiceAgreementsBigQueryBM);
 
 app.get("/api/branch-manager/foc-request-report-bigquery", async (req, res) => {
   try {
