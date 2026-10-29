@@ -64,14 +64,19 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
     );
 
     let billsFilter = "";
+    let serviceFilter = "";
     if (fromWhere === "CASH") {
         billsFilter = " AND SAFE_CAST(JSON_VALUE(raw_data, '$.CASH') AS FLOAT64) > 0";
+        serviceFilter = " AND (SAFE_CAST(JSON_VALUE(raw_data, '$.CASH') AS FLOAT64) > 0 OR (AGREEMENT_TYPE = 'LOST' AND JSON_VALUE(raw_data, '$.APPROVED_CREDIT_CUSTOMER') = 'APPROVED'))";
     } else if (fromWhere === "CARD") {
         billsFilter = " AND SAFE_CAST(JSON_VALUE(raw_data, '$.CARD') AS FLOAT64) > 0";
+        serviceFilter = " AND SAFE_CAST(JSON_VALUE(raw_data, '$.CARD') AS FLOAT64) > 0";
     } else if (fromWhere === "CREDIT") {
         billsFilter = " AND UPPER(CUSTOMER_CATEGORY) = 'CORPORATE CUSTOMER'";
+        serviceFilter = " AND UPPER(CUSTOMER_CATEGORY) = 'CORPORATE CUSTOMER'";
     } else if (fromWhere === "ONLINE") {
         billsFilter = " AND SAFE_CAST(JSON_VALUE(raw_data, '$.BANK_AMOUNT') AS FLOAT64) > 0";
+        serviceFilter = " AND SAFE_CAST(JSON_VALUE(raw_data, '$.BANK_AMOUNT') AS FLOAT64) > 0";
     }
 
     const regionFilterBills = regionId ? " AND (REGION = @regionId OR JSON_VALUE(raw_data, '$.REGION_ID') = @regionId)" : "";
@@ -212,6 +217,7 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
             AGREEMENT_TYPE = 'CANCEL'
             OR AGREEMENT_TYPE = 'LOST'
           )
+          ${serviceFilter}
           ${regionFilterService}
         `;
     }
@@ -292,7 +298,7 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
         console.log(`👥 Total Customer Docs   : ${customersByPaymentTypeList.length}`);
         console.log("===================================================================");
 
-        console.log("\n=================== REGION BIGQUERY MB STATS ===================");
+        console.log("\n=================== BIGQUERY MB STATS ===================");
         console.log(`📍 REGION ID           : ${regionId}`);
         console.log(`🔥 TOTAL BYTES SCANNED : ${totalBytesProcessed_MB} MB (${dataBytesProcessed} bytes)`);
         console.log(`💳 TOTAL BYTES BILLED  : ${totalBytesBilled_MB} MB (${dataBytesBilled} bytes)`);
@@ -303,7 +309,7 @@ async function fetchCustomersByPaymentTypeForBMBigQuery({ fromWhere, startDate, 
         console.log(`📄 Total Result Docs    : ${customersByPaymentTypeList.length}`);
         console.log(`📄 Total Active Staff   : ${totalStaffCount}`);
         console.log(`⏱️ Total Execution Time : ${Date.now() - startTime}ms`);
-        console.log("================================================================\n");
+        console.log("=========================================================\n");
 
         return customersByPaymentTypeList;
     } catch (e) {
