@@ -38,9 +38,13 @@ async function refreshSnapshot() {
       LOCATION
     );
   `;
-  const [j3] = await bigquery.createQueryJob({ query: indexSql });
-  await j3.getQueryResults();
-  console.log("✅ Search Index active on fresh snapshot!");
+  try {
+    const [j3] = await bigquery.createQueryJob({ query: indexSql });
+    await j3.getQueryResults();
+    console.log("✅ Search Index active on fresh snapshot!");
+  } catch (indexErr) {
+    console.warn("⚠️ Search index creation skipped or quota reached (continuing to Step 4):", indexErr.message);
+  }
 
   // 5. Update `customers_search_live` view with new cutoff timestamp
   console.log("\n🌐 Step 4: Updating `customers_search_live` view with new cutoff timestamp...");
