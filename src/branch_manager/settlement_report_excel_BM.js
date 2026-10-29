@@ -230,10 +230,29 @@ async function handleSettlementReportExcelBM(req, res) {
 
     // If region filter is provided and not All, use server-side filter
     if (selectedRegion && !isAllOrIgnored(selectedRegion) && selectedRegion !== 'Region') {
-      queryRef = queryRef.where('REGION_ID', '==', selectedRegion);
+      let regionToFilter = selectedRegion;
+      if (!/^\d+$/.test(String(selectedRegion).trim())) {
+        try {
+          const regSnap = await db.collection('REGIONS').where('REGION_NAME', '==', selectedRegion).limit(1).get();
+          if (!regSnap.empty) {
+            regionToFilter = regSnap.docs[0].id;
+          }
+        } catch (e) {
+          console.warn('[BM] Could not resolve region name to ID:', e.message);
+        }
+      }
+      if (/^\d+$/.test(String(regionToFilter).trim())) {
+        queryRef = queryRef.where('REGION_ID', '==', String(regionToFilter).trim());
+      } else {
+        queryRef = queryRef.where('REGION', '==', regionToFilter);
+      }
     }
     if (selectedStaffRole && !isAllOrIgnored(selectedStaffRole) && selectedStaffRole !== 'Staff Type') {
-      queryRef = queryRef.where('STAFF_JOB_ROLE', '==', selectedStaffRole);
+      let roleToFilter = selectedStaffRole;
+      if (roleToFilter.toLowerCase() === 'executive' || roleToFilter.toLowerCase() === 'sales executive') {
+        roleToFilter = 'Sales Executive';
+      }
+      queryRef = queryRef.where('STAFF_JOB_ROLE', '==', roleToFilter);
     }
     if (cashierId && !isAllOrIgnored(cashierId) && cashierId !== 'Select Cashier') {
       queryRef = queryRef.where('CASHIER_ID', '==', cashierId);
@@ -306,6 +325,7 @@ async function handleSettlementReportExcelBM(req, res) {
     let totalShortage = 0;
     let totalShortageCount = 0;
     let totalCredit = 0;
+    let totalExcess = 0;
 
     records.forEach(({ doc }) => {
       const sCard = safeNum(doc.SALES_BY_CARD);
@@ -351,6 +371,7 @@ async function handleSettlementReportExcelBM(req, res) {
       totalShortage += shAmt;
       totalShortageCount += shCount;
       totalCredit += crAmt;
+      totalExcess += safeNum(doc.EXCESS_AMOUNT ?? doc.excessAmount);
     });
 
     // ---------------- BUILD WORKBOOK ----------------
@@ -361,7 +382,7 @@ async function handleSettlementReportExcelBM(req, res) {
     const sheet = workbook.addWorksheet('Settlement Report');
 
     // Title Row
-    sheet.mergeCells('A1:S1');
+    sheet.mergeCells('A1:W1');
     const titleCell = sheet.getCell('A1');
     titleCell.value = reportTitle || 'Cashier Settlement Report';
     titleCell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FF1F4E79' } };
@@ -424,7 +445,7 @@ async function handleSettlementReportExcelBM(req, res) {
       pattern: 'solid',
       fgColor: { argb: 'FFD3D3D3' },
     };
-    sheet.mergeCells(`A${curRow}:S${curRow}`);
+    sheet.mergeCells(`A${curRow}:W${curRow}`);
     sheet.getRow(curRow).height = 24;
     curRow++;
 
