@@ -400,13 +400,14 @@ FROM ItemDetails
         const aggregatedItems = firstRow.aggregated_items || [];
 
         console.log("\n=================== BIGQUERY MB STATS ===================");
+        console.log(`📍 REGION ID           : ALL`);
         console.log(`🔥 TOTAL BYTES SCANNED : ${totalBytesProcessed_MB} MB (${dataBytesProcessed} bytes)`);
         console.log(`💳 TOTAL BYTES BILLED  : ${totalBytesBilled_MB} MB (${dataBytesBilled} bytes)`);
         console.log(`⚡ BigQuery Cache Hit   : ${isCacheHit ? "YES ($0.00 cost)" : "NO (Live Scanned from BigQuery Storage)"}`);
         console.log(`⏱️ Total Slot Millis    : ${slotMs}`);
         console.log(`📄 Total Bills Docs     : ${totalBillsDocs}`);
         console.log(`📄 Total Active Staff   : ${totalStaffCount}`);
-        console.log(`⏱️ Execution Time       : ${Date.now() - startTime}ms`);
+        console.log(`⏱️ Total Execution Time : ${Date.now() - startTime}ms`);
         console.log("=========================================================\n");
 
         console.log("🔴 totalVatAmount: " + totalVatAmount);

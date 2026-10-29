@@ -240,7 +240,7 @@ async function fetchCustomersByCashReceivedForBMBigQuery({ startDate, endDate, r
         console.log(`👥 Total Customer Docs   : ${customersByCashReceivedList.length}`);
         console.log("====================================================================");
 
-        console.log("\n=================== REGION BIGQUERY MB STATS ===================");
+        console.log("\n=================== BIGQUERY MB STATS ===================");
         console.log(`📍 REGION ID           : ${regionId}`);
         console.log(`🔥 TOTAL BYTES SCANNED : ${totalBytesProcessed_MB} MB (${dataBytesProcessed} bytes)`);
         console.log(`💳 TOTAL BYTES BILLED  : ${totalBytesBilled_MB} MB (${dataBytesBilled} bytes)`);
@@ -251,7 +251,7 @@ async function fetchCustomersByCashReceivedForBMBigQuery({ startDate, endDate, r
         console.log(`📄 Total Result Docs    : ${customersByCashReceivedList.length}`);
         console.log(`📄 Total Active Staff   : ${totalStaffCount}`);
         console.log(`⏱️ Total Execution Time : ${Date.now() - startTime}ms`);
-        console.log("================================================================\n");
+        console.log("=========================================================\n");
 
         return customersByCashReceivedList;
     } catch (e) {
