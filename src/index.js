@@ -5445,13 +5445,15 @@ app.all("/api/branch-manager/enquiries/excel-direct", generateNewEnquiriesExcel)
 app.all("/api/admin/new-enquiries-bigquery/excel", generateNewEnquiriesExcel);
 app.all("/api/new-enquiries/report/new-enquiry-report/excel-direct", generateNewEnquiriesExcel);
 // ==================== NEW CUSTOMERS STREAMING BIGQUERY EXCEL & DATA ====================
-app.all(["/api/branch-manager/new-customers-bigquery", "/api/bm/new-customers-bigquery", "/api/admin/new-customers-bigquery"], fetchNewCustomersBigQueryBM);
+app.all(["/api/branch-manager/new-customers-bigquery", "/api/bm/new-customers-bigquery", "/api/admin/new-customers-bigquery", "/api/gm/new-customers-bigquery", "/api/general-manager/new-customers-bigquery"], fetchNewCustomersBigQueryBM);
 app.all("/api/branch-manager/new-customers-bigquery/excel", generateNewCustomersExcel);
 app.all("/api/branch-manager/new-customers/excel", generateNewCustomersExcel);
 app.all("/api/branch-manager/new-customers/excel-direct", generateNewCustomersExcel);
 app.all("/api/admin/new-customers-bigquery/excel", generateNewCustomersExcel);
 app.all("/api/admin/new-customers/excel", generateNewCustomersExcel);
 app.all("/api/admin/new-customers/excel-direct", generateNewCustomersExcel);
+app.all("/api/gm/new-customers-bigquery/excel", generateNewCustomersExcel);
+app.all("/api/general-manager/new-customers-bigquery/excel", generateNewCustomersExcel);
 app.all("/api/new-customers/report/new-customers-report/excel-direct", generateNewCustomersExcel);
 app.all("/api/new-customers/report/new-customer-report/excel-direct", generateNewCustomersExcel);
 app.all("/api/new-customers/report/excel-direct", generateNewCustomersExcel);

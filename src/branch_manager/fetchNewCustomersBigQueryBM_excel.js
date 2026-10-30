@@ -19,7 +19,7 @@ function resolveStaffTypeRoles(staffType) {
   if (clean === 'driver') {
     return ['driver'];
   }
-  if (clean === 'sales manager') {
+  if (clean === 'sales manager' || clean === 'salesmanager') {
     return ['sales manager', 'salesmanager', 'sales_manager'];
   }
   return [clean];
