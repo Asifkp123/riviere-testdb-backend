@@ -303,7 +303,7 @@ async function generateNewEnquiriesExcel(req, res) {
 
       // 2. REGION (Support ID or Name)
       if (regionId && regionId !== "All" && regionId !== "all") {
-        if (effectiveRegion && effectiveRegion !== "All" && effectiveRegion !== "Region") {
+        if (effectiveRegion && effectiveRegion !== "All" && effectiveRegion !== "All Regions" && effectiveRegion !== "Region") {
           conditions.push(`(LOWER(REGION) = LOWER(@regionQuery) OR JSON_VALUE(raw_data, '$.REGION_ID') = @regionIdParam)`);
           queryParams.regionQuery = effectiveRegion.trim();
           queryParams.regionIdParam = String(regionId).trim();
@@ -311,7 +311,7 @@ async function generateNewEnquiriesExcel(req, res) {
           conditions.push(`JSON_VALUE(raw_data, '$.REGION_ID') = @regionIdParam`);
           queryParams.regionIdParam = String(regionId).trim();
         }
-      } else if (effectiveRegion && effectiveRegion !== "All" && effectiveRegion !== "Region") {
+      } else if (effectiveRegion && effectiveRegion !== "All" && effectiveRegion !== "All Regions" && effectiveRegion !== "Region") {
         conditions.push(`LOWER(REGION) = LOWER(@regionQuery)`);
         queryParams.regionQuery = effectiveRegion.trim();
       }

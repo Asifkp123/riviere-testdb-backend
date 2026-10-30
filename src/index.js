@@ -5346,8 +5346,8 @@ app.get("/api/admin/shifted-customers-bigquery/excel", async (req, res) => {
 
 
 
-// ==================== BRANCH MANAGER NEW ENQUIRIES BIGQUERY ====================
-app.all(["/api/branch-manager/new-enquiries-bigquery", "/api/bm/new-enquiries-bigquery"], fetchNewEnquiriesBigQueryBM);
+// ==================== BRANCH & GENERAL MANAGER NEW ENQUIRIES BIGQUERY ====================
+app.all(["/api/branch-manager/new-enquiries-bigquery", "/api/bm/new-enquiries-bigquery", "/api/gm/new-enquiries-bigquery", "/api/general-manager/new-enquiries-bigquery"], fetchNewEnquiriesBigQueryBM);
 
 // ==================== ADMIN NEW ENQUIRIES BIGQUERY ====================
 app.all("/api/admin/new-enquiries-bigquery", async (req, res) => {
@@ -5444,6 +5444,8 @@ app.all("/api/branch-manager/new-enquiries-bigquery/excel", generateNewEnquiries
 app.all("/api/branch-manager/enquiries/excel-direct", generateNewEnquiriesExcel);
 app.all("/api/admin/new-enquiries-bigquery/excel", generateNewEnquiriesExcel);
 app.all("/api/new-enquiries/report/new-enquiry-report/excel-direct", generateNewEnquiriesExcel);
+app.all("/api/gm/new-enquiries-bigquery/excel", generateNewEnquiriesExcel);
+app.all("/api/general-manager/new-enquiries-bigquery/excel", generateNewEnquiriesExcel);
 // ==================== NEW CUSTOMERS STREAMING BIGQUERY EXCEL & DATA ====================
 app.all(["/api/branch-manager/new-customers-bigquery", "/api/bm/new-customers-bigquery", "/api/admin/new-customers-bigquery", "/api/gm/new-customers-bigquery", "/api/general-manager/new-customers-bigquery"], fetchNewCustomersBigQueryBM);
 app.all("/api/branch-manager/new-customers-bigquery/excel", generateNewCustomersExcel);
