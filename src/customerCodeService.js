@@ -194,7 +194,7 @@ async function generateUniqueCustomerCode({ customerId, enquiryId, regionId, upd
   }
 
   // 4. Run atomic allocation with concurrency backoff & retry
-  const result = await runTransactionWithBackoff(async (transaction) => {
+  return await runTransactionWithBackoff(async (transaction) => {
     // A. Idempotency Check inside transaction to prevent race conditions on the same customer
     if (customerRef) {
       const customerDoc = await transaction.get(customerRef);
@@ -309,11 +309,61 @@ async function handleGenerateCustomerCode(req, res) {
   }
 }
 
+/**
+ * Background Real-Time Listener to automatically heal/backfill missing customer codes.
+ * When sales are submitted offline or with network interruptions, Firestore offline persistence
+ * queues the writes and syncs them to Firestore once reconnected. This listener detects any
+ * newly created or updated CUSTOMERS document that has no CUSTOMER_CODE, and immediately
+ * generates and stamps a unique code atomically.
+ */
+function startCustomerCodeListener() {
+  console.log("🟢 [CUSTOMER_CODE] Starting real-time Firestore CUSTOMERS customer-code listener...");
+  const cutoffTime = new Date(Date.now() - 24 * 60 * 60 * 1000); // Only watch recent/new customers
+
+  db.collection("CUSTOMERS")
+    .where("ADDED_DATE", ">=", cutoffTime)
+    .onSnapshot(
+      (snapshot) => {
+        snapshot.docChanges().forEach(async (change) => {
+          if (change.type === "added" || change.type === "modified") {
+            const data = change.doc.data() || {};
+            const customerId = change.doc.id;
+            const existingCode = (data.CUSTOMER_CODE || data.customerCode || "").toString().trim();
+
+            // If customer code is completely missing or empty, generate atomically
+            if (!existingCode) {
+              const enquiryId = (data.ENQUIRY_ID || data.enquiryId || "").toString().trim();
+              const regionId = (data.REGION_ID || data.regionId || "").toString().trim();
+
+              console.log(`⚡ [CUSTOMER_CODE_HEALER] Detected customer without code: ${customerId} (enquiry: ${enquiryId || "none"}, region: ${regionId || "none"}). Generating code...`);
+              try {
+                const result = await generateUniqueCustomerCode({
+                  customerId,
+                  enquiryId: enquiryId || null,
+                  regionId: regionId || null,
+                  updateCustomer: true
+                });
+                const allocated = (result && result.customerCode) ? result.customerCode : "COMPLETED";
+                console.log(`✅ [CUSTOMER_CODE_HEALER] Auto-allocated ${allocated} for customer ${customerId}`);
+              } catch (err) {
+                console.error(`❌ [CUSTOMER_CODE_HEALER] Failed to auto-allocate customer code for ${customerId}:`, err);
+              }
+            }
+          }
+        });
+      },
+      (error) => {
+        console.error("❌ [CUSTOMER_CODE] Error in customer code listener:", error);
+      }
+    );
+}
+
 module.exports = {
   prefixToNumber,
   numberToPrefix,
   getNextPrefix,
   calculateNextCustomerCode,
   generateUniqueCustomerCode,
-  handleGenerateCustomerCode
+  handleGenerateCustomerCode,
+  startCustomerCodeListener
 };

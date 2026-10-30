@@ -1,4 +1,4 @@
-const { handleGenerateCustomerCode } = require("./customerCodeService");
+const { handleGenerateCustomerCode, startCustomerCodeListener } = require("./customerCodeService");
 const fetchReActiveReportBigQuery = require('./admin/fetchReActiveReportBigQuery');
 const { fetchRouteDetailsOverviewBigQuery } = require('./admin/fetchRouteDetailsOverviewBigQuery');
 const fetchDsrClearanceReportBigQuery = require('./admin/fetchDsrClearanceReportBigQuery');
@@ -36,6 +36,7 @@ const {
   sendPhoneOrderNotificationBackend
 } = require("./notifications/notificationTrigger");
 startNotificationListener();
+startCustomerCodeListener();
 
 // Initialize automated daily cron jobs (e.g. Customers, Service Agreements, Bills & Shifted Customers BigQuery Snapshots at 03:00-03:15 PM UAE Time)
 const { executeCustomerSnapshotRefresh } = require("./cron/customerSnapshotCron");
