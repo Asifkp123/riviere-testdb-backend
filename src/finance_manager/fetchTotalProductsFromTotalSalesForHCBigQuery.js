@@ -1,5 +1,4 @@
 const { bigquery } = require("../bigquery");
-const { getStaffCount } = require("./fetchAllSalesCountAndAmountsBigQuery");
 
 function toDouble(v) {
     const n = Number(v);
@@ -54,33 +53,23 @@ async function fetchTotalProductsFromTotalSalesForHCBigQuery({ startDate, endDat
     const startOfDay = `${startDateStr} 00:00:00`;
     const endOfDay = `${endDateStr} 23:59:59`;
 
-    const startTimestampSeconds = Math.floor(
-        new Date(startDateObj.getFullYear(), startDateObj.getMonth(), startDateObj.getDate(), 0, 0, 0, 0).getTime() / 1000
-    );
-    const endTimestampSeconds = Math.floor(
-        new Date(endDateObj.getFullYear(), endDateObj.getMonth(), endDateObj.getDate(), 23, 59, 59, 999).getTime() / 1000
-    );
+    const startMillis = new Date(startDateObj.getFullYear(), startDateObj.getMonth(), startDateObj.getDate(), 0, 0, 0, 0).getTime();
+    const endMillis = new Date(endDateObj.getFullYear(), endDateObj.getMonth(), endDateObj.getDate(), 23, 59, 59, 999).getTime();
 
     const query = `
 CREATE TEMP FUNCTION process_bill_products(data STRING)
-RETURNS STRUCT<
-  vatOnlyAmount FLOAT64,
-  items ARRAY<STRUCT<
-    name STRING,
-    category STRING,
-    quantity FLOAT64,
-    deposit FLOAT64,
-    unitPrice FLOAT64,
-    amount FLOAT64,
-    couponName STRING,
-    isFocItem BOOL
-  >>
->
+RETURNS ARRAY<STRUCT<
+  name STRING,
+  category STRING,
+  quantity FLOAT64,
+  deposit FLOAT64,
+  unitPrice FLOAT64,
+  amount FLOAT64,
+  couponName STRING,
+  isFocItem BOOL
+>>
 LANGUAGE js AS """
-  let res = {
-    vatOnlyAmount: 0,
-    items: []
-  };
+  let items = [];
   try {
     let d = JSON.parse(data);
     let toDouble = (v) => { let n = Number(v); return Number.isFinite(n) ? n : 0; };
@@ -96,8 +85,17 @@ LANGUAGE js AS """
     let netFilled = filled - coupon;
 
     let hasProducts = d.PRODUCTS && typeof d.PRODUCTS === "object" && Object.keys(d.PRODUCTS).length > 0;
-    if (filled === 0 && netFilled === 0 && !hasProducts) {
-      res.vatOnlyAmount += vatAmount;
+    if (filled === 0 && netFilled === 0 && !hasProducts && vatAmount > 0) {
+      items.push({
+        name: "__VAT_ONLY__",
+        category: "__VAT__",
+        quantity: 0,
+        deposit: 0,
+        unitPrice: 0,
+        amount: vatAmount,
+        couponName: "",
+        isFocItem: false
+      });
     }
 
     let waterPrice = toDouble(d.CUSTOMER_PRICE);
@@ -109,7 +107,7 @@ LANGUAGE js AS """
         ? fiveGallonVat
         : (netFilled * waterPrice);
 
-      res.items.push({
+      items.push({
         name: "Water",
         category: "Water",
         quantity: netFilled,
@@ -123,7 +121,7 @@ LANGUAGE js AS """
 
     // FOC
     if (foc > 0) {
-      res.items.push({
+      items.push({
         name: "FOC Bottles",
         category: "FOC",
         quantity: foc,
@@ -137,7 +135,7 @@ LANGUAGE js AS """
 
     // M-FOC
     if (mfoc > 0) {
-      res.items.push({
+      items.push({
         name: "M-FOC Bottles",
         category: "M-FOC",
         quantity: mfoc,
@@ -161,7 +159,7 @@ LANGUAGE js AS """
         if (!couponName) couponName = "Coupon";
 
         if (redeemedCount > 0) {
-          res.items.push({
+          items.push({
             name: "Water",
             category: "Water",
             quantity: redeemedCount,
@@ -185,7 +183,7 @@ LANGUAGE js AS """
         let depositPrice = toDouble(bottleData.DEPOSIT_PRICE);
         let depositName = "Five Gallon Bottle Deposit";
 
-        res.items.push({
+        items.push({
           name: depositName,
           category: "Five Gallon Deposit",
           quantity: 0,
@@ -214,7 +212,7 @@ LANGUAGE js AS """
 
             if (quantity > 0) {
               let lineAmount = vatAmount > 0 ? vatAmount : price * quantity;
-              res.items.push({
+              items.push({
                 name: couponName,
                 category: "Coupon",
                 quantity: quantity,
@@ -256,7 +254,7 @@ LANGUAGE js AS """
             if (agreement === "FOC") {
               if (quantity > 0) {
                 let saleAmount = quantity * price;
-                res.items.push({
+                items.push({
                   name: name,
                   category: category,
                   quantity: quantity,
@@ -275,7 +273,7 @@ LANGUAGE js AS """
             let isFacility = category.toLowerCase() === "facility" || plan.toLowerCase() === "facility";
             let lineAmount = isFacility ? 0 : vatAmount;
 
-            res.items.push({
+            items.push({
               name: name,
               category: category,
               quantity: quantity,
@@ -299,7 +297,7 @@ LANGUAGE js AS """
             if (!name || focCount <= 0) return;
             if (category !== "Pet Bottles" && category !== "Others") return;
 
-            res.items.push({
+            items.push({
               name: name,
               category: category + " FOC",
               quantity: focCount,
@@ -314,47 +312,38 @@ LANGUAGE js AS """
       }
     }
   } catch(e) {}
-  return res;
+  return items;
 """;
 
-WITH BillResults AS (
-  SELECT 
-    process_bill_products(raw_data) AS proc
-  FROM ${T_BILLS}
-  WHERE bill_date BETWEEN DATE_SUB(PARSE_DATE('%Y-%m-%d', @startDateStr), INTERVAL 1 DAY) 
-                      AND DATE_ADD(PARSE_DATE('%Y-%m-%d', @endDateStr), INTERVAL 1 DAY)
-    AND (
-      (JSON_VALUE(raw_data, '$.ADDED_BY_DATE') IS NOT NULL AND JSON_VALUE(raw_data, '$.ADDED_BY_DATE') >= @startOfDay AND JSON_VALUE(raw_data, '$.ADDED_BY_DATE') <= @endOfDay)
-      OR 
-      (JSON_VALUE(raw_data, '$.ADDED_BY_DATE._seconds') IS NOT NULL AND 
-       CAST(JSON_VALUE(raw_data, '$.ADDED_BY_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
-       CAST(JSON_VALUE(raw_data, '$.ADDED_BY_DATE._seconds') AS INT64) <= @endTimestampSeconds)
-    )
-),
-VatSummary AS (
-  SELECT SUM(proc.vatOnlyAmount) AS totalVatAmount, COUNT(1) AS totalDocs
-  FROM BillResults
-),
-ItemDetails AS (
-  SELECT 
-    it.name,
-    it.category,
-    it.unitPrice,
-    it.couponName,
-    it.isFocItem,
-    SUM(it.quantity) AS quantity,
-    SUM(it.deposit) AS deposit,
-    SUM(it.amount) AS amount
-  FROM BillResults, UNNEST(proc.items) AS it
-  GROUP BY it.name, it.category, it.unitPrice, it.couponName, it.isFocItem
-)
 SELECT 
-  (SELECT totalVatAmount FROM VatSummary) AS totalVatAmount,
-  (SELECT totalDocs FROM VatSummary) AS totalDocs,
-  ARRAY_AGG(
-    STRUCT(name, category, unitPrice, couponName, isFocItem, quantity, deposit, amount)
-  ) AS aggregated_items
-FROM ItemDetails
+  it.name,
+  it.category,
+  it.unitPrice,
+  it.couponName,
+  it.isFocItem,
+  SUM(it.quantity) AS quantity,
+  SUM(it.deposit) AS deposit,
+  SUM(it.amount) AS amount
+FROM ${T_BILLS} b,
+UNNEST(process_bill_products(b.raw_data)) AS it
+WHERE b.bill_date BETWEEN DATE_SUB(PARSE_DATE('%Y-%m-%d', @startDateStr), INTERVAL 1 DAY) 
+                      AND DATE_ADD(PARSE_DATE('%Y-%m-%d', @endDateStr), INTERVAL 1 DAY)
+  AND (
+    (b.ADDED_BY_DATE_MILLIS > 0 AND b.ADDED_BY_DATE_MILLIS >= @startMillis AND b.ADDED_BY_DATE_MILLIS <= @endMillis)
+    OR (b.ADDED_BY_DATE >= @startOfDay AND b.ADDED_BY_DATE <= @endOfDay)
+  )
+  AND (
+    b.FILLED_FIVE_GALLON_BOTTLE > 0
+    OR b.FOC_BOTTLES > 0
+    OR b.M_FOC_BOTTLES > 0
+    OR b.COUPON_COUNT > 0
+    OR (b.PRODUCTS IS NOT NULL AND b.PRODUCTS NOT IN ('', '{}'))
+    OR (b.FIVE_GALLON_BOTTLE IS NOT NULL AND b.FIVE_GALLON_BOTTLE NOT IN ('', '{}'))
+    OR EXISTS(SELECT 1 FROM UNNEST(b.PAYMENT_TYPE) p WHERE p = 'COUPON')
+    OR b.GRAND_TOTAL > 0
+    OR b.TOTAL_AMOUNT > 0
+  )
+GROUP BY it.name, it.category, it.unitPrice, it.couponName, it.isFocItem
 `;
 
     try {
@@ -365,24 +354,14 @@ FROM ItemDetails
                 endDateStr,
                 startOfDay,
                 endOfDay,
-                startTimestampSeconds,
-                endTimestampSeconds
+                startMillis,
+                endMillis
             }
         };
 
-        const bqJobPromise = (async () => {
-            const [dataJob] = await bigquery.createQueryJob(bqOptions);
-            const [rows, , dataResp] = await dataJob.getQueryResults();
-            const [metadata] = await dataJob.getMetadata();
-            return { rows, dataResp, metadata };
-        })();
-
-        const [bqResult, staffCount] = await Promise.all([
-            bqJobPromise,
-            getStaffCount(),
-        ]);
-
-        const { rows, dataResp, metadata } = bqResult;
+        const [dataJob] = await bigquery.createQueryJob(bqOptions);
+        const [rows, , dataResp] = await dataJob.getQueryResults();
+        const [metadata] = await dataJob.getMetadata();
 
         // Fetch completed job metadata
         const queryStats = metadata?.statistics?.query || metadata?.statistics || {};
@@ -393,11 +372,16 @@ FROM ItemDetails
         const slotMs = queryStats.totalSlotMs || metadata?.statistics?.totalSlotMs || "N/A";
         const isCacheHit = Boolean(queryStats.cacheHit || dataResp?.cacheHit || dataBytesProcessed === 0);
 
-        const firstRow = rows[0] || {};
-        const totalVatAmount = Number(firstRow.totalVatAmount || 0);
-        const totalBillsDocs = Number(firstRow.totalDocs || 0);
-        const totalStaffCount = toInt(staffCount);
-        const aggregatedItems = firstRow.aggregated_items || [];
+        let totalVatAmount = 0;
+        const aggregatedItems = [];
+
+        for (const item of rows) {
+            if (item.name === '__VAT_ONLY__') {
+                totalVatAmount += Number(item.amount || 0);
+            } else {
+                aggregatedItems.push(item);
+            }
+        }
 
         console.log("\n=================== BIGQUERY MB STATS ===================");
         console.log(`📍 REGION ID           : ALL`);
@@ -405,8 +389,7 @@ FROM ItemDetails
         console.log(`💳 TOTAL BYTES BILLED  : ${totalBytesBilled_MB} MB (${dataBytesBilled} bytes)`);
         console.log(`⚡ BigQuery Cache Hit   : ${isCacheHit ? "YES ($0.00 cost)" : "NO (Live Scanned from BigQuery Storage)"}`);
         console.log(`⏱️ Total Slot Millis    : ${slotMs}`);
-        console.log(`📄 Total Bills Docs     : ${totalBillsDocs}`);
-        console.log(`📄 Total Active Staff   : ${totalStaffCount}`);
+        console.log(`📄 Total Aggregated Rows: ${aggregatedItems.length}`);
         console.log(`⏱️ Total Execution Time : ${Date.now() - startTime}ms`);
         console.log("=========================================================\n");
 

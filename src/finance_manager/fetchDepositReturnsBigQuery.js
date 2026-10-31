@@ -18,22 +18,54 @@ function toDateObj(input) {
     if (!input) return null;
     if (input instanceof Date) return input;
     if (typeof input.toDate === "function") return input.toDate();
+    if (typeof input === 'string' && /^\d{4}-\d{2}-\d{2}/.test(input)) {
+        const [year, month, day] = input.split('T')[0].split('-').map(Number);
+        return new Date(year, month - 1, day);
+    }
     const d = new Date(input);
     return isNaN(d.getTime()) ? null : d;
 }
 
 const BQ_PROJECT = "riviere-a1ff4";
-const T_SERVICE = `\`${BQ_PROJECT}.SERVICE_AGREEMENTS.SERVICE_AGREEMENTS_raw_changelog\``;
+const T_SERVICE = `\`${BQ_PROJECT}.SERVICE_AGREEMENTS.service_agreements_search_live\``;
+const T_CUSTOMERS = `\`${BQ_PROJECT}.CUSTOMERS.customers_snapshot\``;
+
+// In-memory LRU cache for Deposit Returns (TTL: 60 seconds)
+const depositCache = new Map();
+const CACHE_TTL_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
+
+function getDepositCache(key) {
+    const entry = depositCache.get(key);
+    if (!entry) return null;
+    if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
+        depositCache.delete(key);
+        return null;
+    }
+    return entry.data;
+}
+
+function setDepositCache(key, data) {
+    if (depositCache.size >= MAX_CACHE_ENTRIES) {
+        const oldestKey = depositCache.keys().next().value;
+        depositCache.delete(oldestKey);
+    }
+    depositCache.set(key, { data, timestamp: Date.now() });
+}
 
 /**
+ * High-Performance Global Deposit Returns Fetch for Finance Manager / General Manager
+ * Uses partitioned & clustered view, partition pruning, and fast in-memory Node V8 processing.
+ *
  * @param {Object} params
- * @param {string} [params.fromWhere]  - reserved for future use
+ * @param {string} [params.fromWhere]
  * @param {string|Date} params.startDate
  * @param {string|Date} params.endDate
  */
-async function fetchDepositReturnsBigQuery({ fromWhere, startDate, endDate }) {
+async function fetchDepositReturnsBigQuery({ fromWhere = "DEPOSIT_RETURNS", startDate, endDate }) {
     console.log("========== fetchDepositReturnsBigQuery (Global) ==========");
     console.log({ fromWhere, startDate, endDate });
+    const startTime = Date.now();
 
     const start = toDateObj(startDate);
     const end = toDateObj(endDate);
@@ -42,63 +74,102 @@ async function fetchDepositReturnsBigQuery({ fromWhere, startDate, endDate }) {
         throw new Error("Invalid startDate or endDate");
     }
 
-    const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())} 00:00:00`;
-    const endOfDay = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())} 23:59:59`;
+    const startDateStr = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())}`;
+    const endDateStr = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())}`;
 
-    const startTimestampSeconds = Math.floor(
-        new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0).getTime() / 1000
-    );
-    const endTimestampSeconds = Math.floor(
-        new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999).getTime() / 1000
-    );
+    // Fast In-Memory Cache Check (0ms / 0 MB)
+    const cacheKey = `GLOBAL_${startDateStr}_${endDateStr}_${fromWhere || ''}`;
+    const cached = getDepositCache(cacheKey);
+    if (cached) {
+        console.log(`⚡ [fetchDepositReturnsBigQuery] Served from In-Memory Cache for ${cacheKey} (0ms / 0 MB) [CACHE HIT]`);
+        return cached;
+    }
 
-    const limitDateObj = new Date(start.getTime() - (2 * 24 * 60 * 60 * 1000));
-    const timestampLimit = `${limitDateObj.getFullYear()}-${pad2(limitDateObj.getMonth() + 1)}-${pad2(limitDateObj.getDate())} 00:00:00 UTC`;
+    const startOfDay = `${startDateStr} 00:00:00`;
+    const endOfDay = `${endDateStr} 23:59:59`;
 
-    const extraFilter = ` AND JSON_VALUE(data, '$.AGREEMENT_TYPE') IN ('RETURN', 'CANCEL')`;
+    const startMillis = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0).getTime();
+    const endMillis = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999).getTime();
 
     const query = `
       SELECT 
-        SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
-        ARRAY_AGG(data ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] AS data
-      FROM ${T_SERVICE}
-      WHERE timestamp >= TIMESTAMP('${timestampLimit}')
+        s.document_id,
+        s.CUSTOMER_NAME,
+        s.ROUTE_NUMBER,
+        s.CUSTOMER_PHONE,
+        s.CUSTOMER_ID,
+        COALESCE(
+          NULLIF(s.CUSTOMER_CODE, ''),
+          NULLIF(JSON_VALUE(s.raw_data, '$.CUSTOMER_CODE'), ''),
+          NULLIF(c.CUSTOMER_CODE, ''),
+          '-'
+        ) AS CUSTOMER_CODE,
+        s.TOTAL_PRICE,
+        s.RETURN_AMOUNT,
+        s.ADDED_BY_DATE,
+        s.PAYMENT_TYPE,
+        s.FIVE_GALLON_BOTTLE,
+        s.DSR_BOTTLES,
+        s.raw_data
+      FROM ${T_SERVICE} s
+      LEFT JOIN ${T_CUSTOMERS} c ON s.CUSTOMER_ID = c.CUSTOMER_ID
+      WHERE s.added_date BETWEEN DATE_SUB(PARSE_DATE('%Y-%m-%d', @startDateStr), INTERVAL 1 DAY) 
+                             AND DATE_ADD(PARSE_DATE('%Y-%m-%d', @endDateStr), INTERVAL 1 DAY)
         AND (
-          (JSON_VALUE(data, '$.ADDED_BY_DATE') IS NOT NULL AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startOfDay AND JSON_VALUE(data, '$.ADDED_BY_DATE') <= @endOfDay)
-          OR 
-          (JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') IS NOT NULL AND 
-           CAST(JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
-           CAST(JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') AS INT64) <= @endTimestampSeconds)
-        )${extraFilter}
-      GROUP BY document_name
-      HAVING ARRAY_AGG(operation ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] != 'DELETE'
+          (s.ADDED_BY_DATE_MILLIS > 0 AND s.ADDED_BY_DATE_MILLIS >= @startMillis AND s.ADDED_BY_DATE_MILLIS <= @endMillis)
+          OR (s.ADDED_BY_DATE >= @startOfDay AND s.ADDED_BY_DATE <= @endOfDay)
+        )
+        AND s.AGREEMENT_TYPE IN ('RETURN', 'CANCEL')
     `;
 
     const bqOptions = {
-        query: query,
-        params: { startOfDay, endOfDay, startTimestampSeconds, endTimestampSeconds }
+        query,
+        params: { startDateStr, endDateStr, startOfDay, endOfDay, startMillis, endMillis }
     };
 
-    const [rows] = await bigquery.query(bqOptions);
+    console.log(`⏳ Running BigQuery query for Deposit Returns...`);
+    const bqStartTime = Date.now();
 
-    console.log(`Total docs fetched from BQ: ${rows.length}`);
+    const [dataJob] = await bigquery.createQueryJob(bqOptions);
+    const [rows, , dataResp] = await dataJob.getQueryResults();
+    const [metadata] = await dataJob.getMetadata();
 
+    const bqDuration = Date.now() - bqStartTime;
+    console.log(`✅ BigQuery query completed in ${bqDuration}ms (Returned ${rows.length} total rows)`);
+
+    const queryStats = metadata?.statistics?.query || metadata?.statistics || {};
+    const dataBytesProcessed = Number(queryStats.totalBytesProcessed || metadata?.statistics?.totalBytesProcessed || 0);
+    const dataBytesBilled = Number(queryStats.totalBytesBilled || metadata?.statistics?.totalBytesBilled || 0);
+    const totalBytesProcessed_MB = (dataBytesProcessed / 1024 / 1024).toFixed(4);
+    const totalBytesBilled_MB = (dataBytesBilled / 1024 / 1024).toFixed(4);
+    const slotMs = queryStats.totalSlotMs || metadata?.statistics?.totalSlotMs || "N/A";
+    const isCacheHit = Boolean(queryStats.cacheHit || dataResp?.cacheHit || dataBytesProcessed === 0);
+
+    const processStartTime = Date.now();
     const depositReturnList = [];
     let totalDepositReturnCount = 0;
 
     for (const row of rows) {
-        if (!row.data) continue;
-        let data;
-        try {
-            data = JSON.parse(row.data);
-        } catch (e) {
-            continue;
+        let fiveGallon = null;
+        if (row.FIVE_GALLON_BOTTLE) {
+            if (typeof row.FIVE_GALLON_BOTTLE === 'object') {
+                fiveGallon = row.FIVE_GALLON_BOTTLE;
+            } else if (typeof row.FIVE_GALLON_BOTTLE === 'string') {
+                try { fiveGallon = JSON.parse(row.FIVE_GALLON_BOTTLE); } catch (e) {}
+            }
+        }
+        if (!fiveGallon && row.raw_data) {
+            try {
+                const parsed = JSON.parse(row.raw_data);
+                if (parsed.FIVE_GALLON_BOTTLE && typeof parsed.FIVE_GALLON_BOTTLE === 'object') {
+                    fiveGallon = parsed.FIVE_GALLON_BOTTLE;
+                }
+            } catch (e) {}
         }
 
         let depositCount = 0;
-        if (data["FIVE_GALLON_BOTTLE"] != null &&
-            typeof data["FIVE_GALLON_BOTTLE"] === "object") {
-            let depositValue = data["FIVE_GALLON_BOTTLE"]["DEPOSIT"];
+        if (fiveGallon != null && typeof fiveGallon === "object") {
+            let depositValue = fiveGallon["DEPOSIT"];
             depositCount = Number.isInteger(depositValue)
                 ? depositValue
                 : (typeof depositValue === 'number'
@@ -108,34 +179,66 @@ async function fetchDepositReturnsBigQuery({ fromWhere, startDate, endDate }) {
 
         if (depositCount <= 0) continue;
         totalDepositReturnCount += 1;
-        const amount = -(toDouble(data["TOTAL_PRICE"] ?? 0));
-        
+        const amount = -(toDouble(row.TOTAL_PRICE ?? 0));
+
         let bottleCount = 0;
-        if (data["FIVE_GALLON_BOTTLE"] != null &&
-            typeof data["FIVE_GALLON_BOTTLE"] === "object") {
-            bottleCount = toInt(data["FIVE_GALLON_BOTTLE"]["DEPOSIT"] ?? 0);
+        if (fiveGallon != null && typeof fiveGallon === "object") {
+            bottleCount = toInt(fiveGallon["DEPOSIT"] ?? 0);
         } else {
-            bottleCount = toInt(data["DSR_BOTTLES"] ?? 0);
+            bottleCount = toInt(row.DSR_BOTTLES ?? 0);
         }
 
         depositReturnList.push({
-            'customer name': data["CUSTOMER_NAME"] ?? "",
-            'route': data["ROUTE_NUMBER"] ?? "",
-            'customer phone': data["CUSTOMER_PHONE"] ?? "",
-            'customer id': data["CUSTOMER_ID"] ?? "",
+            'customer name': row.CUSTOMER_NAME ?? "",
+            'route': row.ROUTE_NUMBER ?? "",
+            'customer phone': row.CUSTOMER_PHONE ?? "",
+            'customer id': row.CUSTOMER_ID ?? "",
+            'customer code': row.CUSTOMER_CODE ?? "",
             'totalAmount': amount,
-            'time': data["ADDED_BY_DATE"] ?? '',
-            'payment_type': data["PAYMENT_TYPE"] ?? [],
+            'time': row.ADDED_BY_DATE ?? '',
+            'payment_type': row.PAYMENT_TYPE ?? [],
             'product_count': bottleCount,
         });
     }
 
-    console.log(`Deposit returns list length: ${depositReturnList.length}, count: ${totalDepositReturnCount}`);
+    const processDuration = Date.now() - processStartTime;
 
-    return {
+    let totalAmountSum = 0;
+    for (let i = 0; i < depositReturnList.length; i++) {
+        totalAmountSum += (depositReturnList[i].totalAmount || 0);
+    }
+
+    const customersByPaymentTypeList = depositReturnList;
+
+    console.log("\n=================== PAYMENT TYPE SUMMARY ===================");
+    console.log(`💳 Payment Type         : ${fromWhere}`);
+    console.log(`💰 Total Payment Amount  : AED ${totalAmountSum.toFixed(2)}`);
+    console.log(`👥 Total Customer Docs   : ${customersByPaymentTypeList.length}`);
+    console.log("============================================================");
+
+    console.log("\n=================== BIGQUERY MB STATS ===================");
+    console.log(`📍 REGION ID           : ALL`);
+    console.log(`🔥 TOTAL BYTES SCANNED : ${totalBytesProcessed_MB} MB (${dataBytesProcessed} bytes)`);
+    console.log(`💳 TOTAL BYTES BILLED  : ${totalBytesBilled_MB} MB (${dataBytesBilled} bytes)`);
+    console.log(`⚡ BigQuery Cache Hit   : ${isCacheHit ? "YES ($0.00 cost)" : "NO (Live Scanned from BigQuery Storage)"}`);
+    console.log(`⏱️ Total Slot Millis    : ${slotMs}`);
+    console.log(`⏱️ BigQuery Query Time  : ${bqDuration}ms`);
+    console.log(`⏱️ Node Processing Time : ${processDuration}ms`);
+    console.log(`📄 Total Result Docs    : ${customersByPaymentTypeList.length}`);
+    console.log(`⏱️ Total Execution Time : ${Date.now() - startTime}ms`);
+    console.log("=========================================================\n");
+
+    console.log("🔴 totalPaymentAmount: " + totalAmountSum);
+
+    const result = {
         depositReturnList,
         totalDepositReturnCount,
+        totalDepositReturnAmount: totalAmountSum,
     };
+
+    setDepositCache(cacheKey, result);
+
+    return result;
 }
 
 module.exports = fetchDepositReturnsBigQuery;

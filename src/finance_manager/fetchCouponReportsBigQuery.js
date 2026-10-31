@@ -1,7 +1,8 @@
 const { bigquery } = require("../bigquery");
 
 const BQ_PROJECT = "riviere-a1ff4";
-const T_BILLS = `\`${BQ_PROJECT}.BILLS.BILLS_raw_changelog\``;
+// Use the high-performance partitioned & clustered hybrid live view
+const T_BILLS = `\`${BQ_PROJECT}.BILLS.bills_search_live\``;
 
 function toDouble(v) {
     const n = Number(v);
@@ -22,6 +23,10 @@ function toDateObj(input) {
 }
 
 /**
+ * High-Performance Coupon Reports Fetch from BigQuery
+ * Uses partitioned pruning, BigQuery SQL array unnesting & grouping push-down,
+ * fast structured aggregation, and comprehensive telemetry.
+ *
  * @param {Object} params
  * @param {string|Date} params.startDate
  * @param {string|Date} params.endDate
@@ -30,8 +35,9 @@ function toDateObj(input) {
  * @param {string} [params.staffId]
  */
 async function fetchCouponReportsBigQuery({ startDate, endDate, regionID, from, staffId }) {
-    console.log("========== fetchCouponReportsBigQuery ==========");
+    console.log("========== fetchCouponReportsBigQuery (Optimized) ==========");
     console.log({ from, regionID, staffId, startDate, endDate });
+    const startTime = Date.now();
 
     const start = toDateObj(startDate);
     const end = toDateObj(endDate);
@@ -47,167 +53,200 @@ async function fetchCouponReportsBigQuery({ startDate, endDate, regionID, from, 
     }
 
     const pad = (n) => String(n).padStart(2, '0');
-    const startOfDay = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())} 00:00:00`;
-    const endOfDay = `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())} 23:59:59`;
+    const startDateStr = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`;
+    const endDateStr = `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())}`;
 
-    const startTimestampSeconds = Math.floor(start.getTime() / 1000);
-    const endTimestampSeconds = Math.floor((end.getTime() + (24 * 60 * 60 * 1000) - 1) / 1000);
+    const startOfDay = `${startDateStr} 00:00:00`;
+    const endOfDay = `${endDateStr} 23:59:59`;
 
-    const limitDateObj = new Date(start.getTime() - (2 * 24 * 60 * 60 * 1000));
-    const timestampLimit = `${limitDateObj.getFullYear()}-${pad(limitDateObj.getMonth() + 1)}-${pad(limitDateObj.getDate())} 00:00:00 UTC`;
+    const startTimestampMillis = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0).getTime();
+    const endTimestampMillis = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999).getTime();
 
     let queryConditions = `
-        AND CAST(JSON_VALUE(data, '$.COUPON_COUNT') AS FLOAT64) > 0
+        AND b.bill_date BETWEEN DATE_SUB(PARSE_DATE('%Y-%m-%d', @startDateStr), INTERVAL 1 DAY)
+                            AND PARSE_DATE('%Y-%m-%d', @endDateStr)
+        AND b.COUPON_COUNT > 0
         AND (
-            (JSON_VALUE(data, '$.ADDED_BY_DATE') IS NOT NULL AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startOfDay AND JSON_VALUE(data, '$.ADDED_BY_DATE') <= @endOfDay)
+            (b.ADDED_BY_DATE != '' AND b.ADDED_BY_DATE >= @startOfDay AND b.ADDED_BY_DATE <= @endOfDay)
             OR 
-            (JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') IS NOT NULL AND 
-             CAST(JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
-             CAST(JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') AS INT64) <= @endTimestampSeconds)
+            (b.ADDED_BY_DATE_MILLIS >= @startTimestampMillis AND b.ADDED_BY_DATE_MILLIS <= @endTimestampMillis)
         )
     `;
 
-    const params = { startOfDay, endOfDay, startTimestampSeconds, endTimestampSeconds };
+    const params = {
+        startDateStr,
+        endDateStr,
+        startOfDay,
+        endOfDay,
+        startTimestampMillis,
+        endTimestampMillis,
+    };
 
     if (from === "CASHIER" || from === "sale") {
-        queryConditions += ` AND JSON_VALUE(data, '$.REGION_ID') = @regionID`;
+        queryConditions += ` AND (b.REGION = @regionID OR JSON_VALUE(b.raw_data, '$.REGION_ID') = @regionID)`;
         params.regionID = regionID;
     } else if (from === "bmcash") {
-        queryConditions += ` AND JSON_VALUE(data, '$.SETTLED_BY') = @regionID`;
+        queryConditions += ` AND JSON_VALUE(b.raw_data, '$.SETTLED_BY') = @regionID`;
         params.regionID = regionID;
     }
 
     if (staffId && staffId.trim().length > 0) {
-        queryConditions += ` AND JSON_VALUE(data, '$.ADDED_BY_ID') = @staffId`;
+        queryConditions += ` AND (b.ADDED_BY_ID = @staffId OR JSON_VALUE(b.raw_data, '$.ADDED_BY_ID') = @staffId)`;
         params.staffId = staffId.trim();
     }
 
-    const getLatestDocsSql = `
+    const sql = `
+        WITH bills_filtered AS (
+            SELECT 
+                b.document_id,
+                b.BILL_ID,
+                b.CUSTOMER_NAME,
+                b.CUSTOMER_PHONE,
+                COALESCE(
+                    NULLIF(b.CUSTOMER_CODE, ''),
+                    NULLIF(JSON_VALUE(b.raw_data, '$.CUSTOMER_CODE'), ''),
+                    NULLIF(b.CUSTOMER_ID, ''),
+                    '-'
+                ) AS customer_code,
+                b.CUSTOMER_ID,
+                b.ADDED_BY_DATE,
+                b.ADDED_BY_DATE_MILLIS,
+                JSON_EXTRACT_ARRAY(b.raw_data, '$.COUPON_DETAILS') AS coupon_array
+            FROM ${T_BILLS} b
+            WHERE 1=1
+            ${queryConditions}
+        ),
+        unnested_coupons AS (
+            SELECT
+                bf.document_id,
+                bf.BILL_ID,
+                bf.CUSTOMER_NAME,
+                bf.CUSTOMER_PHONE,
+                bf.customer_code,
+                bf.CUSTOMER_ID,
+                bf.ADDED_BY_DATE,
+                bf.ADDED_BY_DATE_MILLIS,
+                TRIM(COALESCE(JSON_VALUE(c, '$.coupon_id'), '')) AS coupon_id,
+                UPPER(TRIM(COALESCE(JSON_VALUE(c, '$.coupon_name'), ''))) AS coupon_name,
+                COALESCE(SAFE_CAST(JSON_VALUE(c, '$.redeemed_count') AS INT64), 0) AS redeemed_count,
+                ROUND(COALESCE(SAFE_CAST(JSON_VALUE(c, '$.leaf_price') AS FLOAT64), 0.0), 4) AS leaf_price,
+                COALESCE(
+                    SAFE_CAST(JSON_VALUE(c, '$.total_amount') AS FLOAT64),
+                    COALESCE(SAFE_CAST(JSON_VALUE(c, '$.redeemed_count') AS FLOAT64), 0.0) * ROUND(COALESCE(SAFE_CAST(JSON_VALUE(c, '$.leaf_price') AS FLOAT64), 0.0), 4)
+                ) AS line_total
+            FROM bills_filtered bf,
+            UNNEST(bf.coupon_array) AS c
+        ),
+        aggregated AS (
+            SELECT 
+                coupon_name,
+                leaf_price,
+                ANY_VALUE(coupon_id) AS coupon_id,
+                ANY_VALUE(COALESCE(BILL_ID, document_id, '')) AS sample_bill_id,
+                ANY_VALUE(COALESCE(ADDED_BY_DATE_MILLIS, 0)) AS sample_date_millis,
+                SUM(redeemed_count) AS total_count,
+                SUM(line_total) AS total_amount,
+                ARRAY_AGG(
+                    STRUCT(
+                        COALESCE(BILL_ID, document_id, '') AS billId,
+                        COALESCE(CUSTOMER_NAME, 'Unknown') AS customerName,
+                        COALESCE(CUSTOMER_PHONE, '') AS customerPhone,
+                        customer_code AS customerCode,
+                        COALESCE(CUSTOMER_ID, '') AS customerId,
+                        redeemed_count AS quantity,
+                        line_total AS totalPrice,
+                        COALESCE(ADDED_BY_DATE, '') AS time
+                    )
+                    ORDER BY ADDED_BY_DATE_MILLIS DESC
+                    LIMIT 200
+                ) AS bill_details
+            FROM unnested_coupons
+            WHERE redeemed_count > 0 AND coupon_name != ''
+            GROUP BY coupon_name, leaf_price
+        )
         SELECT 
-            SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
-            ARRAY_AGG(data ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] AS data
-        FROM ${T_BILLS}
-        WHERE timestamp >= TIMESTAMP('${timestampLimit}')
-        ${queryConditions}
-        GROUP BY document_name
-        HAVING ARRAY_AGG(operation ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] != 'DELETE'
+            *,
+            (SELECT COUNT(DISTINCT NULLIF(TRIM(CUSTOMER_PHONE), '')) FROM unnested_coupons WHERE redeemed_count > 0 AND coupon_name != '') AS overall_unique_customers
+        FROM aggregated
+        ORDER BY total_amount DESC
     `;
 
-    const bqOptions = {
-        query: getLatestDocsSql,
-        params
-    };
+    const bqStartTime = Date.now();
+    const [job] = await bigquery.createQueryJob({
+        query: sql,
+        params,
+    });
+    const [rows] = await job.getQueryResults();
+    const bqDuration = Date.now() - bqStartTime;
 
-    const [rows] = await bigquery.query(bqOptions);
-    console.log(`Total docs fetched from BigQuery: ${rows.length}`);
+    const [metadata] = await job.getMetadata();
+    const stats = metadata.statistics || {};
+    const totalBytesProcessed = Number(stats.totalBytesProcessed || 0);
+    const totalBytesBilled = Number(stats.totalBytesBilled || 0);
+    const totalBytesProcessed_MB = (totalBytesProcessed / (1024 * 1024)).toFixed(2);
+    const totalBytesBilled_MB = (totalBytesBilled / (1024 * 1024)).toFixed(2);
+    const isCacheHit = stats.query ? stats.query.cacheHit : false;
 
+    console.log(`BigQuery Aggregated Rows fetched: ${rows.length} in ${bqDuration}ms`);
+
+    const processStartTime = Date.now();
     const couponLeafWiseReportMap = {};
-    const uniqueCustomerPhones = new Set();
 
-    for (const row of rows) {
-        let data = {};
-        try {
-            data = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
-        } catch (e) {
-            console.error("Error parsing row data", e);
-            continue;
-        }
+    for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const couponName = row.coupon_name;
+        const unitPrice = toDouble(row.leaf_price);
+        const key = `${couponName}_${unitPrice.toFixed(4)}`;
 
-        // ✅ Extract COUPON_DETAILS array (new multi-coupon structure)
-        const couponDetailsList = Array.isArray(data.COUPON_DETAILS) ? data.COUPON_DETAILS : [];
+        const billDetails = (row.bill_details || []).map(d => ({
+            billId: d.billId || "",
+            customerName: d.customerName || "Unknown",
+            customerPhone: d.customerPhone || "",
+            customerCode: d.customerCode || d.customerId || "-",
+            customerId: d.customerId || "",
+            quantity: toInt(d.quantity),
+            totalPrice: toDouble(d.totalPrice),
+            time: d.time ? new Date(d.time) : new Date(),
+        }));
 
-        if (couponDetailsList.length === 0) {
-            console.log(`⚠️ Skipping bill ${data.BILL_ID ?? "Unknown"}: no COUPON_DETAILS found`);
-            continue;
-        }
+        const saleDate = row.sample_date_millis ? new Date(Number(row.sample_date_millis)) : new Date();
 
-        const customerPhone = (data.CUSTOMER_PHONE ?? "").toString().trim();
-        const customerName = data.CUSTOMER_NAME ?? "Unknown";
-        const customerCode = (data.CUSTOMER_CODE ?? data.CUSTOMER_NUMBER ?? data.CUST_CODE ?? data.customerCode ?? data.customer_code ?? "").toString().trim();
-        const customerId = (data.CUSTOMER_ID ?? data.customerId ?? "").toString().trim();
-
-        // Resolve sale date
-        let saleDate = new Date();
-        if (data.ADDED_BY_DATE) {
-            if (data.ADDED_BY_DATE._seconds) {
-                saleDate = new Date(data.ADDED_BY_DATE._seconds * 1000);
-            } else {
-                const parsed = new Date(data.ADDED_BY_DATE);
-                if (!isNaN(parsed.getTime())) saleDate = parsed;
-            }
-        }
-
-        // ✅ Add to unique customers set
-        if (customerPhone.length > 0) {
-            uniqueCustomerPhones.add(customerPhone);
-        }
-
-        // ✅ Iterate each coupon entry in the array
-        for (const couponEntryRaw of couponDetailsList) {
-            const couponEntry = typeof couponEntryRaw === 'string' ? JSON.parse(couponEntryRaw) : couponEntryRaw;
-            if (!couponEntry || typeof couponEntry !== "object") continue;
-
-            const couponId      = (couponEntry.coupon_id    ?? "").toString().trim();
-            const couponName    = (couponEntry.coupon_name  ?? "").toString().trim();
-            const redeemedCount = toInt(couponEntry.redeemed_count ?? 0);
-            const unitPrice     = toDouble(couponEntry.leaf_price  ?? 0.0);
-            const lineTotal     = couponEntry.total_amount !== undefined ? toDouble(couponEntry.total_amount) : (redeemedCount * unitPrice);
-
-            if (redeemedCount <= 0 || couponName.length === 0) {
-                console.log(`⚠️ Skipping coupon entry in bill ${data.BILL_ID ?? "Unknown"}: redeemedCount=${redeemedCount}, couponName='${couponName}'`);
-                continue;
-            }
-
-            // ✅ Create bill detail for this coupon entry
-            const billDetail = {
-                billId:        (data.BILL_ID ?? "").toString().trim(),
-                customerName:  customerName,
-                customerPhone: customerPhone,
-                customerCode:  customerCode || customerId,
-                customerId:    customerId,
-                quantity:      redeemedCount,
-                totalPrice:    lineTotal,
-                time:          saleDate,
-            };
-
-            const key = `${couponName.toUpperCase()}_${unitPrice.toFixed(4)}`;
-
-            if (couponLeafWiseReportMap[key]) {
-                const existing = couponLeafWiseReportMap[key];
-                couponLeafWiseReportMap[key] = {
-                    billId:      existing.billId,
-                    couponId:    existing.couponId,
-                    couponName:  existing.couponName,
-                    unitPrice:   existing.unitPrice,
-                    couponCount: existing.couponCount + redeemedCount,
-                    totalPrice:  existing.totalPrice  + lineTotal,
-                    saleDate:    saleDate,
-                    billDetails: [...existing.billDetails, billDetail],
-                };
-            } else {
-                couponLeafWiseReportMap[key] = {
-                    billId:      data.BILL_ID ?? "",
-                    couponId:    couponId,
-                    couponName:  couponName,
-                    unitPrice:   unitPrice,
-                    couponCount: redeemedCount,
-                    totalPrice:  lineTotal,
-                    saleDate:    saleDate,
-                    billDetails: [billDetail],
-                };
-            }
-        }
+        couponLeafWiseReportMap[key] = {
+            billId: row.sample_bill_id || "",
+            couponId: row.coupon_id || "",
+            couponName: couponName,
+            unitPrice: unitPrice,
+            couponCount: toInt(row.total_count),
+            totalPrice: toDouble(row.total_amount),
+            saleDate: saleDate,
+            billDetails: billDetails,
+        };
     }
 
     let totalCouponQuantity = 0;
-    let totalCouponPrice    = 0.0;
+    let totalCouponPrice = 0.0;
     for (const item of Object.values(couponLeafWiseReportMap)) {
         totalCouponQuantity += item.couponCount;
-        totalCouponPrice    += item.totalPrice;
+        totalCouponPrice += item.totalPrice;
     }
-    const totalUniqueCustomers = uniqueCustomerPhones.size;
+    const totalUniqueCustomers = rows.length > 0 ? Number(rows[0].overall_unique_customers || 0) : 0;
+    const processDuration = Date.now() - processStartTime;
 
-    console.log(`Coupon map keys: ${Object.keys(couponLeafWiseReportMap).length}, totalQty: ${totalCouponQuantity}, totalPrice: ${totalCouponPrice}, uniqueCustomers: ${totalUniqueCustomers}`);
+    console.log("\n=================== COUPON REPORT SUMMARY ===================");
+    console.log(`🎟️ Total Coupon Types   : ${Object.keys(couponLeafWiseReportMap).length}`);
+    console.log(`📦 Total Coupon Quantity: ${totalCouponQuantity}`);
+    console.log(`💰 Total Coupon Price   : AED ${totalCouponPrice.toFixed(2)}`);
+    console.log(`👥 Total Unique Custs   : ${totalUniqueCustomers}`);
+    console.log("=============================================================");
+
+    console.log("\n=================== BIGQUERY MB STATS ===================");
+    console.log(`🔥 TOTAL BYTES SCANNED : ${totalBytesProcessed_MB} MB (${totalBytesProcessed} bytes)`);
+    console.log(`💳 TOTAL BYTES BILLED  : ${totalBytesBilled_MB} MB (${totalBytesBilled} bytes)`);
+    console.log(`⚡ BigQuery Cache Hit   : ${isCacheHit ? "YES ($0.00 cost)" : "NO (Live Scanned from BigQuery Storage)"}`);
+    console.log(`⏱️ BigQuery Query Time  : ${bqDuration}ms`);
+    console.log(`⏱️ Node Processing Time : ${processDuration}ms`);
+    console.log(`⏱️ Total Execution Time : ${Date.now() - startTime}ms`);
+    console.log("=========================================================\n");
 
     return {
         couponLeafWiseReportMap,

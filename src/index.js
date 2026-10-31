@@ -1967,7 +1967,13 @@ app.get("/api/finance-manager/customers-credit", async (req, res) => {
       });
     }
 
-    const data = await fetchCustomersCredit({ startDate, endDate });
+    console.log("API HIT: /api/finance-manager/customers-credit", req.query);
+    let data;
+    if (req.query.useFirestore === "true") {
+      data = await fetchCustomersCredit({ startDate, endDate });
+    } else {
+      data = await fetchCustomersCreditBigQuery({ startDate, endDate });
+    }
 
     return res.status(200).json({
       success: true,
@@ -1993,7 +1999,13 @@ app.get("/api/finance-manager/region-wise-customers-credit", async (req, res) =>
       });
     }
 
-    const data = await fetchCustomersCreditForBM({ startDate, endDate, regionId });
+    console.log("API HIT: /api/finance-manager/region-wise-customers-credit", req.query);
+    let data;
+    if (req.query.useFirestore === "true") {
+      data = await fetchCustomersCreditForBM({ startDate, endDate, regionId });
+    } else {
+      data = await fetchCustomersCreditForBMBigQuery({ startDate, endDate, regionId });
+    }
 
     return res.status(200).json({
       success: true,
@@ -2101,7 +2113,7 @@ app.get("/api/finance-manager/deposit-returns", async (req, res) => {
 
 app.get("/api/finance-manager/region-wise-deposit-returns", async (req, res) => {
   try {
-    const { startDate, endDate, regionId, useBigQuery } = req.query;
+    const { startDate, endDate, regionId, fromWhere, useBigQuery } = req.query;
 
     if (!startDate || !endDate || !regionId) {
       return res.status(400).json({
@@ -2112,7 +2124,7 @@ app.get("/api/finance-manager/region-wise-deposit-returns", async (req, res) => 
 
     let data;
     if (useBigQuery === 'true') {
-      data = await fetchDepositReturnsForBMBigQuery({ startDate, endDate, regionId });
+      data = await fetchDepositReturnsForBMBigQuery({ fromWhere: fromWhere || "", startDate, endDate, regionId });
     } else {
       data = await fetchDepositReturnsForBM({ startDate, endDate, regionId });
     }
@@ -2132,7 +2144,7 @@ app.get("/api/finance-manager/region-wise-deposit-returns", async (req, res) => 
 
 app.get("/api/finance-manager/coupon-book-sales", async (req, res) => {
   try {
-    const { startDate, endDate, useBigQuery } = req.query;
+    const { startDate, endDate, fromWhere, useBigQuery } = req.query;
 
     if (!startDate || !endDate) {
       return res.status(400).json({
@@ -2143,7 +2155,7 @@ app.get("/api/finance-manager/coupon-book-sales", async (req, res) => {
 
     let data;
     if (useBigQuery === 'true') {
-      data = await fetchCouponBookSalesForFinAllBigQuery({ startDate, endDate });
+      data = await fetchCouponBookSalesForFinAllBigQuery({ startDate, endDate, fromWhere: fromWhere || "COUPON" });
     } else {
       data = await fetchCouponBookSalesForFinAll({ startDate, endDate });
     }
@@ -2165,7 +2177,7 @@ app.get("/api/finance-manager/coupon-book-sales", async (req, res) => {
 
 app.get("/api/finance-manager/region-wise-coupon-book-sales", async (req, res) => {
   try {
-    const { startDate, endDate, regionId, routeNumber, useBigQuery } = req.query;
+    const { startDate, endDate, regionId, routeNumber, fromWhere, useBigQuery } = req.query;
 
     if (!startDate || !endDate || !regionId) {
       return res.status(400).json({
@@ -2176,12 +2188,7 @@ app.get("/api/finance-manager/region-wise-coupon-book-sales", async (req, res) =
 
     let data;
     if (useBigQuery === 'true') {
-      data = await fetchCouponBookSalesForCashBigQuery({
-        regionId,
-        routeNumber: routeNumber || "",
-        startDate,
-        endDate,
-      });
+      data = await fetchCouponBookSalesForCashBigQuery({ regionId, routeNumber: routeNumber || "", startDate, endDate, fromWhere: fromWhere || "COUPON" });
     } else {
       data = await fetchCouponBookSalesForCash({
         regionId,
