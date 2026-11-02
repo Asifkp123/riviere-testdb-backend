@@ -232,9 +232,9 @@ async function fetchSalesReportForGM({
         // -----------------------------
         // FINAL GM CALCULATIONS
         // -----------------------------
-        // Total Received = Cash + Card + Coupon − ABS(Deposit Returned)
-        // Important: GM Total Received does NOT include BANK_AMOUNT.
-        result.finalReceivedAmount = (result.totalSalesByCashAmount + result.totalSalesByCardAmount + result.couponReceivedCash) - Math.abs(result.depositReturnedAmount);
+        // Total Received = Cash + Card + Online (Bank) + Coupon − ABS(Deposit Returned)
+        // Matches Head Cashier (HC) dashboard calculation exactly
+        result.finalReceivedAmount = (result.totalSalesByCashAmount + result.totalSalesByCardAmount + result.totalSalesByOnlineAmount + result.couponReceivedCash) - Math.abs(result.depositReturnedAmount);
 
         return result;
     } catch (e) {
