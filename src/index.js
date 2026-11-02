@@ -56,6 +56,13 @@ const {
   executeSequentialSnapshots,
 } = require("./cron/masterSnapshotRunner");
 const { executeEffectiveDateNotificationDispatch } = require("./cron/effectiveDateNotificationCron");
+const {
+  executePhoneOrderAutoFix,
+  startPhoneOrderAutoFixListener,
+} = require("./cron/phoneOrderAutoFixCron");
+
+// Start real-time Phone Order auto-fix listener (automatically fixes stuck/reassigned orders in real-time)
+startPhoneOrderAutoFixListener();
 
 // Run automated stale snapshot audit & catch-up for all 12 tables (low cost: only refreshes > 24h stale)
 initStartupMasterCatchup();
@@ -358,6 +365,16 @@ app.post("/api/select-all-customers-id", (req, res) => selectAllCustomersId(req,
 app.post("/api/coupon-customers/initial", (req, res) => fetchInitialCouponCustomers(req, res)); // ADD THIS LINE
 app.post("/api/coupon-customers/page", (req, res) => fetchCouponCustomerAtPage(req, res)); // ADD THIS LINE
 app.get("/api/health", (req, res) => res.status(200).json({ status: "ok" }));
+
+// Endpoint to manually or via Cloud Scheduler trigger Phone Orders Auto-Fix
+app.all("/api/cron/auto-fix-phone-orders", async (req, res) => {
+  try {
+    const result = await executePhoneOrderAutoFix("HTTP_TRIGGER");
+    res.status(result.success ? 200 : 500).json(result);
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
 
 // Master Cron Endpoint to trigger all snapshots sequentially (For Cloud Scheduler / Manual Trigger)
 app.all("/api/cron/refresh-all-snapshots", async (req, res) => {
