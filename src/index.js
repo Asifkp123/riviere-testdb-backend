@@ -191,6 +191,7 @@ const fetchLostAdjustmentReportBigQuery = require("./admin/fetchLostAdjustmentRe
 const fetchPerformanceReportBigQuery = require("./admin/fetchPerformanceReportBigQuery");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
+const fetchSalesReportForGM = require("./general_manager/fetchSalesReportForGM");
 const incrementReceiverStockDriverTest = require("./Driver-StockUpdating-Testing/incrementReceiverStockDriver-Test");
 const incrementInStockExecutiveTest = require("./salesExecutiveStockUpdate-Test/incrementInStockExecutive-Test");
 const fetchCashierSettlementReport = require("./general_manager/fetchCashierSettlementReport");
@@ -2288,6 +2289,36 @@ app.get("/api/general-manager/coupon-sales", async (req, res) => {
     });
   } catch (error) {
     console.error("Error in /api/general-manager/coupon-sales:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get(["/api/general-manager/sales-report", "/api/gm/sales-report"], async (req, res) => {
+  try {
+    const { regionId, startDate, endDate } = req.query;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate and endDate are required query parameters",
+      });
+    }
+
+    const data = await fetchSalesReportForGM({
+      regionId,
+      startDate,
+      endDate,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/general-manager/sales-report:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
