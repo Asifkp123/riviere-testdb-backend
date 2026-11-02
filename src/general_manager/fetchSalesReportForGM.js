@@ -3,10 +3,32 @@ const { AggregateField } = require("firebase-admin/firestore");
 
 const db = admin.db;
 
+let cachedRegionIds = null;
+let lastRegionIdsFetch = 0;
+
+async function getRegionIds() {
+    const now = Date.now();
+    if (cachedRegionIds && now - lastRegionIdsFetch < 10 * 60 * 1000) {
+        return cachedRegionIds;
+    }
+    const snap = await db.collection("REGIONS").get();
+    cachedRegionIds = snap.docs.map(d => d.id);
+    lastRegionIdsFetch = now;
+    return cachedRegionIds;
+}
+
 /**
  * Fetch Sales Report for General Manager (GM) Dashboard.
  * Follows the Head Cashier (HC) aggregation pattern while preserving
  * GM-specific business logic, region filtering, and calculations.
+ *
+ * GM Formulas:
+ * Total Sales   = SUM(SALES_AMOUNT_TOTAL_ONLY)
+ * Total Cash    = Cash + Lost adjustments (- cashToCard + cardToCash)
+ * Total Card    = Card + Transfer adjustments (cashToCard - cardToCash)
+ * Coupon Received = Coupon Cash
+ * Total Received = Cash + Card + Coupon − ABS(Deposit Returned)
+ * (GM Total Received does NOT include BANK_AMOUNT)
  *
  * @param {Object} params
  * @param {string} [params.regionId]
@@ -78,11 +100,55 @@ async function fetchSalesReportForGM({
             return q;
         }
 
+        // -----------------------------------------------------------
+        // LOST AMOUNT AGGREGATION (Handles composite index requirements)
+        // -----------------------------------------------------------
+        async function fetchLostAmount() {
+            if (hasRegion) {
+                const snap = await billsQuery()
+                    .where("CREDIT_CUSTOMER", "==", "YES")
+                    .where("APPROVED_CREDIT_CUSTOMER", "==", "YES")
+                    .where("AGREEMENT_TYPE", "==", "LOST")
+                    .aggregate({ sum: AggregateField.sum("LOST_AMOUNT") })
+                    .get();
+                return Number(snap.data().sum ?? 0);
+            } else {
+                // When region is 'all', query each region in parallel to match
+                // the existing composite indexes with REGION_ID
+                const regionIds = await getRegionIds();
+                const snaps = await Promise.all(
+                    regionIds.map(rid =>
+                        db.collection("BILLS")
+                            .where("REGION_ID", "==", rid)
+                            .where("ADDED_BY_DATE", ">=", startOfDay)
+                            .where("ADDED_BY_DATE", "<=", endOfDay)
+                            .where("CREDIT_CUSTOMER", "==", "YES")
+                            .where("APPROVED_CREDIT_CUSTOMER", "==", "YES")
+                            .where("AGREEMENT_TYPE", "==", "LOST")
+                            .aggregate({ sum: AggregateField.sum("LOST_AMOUNT") })
+                            .get()
+                    )
+                );
+                return snaps.reduce((acc, r) => acc + Number(r.data().sum ?? 0), 0);
+            }
+        }
+
         // -----------------------------
         // RUN AGGREGATIONS IN PARALLEL
         // -----------------------------
 
-        const results = await Promise.all([
+        const [
+            salesSnap,
+            cardSnap,
+            cashSnap,
+            depositSnap,
+            lostAmountVal,
+            returnSnap,
+            couponSnap,
+            cashToCardSnap,
+            cardToCashSnap,
+            onlineSnap
+        ] = await Promise.all([
             // 0: totalSalesAmount: SUM(SALES_AMOUNT_TOTAL_ONLY)
             billsQuery().aggregate({ sum: AggregateField.sum("SALES_AMOUNT_TOTAL_ONLY") }).get(),
 
@@ -103,12 +169,7 @@ async function fetchSalesReportForGM({
                 .get(),
 
             // 4: totalLostAmount: LOST_AMOUNT sum
-            billsQuery()
-                .where("CREDIT_CUSTOMER", "==", "YES")
-                .where("APPROVED_CREDIT_CUSTOMER", "==", "YES")
-                .where("AGREEMENT_TYPE", "==", "LOST")
-                .aggregate({ sum: AggregateField.sum("LOST_AMOUNT") })
-                .get(),
+            fetchLostAmount(),
 
             // 5: returnTotal: RETURN_AMOUNT sum
             billsQuery()
@@ -147,31 +208,33 @@ async function fetchSalesReportForGM({
         // EXTRACT & ASSIGN VALUES
         // -----------------------------
 
-        result.totalSalesAmount = Number(results[0].data().sum ?? 0);
-        const totalSalesByCardAmountRaw = Number(results[1].data().sum ?? 0);
-        const totalSalesByCashAmountRaw = Number(results[2].data().sum ?? 0);
-        result.depositReturnedAmount = Number(results[3].data().sum ?? 0);
-        result.totalLostAmount = Number(results[4].data().sum ?? 0);
-        result.returnTotal = Number(results[5].data().sum ?? 0);
-        result.couponReceivedCash = Number(results[6].data().sum ?? 0);
-        result.cashToCardTransfer = Number(results[7].data().sum ?? 0);
-        result.cardToCashTransfer = Number(results[8].data().sum ?? 0);
-        result.totalSalesByOnlineAmount = Number(results[9].data().sum ?? 0);
+        result.totalSalesAmount = Number(salesSnap.data().sum ?? 0);
+        const totalSalesByCardAmountRaw = Number(cardSnap.data().sum ?? 0);
+        const totalSalesByCashAmountRaw = Number(cashSnap.data().sum ?? 0);
+        result.depositReturnedAmount = Number(depositSnap.data().sum ?? 0);
+        result.totalLostAmount = Number(lostAmountVal ?? 0);
+        result.returnTotal = Number(returnSnap.data().sum ?? 0);
+        result.couponReceivedCash = Number(couponSnap.data().sum ?? 0);
+        result.cashToCardTransfer = Number(cashToCardSnap.data().sum ?? 0);
+        result.cardToCashTransfer = Number(cardToCashSnap.data().sum ?? 0);
+        result.totalSalesByOnlineAmount = Number(onlineSnap.data().sum ?? 0);
 
         // -----------------------------
         // APPLY ADJUSTMENTS
         // -----------------------------
-        // Preserve existing lost amount and excess transfer adjustments
+        // Total Cash = Cash + Lost adjustments (- cashToCardTransfer + cardToCashTransfer)
         result.totalSalesByCashAmount = totalSalesByCashAmountRaw + result.totalLostAmount;
         result.totalSalesByCashAmount = result.totalSalesByCashAmount - result.cashToCardTransfer + result.cardToCashTransfer;
+
+        // Total Card = Card + Transfer adjustments (cashToCardTransfer - cardToCashTransfer)
         result.totalSalesByCardAmount = totalSalesByCardAmountRaw + result.cashToCardTransfer - result.cardToCashTransfer;
 
         // -----------------------------
         // FINAL GM CALCULATIONS
         // -----------------------------
-        // Total Received Amount = Cash + Card + Online (Bank) + Coupon Cash − ABS(Deposit Returned)
-        // Matches Head Cashier (HC) dashboard calculation exactly
-        result.finalReceivedAmount = (result.totalSalesByCashAmount + result.totalSalesByCardAmount + result.totalSalesByOnlineAmount + result.couponReceivedCash) - Math.abs(result.depositReturnedAmount);
+        // Total Received = Cash + Card + Coupon − ABS(Deposit Returned)
+        // Important: GM Total Received does NOT include BANK_AMOUNT.
+        result.finalReceivedAmount = (result.totalSalesByCashAmount + result.totalSalesByCardAmount + result.couponReceivedCash) - Math.abs(result.depositReturnedAmount);
 
         return result;
     } catch (e) {
