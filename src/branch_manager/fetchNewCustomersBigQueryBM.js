@@ -206,6 +206,7 @@ async function fetchNewCustomersBigQueryBM(req, res) {
       WITH filtered_customers AS (
         SELECT 
           CUSTOMER_ID,
+          COALESCE(CUSTOMER_CODE, '') AS CUSTOMER_CODE,
           COALESCE(CUSTOMER_NAME, '-') AS CUSTOMER_NAME,
           COALESCE(REGION, '-') AS REGION,
           COALESCE(ROUTE_NUMBER, '-') AS ROUTE_NUMBER,
@@ -281,6 +282,7 @@ async function fetchNewCustomersBigQueryBM(req, res) {
       return {
         slNo: offsetInt + index + 1,
         customerID: r.CUSTOMER_ID || "",
+        customerCode: r.CUSTOMER_CODE || "",
         name: r.CUSTOMER_NAME ? String(r.CUSTOMER_NAME).trim() : "-",
         route: r.ROUTE_NUMBER || "-",
         region: r.REGION || "-",

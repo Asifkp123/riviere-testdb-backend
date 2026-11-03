@@ -69,7 +69,7 @@ async function resolveRegion(regionId, regionName) {
 /**
  * Controller: Stream New Customers Excel report from BigQuery (based on fetchNewCustomersBigQueryBM.js)
  * 
- * Columns (13 in exact specified order):
+ * Columns (14 in exact specified order):
  * 1. Sl No
  * 2. Region
  * 3. Route
@@ -77,12 +77,13 @@ async function resolveRegion(regionId, regionName) {
  * 5. Customer Category
  * 6. Added By Type
  * 7. Added By Staff
- * 8. Customer Name
- * 9. Initial Bottles
- * 10. DSR Bottles
- * 11. This Week
- * 12. Last Week
- * 13. 2nd Last Week
+ * 8. Customer ID
+ * 9. Customer Name
+ * 10. Initial Bottles
+ * 11. DSR Bottles
+ * 12. This Week
+ * 13. Last Week
+ * 14. 2nd Last Week
  */
 async function downloadNewCustomersBigQueryExcelBM(req, res) {
   const startTime = Date.now();
@@ -191,6 +192,7 @@ async function downloadNewCustomersBigQueryExcelBM(req, res) {
       WITH filtered_customers AS (
         SELECT 
           CUSTOMER_ID,
+          COALESCE(CUSTOMER_CODE, '') AS CUSTOMER_CODE,
           COALESCE(CUSTOMER_NAME, '-') AS CUSTOMER_NAME,
           COALESCE(REGION, '-') AS REGION,
           COALESCE(ROUTE_NUMBER, '-') AS ROUTE_NUMBER,
@@ -251,7 +253,7 @@ async function downloadNewCustomersBigQueryExcelBM(req, res) {
       views: [{ showGridLines: true }],
     });
 
-    // 13 columns in exact specified order
+    // 14 columns in exact specified order
     const columns = [
       { header: 'Sl No', key: 'slNo', width: 8 },
       { header: 'Region', key: 'region', width: 18 },
@@ -260,6 +262,7 @@ async function downloadNewCustomersBigQueryExcelBM(req, res) {
       { header: 'Customer Category', key: 'customerCategory', width: 22 },
       { header: 'Added By Type', key: 'addedByType', width: 18 },
       { header: 'Added By Staff', key: 'addedByStaff', width: 24 },
+      { header: 'Customer ID', key: 'customerId', width: 20 },
       { header: 'Customer Name', key: 'customerName', width: 26 },
       { header: 'Initial Bottles', key: 'initialBottles', width: 16 },
       { header: 'DSR Bottles', key: 'dsrBottles', width: 14 },
@@ -286,7 +289,7 @@ async function downloadNewCustomersBigQueryExcelBM(req, res) {
       };
       cell.alignment = {
         vertical: 'middle',
-        horizontal: [1, 3, 4].includes(colNum) ? 'center' : colNum >= 9 ? 'right' : 'left',
+        horizontal: [1, 3, 4].includes(colNum) ? 'center' : colNum >= 10 ? 'right' : 'left',
       };
       cell.border = {
         top: { style: 'thin', color: { argb: 'FFD0D5DD' } },
@@ -315,6 +318,12 @@ async function downloadNewCustomersBigQueryExcelBM(req, res) {
         ? { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } }
         : { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF9FAFB' } };
 
+      const rawCode = row.CUSTOMER_CODE ? String(row.CUSTOMER_CODE).trim() : '';
+      const rawId = row.CUSTOMER_ID ? String(row.CUSTOMER_ID).trim() : '';
+      const displayCustomerId = (rawCode && rawCode.toLowerCase() !== 'null' && rawCode !== '-')
+        ? rawCode
+        : ((rawId && rawId.toLowerCase() !== 'null' && rawId !== '-') ? rawId : '-');
+
       const rowValues = {
         slNo: rowIndex,
         region: row.REGION || '-',
@@ -323,6 +332,7 @@ async function downloadNewCustomersBigQueryExcelBM(req, res) {
         customerCategory: row.CUSTOMER_CATEGORY || '-',
         addedByType: row.ADDED_ADMIN_TYPE || '-',
         addedByStaff: row.ADDED_BY_STAFF || '-',
+        customerId: displayCustomerId,
         customerName: row.CUSTOMER_NAME ? String(row.CUSTOMER_NAME).trim() : '-',
         initialBottles: Number(row.INITIAL_BOTTLES || 0),
         dsrBottles: Number(row.DSR_BOTTLES || 0),
@@ -343,7 +353,7 @@ async function downloadNewCustomersBigQueryExcelBM(req, res) {
         };
         cell.alignment = {
           vertical: 'middle',
-          horizontal: [1, 3, 4].includes(colNum) ? 'center' : colNum >= 9 ? 'right' : 'left',
+          horizontal: [1, 3, 4].includes(colNum) ? 'center' : colNum >= 10 ? 'right' : 'left',
         };
         cell.border = borderStyle;
       });

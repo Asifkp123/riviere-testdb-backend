@@ -245,6 +245,7 @@ async function generateNewCustomersExcel(req, res) {
       { header: 'Customer Category', key: 'category', width: 20 },
       { header: 'Added By Type', key: 'addedByType', width: 18 },
       { header: 'Added By Staff', key: 'addedByStaff', width: 22 },
+      { header: 'Customer ID', key: 'customerId', width: 20 },
       { header: 'Customer Name', key: 'name', width: 26 },
       { header: 'Initial Bottles', key: 'initialBottles', width: 16 },
       { header: 'DSR Bottles', key: 'dsrBottles', width: 14 },
@@ -271,7 +272,7 @@ async function generateNewCustomersExcel(req, res) {
       };
       cell.alignment = {
         vertical: 'middle',
-        horizontal: [1, 3, 4].includes(colNum) ? 'center' : colNum >= 9 ? 'right' : 'left',
+        horizontal: [1, 3, 4].includes(colNum) ? 'center' : colNum >= 10 ? 'right' : 'left',
       };
       cell.border = {
         top: { style: 'thin', color: { argb: 'FFD0D5DD' } },
@@ -301,6 +302,12 @@ async function generateNewCustomersExcel(req, res) {
           : 0;
       const dsrBottles = Number(c.DSR_BOTTLES) || 0;
 
+      const rawCode = c.CUSTOMER_CODE ? String(c.CUSTOMER_CODE).trim() : '';
+      const rawId = c.CUSTOMER_ID ? String(c.CUSTOMER_ID).trim() : '';
+      const displayCustomerId = (rawCode && rawCode.toLowerCase() !== 'null' && rawCode !== '-')
+        ? rawCode
+        : ((rawId && rawId.toLowerCase() !== 'null' && rawId !== '-') ? rawId : '-');
+
       const rowValues = {
         slNo: i + 1,
         region: c.REGION || c.REGION_NAME || '-',
@@ -309,6 +316,7 @@ async function generateNewCustomersExcel(req, res) {
         category: c.CUSTOMER_CATEGORY || '-',
         addedByType: c.ADDED_ADMIN_TYPE || '-',
         addedByStaff: c.ADDED_BY_NAME || c.ADDED_BY || c.SALES_MAN || c.SALES_EXECUTIVE || '-',
+        customerId: displayCustomerId,
         name: c.CUSTOMER_NAME ? String(c.CUSTOMER_NAME).trim() : '-',
         initialBottles: initialBottles,
         dsrBottles: dsrBottles,
@@ -334,7 +342,7 @@ async function generateNewCustomersExcel(req, res) {
         };
         cell.alignment = {
           vertical: 'middle',
-          horizontal: [1, 3, 4].includes(colNum) ? 'center' : colNum >= 9 ? 'right' : 'left',
+          horizontal: [1, 3, 4].includes(colNum) ? 'center' : colNum >= 10 ? 'right' : 'left',
         };
         cell.border = borderStyle;
       });
