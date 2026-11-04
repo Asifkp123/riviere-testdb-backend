@@ -549,6 +549,7 @@ async function generateNewEnquiriesExcel(req, res) {
     const columns = [
       { header: 'SL', key: 'sl', width: 8 },
       { header: 'Customer Name', key: 'name', width: 26 },
+      { header: 'Customer Code', key: 'customerCode', width: 18 },
       { header: 'Phone', key: 'phone', width: 18 },
       { header: 'Route', key: 'route', width: 14 },
       { header: 'Building Name', key: 'buildingName', width: 22 },
@@ -581,7 +582,7 @@ async function generateNewEnquiriesExcel(req, res) {
       };
       cell.alignment = {
         vertical: 'middle',
-        horizontal: [1, 3, 4, 6, 7, 8, 9, 10, 11, 12].includes(colNum) ? 'center' : 'left',
+        horizontal: [1, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13].includes(colNum) ? 'center' : 'left',
       };
       cell.border = {
         top: { style: 'thin', color: { argb: 'FFD0D5DD' } },
@@ -604,9 +605,19 @@ async function generateNewEnquiriesExcel(req, res) {
       const enqDate = parseDate(e.ENQUIRY_DATE || e.CREATED_AT || e.ADDED_DATE);
       const folDate = parseDate(e.FOLLOW_UP_DATE || e.FOLLOWUP_DATE || e.followUpDate);
 
+      const rawCode = String(e.CUSTOMER_CODE || e.customerCode || e.CUSTOMER_NUMBER || e.CUST_CODE || '').trim();
+      const validCode = (rawCode && rawCode !== 'null' && rawCode !== '-') ? rawCode : '';
+
+      const rawId = String(e.CUSTOMER_ID || e.customerId || e.objectID || e.id || e.ENQUIRY_ID || '').trim();
+      const validId = (rawId && rawId !== 'null' && rawId !== '-') ? rawId : '';
+
+      // In the Customer ID column: if CUSTOMER_CODE is null, show CUSTOMER_ID
+      const customerIdOrCode = validCode || validId || '-';
+
       const rowValues = {
         sl: i + 1,
         name: e.CUSTOMER_NAME || e.customerName || '-',
+        customerCode: customerIdOrCode,
         phone: parseCustomerPhone(e),
         route: e.ROUTE_NUMBER || e.ROUTE || e.route || '-',
         buildingName: e.BUILDING_NAME || e.buildingName || '-',

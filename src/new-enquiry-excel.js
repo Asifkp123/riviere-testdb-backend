@@ -221,7 +221,7 @@ router.get('/enquiry-report/excel-direct', async (req, res) => {
       'DATE',
       'REGION',
       'ROUTE',
-      'CUST ID',
+      'CUSTOMER ID',
       'CUST TYPE',
       'CUST NAME',
       'BUILDING NAME',
@@ -260,11 +260,20 @@ router.get('/enquiry-report/excel-direct', async (req, res) => {
       const phoneRaw = c.CUSTOMER_PHONE;
       const phoneText = Array.isArray(phoneRaw) ? phoneRaw.filter(Boolean).join(', ') : pickStr(c, ['CUSTOMER_PHONE']);
 
+      const rawCode = pickStr(c, ['CUSTOMER_CODE', 'customerCode', 'CUSTOMER_NUMBER', 'CUST_CODE', 'custCode']);
+      const validCode = (rawCode && rawCode !== 'null' && rawCode !== '-') ? String(rawCode).trim() : '';
+
+      const rawId = pickStr(c, ['CUSTOMER_ID', 'customerId', 'objectID', 'id', 'ENQUIRY_ID']);
+      const validId = (rawId && rawId !== 'null' && rawId !== '-') ? String(rawId).trim() : '';
+
+      // In the CUSTOMER ID column: if CUSTOMER_CODE is null, show CUSTOMER_ID
+      const customerIdOrCode = validCode || validId || '-';
+
       return [
         fmtDateTime(dateRaw) || '-',
         pickStr(c, ['REGION']) || '-',
         pickStr(c, ['ROUTE_NUMBER']) || '-',
-        pickStr(c, ['CUSTOMER_ID', 'objectID']) || '-',
+        customerIdOrCode,
         pickStr(c, ['CUSTOMER_CATEGORY']) || '-',
         pickStr(c, ['CUSTOMER_NAME']) || '-',
         pickStr(c, ['BUILDING_NAME']) || '-',
