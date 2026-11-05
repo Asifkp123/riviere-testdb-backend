@@ -4828,7 +4828,7 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
     const tBuild = Date.now();
 
     const headers = [
-      "Sl",
+      "SL",
       "Added Date",
       "Region",
       "Route",
@@ -4837,12 +4837,12 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       "Customer Price",
       "Customer Name",
       "Customer Code/ID",
-      "Mobile Number",
+      "Phone Number",
       "Service Day",
       "DSR Bottles",
       "Foc",
       "M-Foc",
-      "Address",
+      "Location",
       "Building Name",
       "Building Number",
       "Floor",
@@ -4890,23 +4890,23 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
     };
 
     const fmtDateVal = (dateLike) => {
-      if (!dateLike) return "";
+      if (!dateLike) return "-";
       const val = dateLike && dateLike.value ? dateLike.value : dateLike;
       if (val && typeof val === "object" && val._seconds !== undefined) {
         const d = new Date(val._seconds * 1000);
         const dd = String(d.getDate()).padStart(2, "0");
         const mm = String(d.getMonth() + 1).padStart(2, "0");
         const yyyy = d.getFullYear();
-        return dd + "/" + mm + "/" + yyyy;
+        return `${dd}-${mm}-${yyyy}`;
       }
       const d = typeof val === "object" && typeof val.toDate === "function"
         ? val.toDate()
         : (typeof val === "number" ? new Date(val < 10000000000 ? val * 1000 : val) : new Date(val));
-      if (Number.isNaN(d.getTime())) return "";
+      if (!d || Number.isNaN(d.getTime())) return "-";
       const dd = String(d.getDate()).padStart(2, "0");
       const mm = String(d.getMonth() + 1).padStart(2, "0");
       const yyyy = d.getFullYear();
-      return dd + "/" + mm + "/" + yyyy;
+      return `${dd}-${mm}-${yyyy}`;
     };
 
     const formatProducts = (row) => {
@@ -5005,40 +5005,68 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       return [
         String(idx + 1),
         fmtDateVal(addedDateRaw),
-        pickStrVal(c, ["REGION", "region"]),
-        pickStrVal(c, ["ROUTE_NUMBER", "ROUTE", "route"]),
-        pickStrVal(c, ["CUSTOMER_CATEGORY", "customerCategory"]),
+        pickStrVal(c, ["REGION", "region"]) || "-",
+        pickStrVal(c, ["ROUTE_NUMBER", "ROUTE", "route"]) || "-",
+        pickStrVal(c, ["CUSTOMER_CATEGORY", "customerCategory"]) || "-",
         getCustomerType(c),
         getCustomerPrice(c),
-        pickStrVal(c, ["CUSTOMER_NAME", "customerName"]),
-        pickStrVal(c, ["CUSTOMER_CODE", "customerCode"]) || pickStrVal(c, ["CUSTOMER_ID", "customerId"]),
-        pickStrVal(c, ["CUSTOMER_PHONE", "customerPhone", "phoneNumber"]),
-        serviceDayStr,
-        pickStrVal(c, ["DSR_BOTTLES", "dsrBottles"]),
-        pickStrVal(c, ["APPROVED_FOC_BOTTLES", "EXTRA_APPROVED_FOC_COUNT", "foc"]),
-        pickStrVal(c, ["APPROVED_MARKETING_FOC_BOTTLES", "NUMBER_OF_MARKETING_FOC_BOTTLES", "mFoc"]),
-        pickStrVal(c, ["LOCATION", "STREET_NAME", "location", "address"]),
-        pickStrVal(c, ["BUILDING_NAME", "buildingName"]),
-        pickStrVal(c, ["BUILDING_NUMBER", "buildingNumber"]),
-        pickStrVal(c, ["FLOOR", "floor"]),
-        pickStrVal(c, ["ROOM_NUMBER", "roomNumber"]),
-        pickStrVal(c, ["SALES_EXECUTIVE", "salesexecutive", "salesExecutive", "salesMan", "salesman"]),
+        pickStrVal(c, ["CUSTOMER_NAME", "customerName"]) || "-",
+        pickStrVal(c, ["CUSTOMER_CODE", "customerCode"]) || pickStrVal(c, ["CUSTOMER_ID", "customerId"]) || "-",
+        pickStrVal(c, ["CUSTOMER_PHONE", "customerPhone", "phoneNumber"]) || "-",
+        serviceDayStr || "-",
+        pickStrVal(c, ["DSR_BOTTLES", "dsrBottles"]) || "0",
+        pickStrVal(c, ["APPROVED_FOC_BOTTLES", "EXTRA_APPROVED_FOC_COUNT", "foc"]) || "0",
+        pickStrVal(c, ["APPROVED_MARKETING_FOC_BOTTLES", "NUMBER_OF_MARKETING_FOC_BOTTLES", "mFoc"]) || "0",
+        pickStrVal(c, ["LOCATION", "location", "STREET_NAME", "address"]) || "-",
+        pickStrVal(c, ["BUILDING_NAME", "buildingName"]) || "-",
+        pickStrVal(c, ["BUILDING_NUMBER", "buildingNumber"]) || "-",
+        pickStrVal(c, ["FLOOR", "floor"]) || "-",
+        pickStrVal(c, ["ROOM_NUMBER", "roomNumber"]) || "-",
+        pickStrVal(c, ["SALES_EXECUTIVE", "salesexecutive", "salesExecutive", "salesMan", "salesman"]) || "-",
         fmtDateVal(c.CUSTOMER_JOINED_DATE || c.customerJoinedDate || c.JOINED_DATE || c.joinedDate),
-        pickStrVal(c, ["ADDED_BY_NAME", "addedByName", "added_by_name"]),
+        pickStrVal(c, ["ADDED_BY_NAME", "addedByName", "added_by_name"]) || "-",
         getCustomerStatus(c),
         formatProducts(c),
       ];
     });
     console.log(`📝 [AC EXCEL] rows built: ${rows.length} (+${Date.now() - tBuild}ms)`);
 
+    const defaultColWidths = [
+      8,  // SL
+      14, // Added Date
+      16, // Region
+      12, // Route
+      20, // Customer Category
+      16, // Customer Type
+      14, // Customer Price
+      26, // Customer Name
+      18, // Customer Code/ID
+      16, // Phone Number
+      16, // Service Day
+      12, // DSR Bottles
+      10, // Foc
+      10, // M-Foc
+      22, // Location
+      22, // Building Name
+      16, // Building Number
+      10, // Floor
+      14, // Room Number
+      20, // Sales Executive
+      14, // Joined Date
+      20, // Added By
+      14, // Status
+      25, // Products
+    ];
+
     const colWidths = headers.map((label, colIdx) => {
-      let maxLen = String(label || "").length;
-      for (const row of rows) {
-        const val = row[colIdx];
+      let maxLen = Math.max(String(label || "").length, defaultColWidths[colIdx] || 12);
+      const sampleLimit = Math.min(rows.length, 500);
+      for (let r = 0; r < sampleLimit; r++) {
+        const val = rows[r][colIdx];
         const len = val ? String(val).length : 0;
         if (len > maxLen) maxLen = len;
       }
-      return Math.max(maxLen + 3, 12);
+      return Math.min(maxLen + 3, 40);
     });
     console.log(`📝 [AC EXCEL] widths done (+${Date.now() - tBuild}ms)`);
 
@@ -5085,11 +5113,16 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
 
     // Header row (row 3)
     const headerRow = sheet.getRow(3);
-    headerRow.height = 24;
+    headerRow.height = 26;
     headers.forEach((h, i) => {
       const cell = headerRow.getCell(i + 1);
       cell.value = h;
-      cell.font = { bold: true, color: { argb: "FF000000" } };
+      cell.font = { bold: true, color: { argb: "FF000000" }, size: 11 };
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FFE8F0FE" },
+      };
       cell.border = headerBorder;
       cell.alignment = { vertical: "middle", horizontal: "center" };
     });
