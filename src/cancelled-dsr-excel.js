@@ -51,6 +51,22 @@ function mapDocToCancelledDsrReportModel(data, cancelledDate) {
 
   const effectiveCustomerId = rawCode || rawId || "";
 
+  const rawType = data.CANCELLED_TYPE ?? data.CANCELLATION_TYPE ?? '';
+  let effectiveCancelledType = rawType;
+  if (!effectiveCancelledType || effectiveCancelledType === '-') {
+    const reasonLower = (data.CANCELLED_REASON || '').toLowerCase();
+    const unavailableReasons = [
+      'call is not answered', 'switch off', 'door closed', 
+      'gated community', 'building with no access', 'shift location', 
+      'not available', 'wrong number', 'bottle loss'
+    ];
+    if (unavailableReasons.some(r => reasonLower.includes(r))) {
+      effectiveCancelledType = 'Customer Unavailable';
+    } else if (reasonLower && reasonLower !== '-') {
+      effectiveCancelledType = 'Customer Cancelled';
+    }
+  }
+
   return {
     region: data.REGION ?? "",
     route: data.ROUTE ?? "",
@@ -66,9 +82,10 @@ function mapDocToCancelledDsrReportModel(data, cancelledDate) {
       : data.SERVICE_DAY
         ? [data.SERVICE_DAY]
         : [],
-    cancelledType: data.CANCELLED_TYPE ?? data.CANCELLATION_TYPE ?? '',
+    cancelledType: effectiveCancelledType,
     cancelledReason: data.CANCELLED_REASON ?? '',
     cancelledStaff: data.CANCELLED_STAFF ?? '',
+    staffType: data.CANCELLED_STAFF_TYPE ?? data.CANCELLED_STAFF_ROLE ?? '',
     followUpStaff: data.FOLLOWUP_STAFF ?? '',
     followUpRemark: data.FOLLOWUP_REMARK ?? '',
     cancelledDate,
@@ -145,6 +162,7 @@ router.get('/cancelled-dsr/excel-direct', async (req, res) => {
       'Cancelled Type',
       'Cancelled Reason',
       'Cancelled Staff',
+      'Staff Type',
       'Follow Up Staff',
       'Follow Up Remark',
     ];
@@ -176,6 +194,7 @@ router.get('/cancelled-dsr/excel-direct', async (req, res) => {
       item.cancelledType,
       item.cancelledReason,
       item.cancelledStaff,
+      item.staffType ?? '',
       item.followUpStaff,
       item.followUpRemark,
     ]);

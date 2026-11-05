@@ -214,10 +214,42 @@ async function fetchCancelledDsrReportBigQuery(params = {}) {
   }
 
   // 8. CANCEL TYPE / CANCELLED REASON
-  const effectiveCancelType = (cancelType || cancelReason || cancelledReason || params.CANCELLED_REASON || params.cancel_type || "").trim();
+  const effectiveCancelType = (params.cancellationType || params.cancelledType || cancelType || params.cancel_type || "").trim();
+  const effectiveReason = (cancelReason || cancelledReason || params.CANCELLED_REASON || params.cancelled_reason || "").trim();
+
+  let hasTypeFilter = false;
   if (effectiveCancelType && effectiveCancelType !== "Cancel Type" && effectiveCancelType !== "All") {
-    conditions.push("LOWER(TRIM(CANCELLED_REASON)) = LOWER(@cancelType)");
-    queryParams.cancelType = effectiveCancelType;
+    const lowerType = effectiveCancelType.toLowerCase();
+    if (lowerType.includes("unavailable")) {
+      conditions.push(`(
+        LOWER(COALESCE(JSON_VALUE(raw_data, '$.CANCELLED_TYPE'), JSON_VALUE(raw_data, '$.CANCELLATION_TYPE'), '')) LIKE '%unavailable%'
+        OR (
+          JSON_VALUE(raw_data, '$.CANCELLED_TYPE') IS NULL 
+          AND LOWER(CANCELLED_REASON) IN ('call is not answered', 'switch off', 'door closed', 'gated community', 'building with no access', 'shift location', 'not available', 'wrong number', 'bottle loss')
+        )
+      )`);
+      hasTypeFilter = true;
+    } else if (lowerType.includes("cancel")) {
+      conditions.push(`(
+        LOWER(COALESCE(JSON_VALUE(raw_data, '$.CANCELLED_TYPE'), JSON_VALUE(raw_data, '$.CANCELLATION_TYPE'), '')) LIKE '%cancel%'
+        OR (
+          JSON_VALUE(raw_data, '$.CANCELLED_TYPE') IS NULL 
+          AND (CANCELLED_REASON IS NULL OR LOWER(CANCELLED_REASON) NOT IN ('call is not answered', 'switch off', 'door closed', 'gated community', 'building with no access', 'shift location', 'not available', 'wrong number', 'bottle loss'))
+        )
+      )`);
+      hasTypeFilter = true;
+    } else if (!effectiveReason) {
+      conditions.push("LOWER(TRIM(CANCELLED_REASON)) = LOWER(@cancelType)");
+      queryParams.cancelType = effectiveCancelType;
+    }
+  }
+
+  if (effectiveReason && effectiveReason !== "Cancel Type" && effectiveReason !== "All") {
+    const lowerReason = effectiveReason.toLowerCase();
+    if (!hasTypeFilter || (!lowerReason.includes("unavailable") && !lowerReason.includes("cancel"))) {
+      conditions.push("LOWER(TRIM(CANCELLED_REASON)) = LOWER(@cancelReasonParam)");
+      queryParams.cancelReasonParam = effectiveReason;
+    }
   }
 
   // 9. TEXT SEARCH (Across Customer Name, Code, ID, Phone, Location, Building Name, Cancelled Staff, Follow Up Staff)
