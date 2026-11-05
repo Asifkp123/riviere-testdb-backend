@@ -274,139 +274,180 @@ router.get('/customer-consumption-report/excel-direct', async (req, res) => {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Customer Consumption Report');
 
-    // ---------------- FIND ALL UNIQUE PRODUCT NAMES ----------------
-    const allProductNames = new Set();
-
-    for (const c of excelDataList) {
-      const fiveGallonCount = pickNum(c, ['FIVE_GALLON_TOTAL_COUNT', 'fiveGallonTotalCount']);
-      const totalConsumption = pickNum(c, ['FILLED_FIVE_GALLON_BOTTLE', 'totalConsumption']);
-      const displayValue = fiveGallonCount > 0 ? fiveGallonCount : totalConsumption;
-      const agreementType = pickStr(c, ['AGREEMENT_TYPE', 'agreementType']);
-      const focBottles = pickNum(c, ['FOC_BOTTLES', 'focBottles']);
-      const mFocBottles = pickNum(c, ['M_FOC_BOTTLES', 'mFocBottles']);
-      const products = pickArray(c, ['PRODUCTS', 'products']);
-      const coupons = pickArray(c, ['COUPONS', 'coupons']);
-
-      if (displayValue > 0) allProductNames.add(`Five Gallon(${agreementType})`);
-      if (focBottles > 0) allProductNames.add('FOC');
-      if (mFocBottles > 0) allProductNames.add('M FOC');
-
-      for (const p of products) allProductNames.add(String((p && p.name) || '').trim());
-      for (const cp of coupons) allProductNames.add(String((cp && cp.name) || '').trim());
-    }
-
-    const productColumns = Array.from(allProductNames);
-
-    // ---------------- FIXED HEADERS ----------------
+    // ---------------- EXACT 26 HEADERS ----------------
     const headers = [
       'Sl',
+      'Date',
       'Region',
       'Route',
+      'Staff Type',
+      'Staff Name',
+      'Added By Staff Type',
+      'Added By Staff Name',
       'Total Consumption',
-      'Customer Type',
+      'Joined Date',
+      'Customer Category',
       'Customer Name',
-      'Customer ID',
-      'Mobile Number',
+      'Customer Code/ID',
+      'Phone Number',
       'Service Day',
-      'DSR Bottles',
+      'Customer Price',
       'Building Name',
       'Building Number',
       'Floor',
-      'Room Number',
-      'Active Date',
+      'Room',
+      'Location',
+      'DSR Bottles',
+      'Five Gallon',
+      'AA Coupon',
+      'AB Coupon',
+      '500ml (12 Pcs)',
     ];
 
-    const totalCols = headers.length + productColumns.length;
-    const lastColumn = getExcelColumnName(totalCols);
+    const lastColumn = getExcelColumnName(headers.length);
 
-    // ---------------- TITLE ----------------
-    sheet.mergeCells(`A1:${lastColumn}1`);
-    sheet.getCell('A1').value = 'Customer Consumption Report';
-    sheet.getCell('A1').font = { bold: true, size: 14 };
-
-    // ---------------- FIXED HEADER ROW (row 3) ----------------
-    const headerRow = sheet.getRow(3);
+    // ---------------- FIXED HEADER ROW (row 1) ----------------
+    const headerRow = sheet.getRow(1);
     headers.forEach((h, i) => {
       const cell = headerRow.getCell(i + 1);
       cell.value = h;
-      cell.font = { bold: true };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9EAD3' } };
+      cell.font = { name: 'Arial', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2C3F9D' } };
+      cell.alignment = { vertical: 'middle' };
     });
 
-    // ---------------- PRODUCT HEADER ROW ----------------
-    const dynamicStartCol = headers.length + 1;
-    productColumns.forEach((name, i) => {
-      const cell = headerRow.getCell(dynamicStartCol + i);
-      cell.value = name;
-      cell.font = { bold: true };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9EAD3' } };
-    });
+    const formatServiceDay = (day) => {
+      if (!day || !String(day).trim()) return '-';
+      const parts = String(day).split(',').map((e) => e.trim()).filter(Boolean);
+      return parts.map((d) => (d.length <= 3 ? d : d.substring(0, 3))).join(', ');
+    };
+
+    const getCouponQty = (c, targetName) => {
+      let qty = 0;
+      const targetClean = targetName.toLowerCase().replace(/[\s_-]+/g, '');
+      const maps = [c.COUPON_DATA, c.couponData, c.COUPONS, c.coupons];
+      for (const m of maps) {
+        if (m && typeof m === 'object' && !Array.isArray(m)) {
+          for (const k of Object.keys(m)) {
+            if (k.toLowerCase().replace(/[\s_-]+/g, '') === targetClean) {
+              const item = m[k];
+              const q = Number(item?.QUANTITY ?? item?.quantity ?? item?.COUNT ?? item?.count ?? item ?? 0);
+              if (Number.isFinite(q) && q > 0) qty += q;
+            }
+          }
+        }
+      }
+      if (qty === 0) {
+        const coupons = pickArray(c, ['COUPONS', 'coupons']);
+        for (const cp of coupons) {
+          const name = String((cp && cp.name) || (cp && cp.NAME) || '').trim();
+          if (name.toLowerCase().replace(/[\s_-]+/g, '') === targetClean) {
+            const q = Number(cp.quantity || cp.QUANTITY || 0);
+            if (Number.isFinite(q) && q > 0) qty += q;
+          }
+        }
+      }
+      return qty > 0 ? String(qty) : '';
+    };
+
+    const get500ml12Qty = (c) => {
+      let qty = 0;
+      const isMatch = (name) => {
+        if (!name) return false;
+        const clean = String(name).toLowerCase().replace(/[\s_-]+/g, '');
+        return (clean.includes('500') && clean.includes('12')) || clean.includes('500ml(12pcs)') || clean.includes('500(12pcs)');
+      };
+      const maps = [c.PET_BOTTLE_PRODUCTS, c.petBottleProducts, c.PRODUCTS, c.products];
+      for (const m of maps) {
+        if (m && typeof m === 'object' && !Array.isArray(m)) {
+          for (const k of Object.keys(m)) {
+            if (isMatch(k) || (m[k] && isMatch(m[k].NAME || m[k].name || m[k].PRODUCT_NAME))) {
+              const item = m[k];
+              const q = Number(item?.QUANTITY ?? item?.quantity ?? item?.COUNT ?? item?.count ?? item?.FOC ?? item?.foc ?? item ?? 0);
+              if (Number.isFinite(q) && q > 0) qty += q;
+            }
+          }
+        }
+      }
+      if (qty === 0) {
+        const prods = pickArray(c, ['PRODUCTS', 'products']);
+        for (const p of prods) {
+          const name = String((p && p.name) || (p && p.NAME) || '').trim();
+          if (isMatch(name)) {
+            const q = Number(p.quantity || p.QUANTITY || p.foc || 0);
+            if (Number.isFinite(q) && q > 0) qty += q;
+          }
+        }
+      }
+      return qty > 0 ? String(qty) : '';
+    };
 
     // ---------------- DATA ROWS ----------------
     const rows = excelDataList.map((c, idx) => {
       const fiveGallonCount = pickNum(c, ['FIVE_GALLON_TOTAL_COUNT', 'fiveGallonTotalCount']);
       const totalConsumption = pickNum(c, ['FILLED_FIVE_GALLON_BOTTLE', 'totalConsumption']);
       const displayValue = fiveGallonCount > 0 ? fiveGallonCount : totalConsumption;
-      const agreementType = pickStr(c, ['AGREEMENT_TYPE', 'agreementType']);
-      const focBottles = pickNum(c, ['FOC_BOTTLES', 'focBottles']);
-      const mFocBottles = pickNum(c, ['M_FOC_BOTTLES', 'mFocBottles']);
-      const products = pickArray(c, ['PRODUCTS', 'products']);
-      const coupons = pickArray(c, ['COUPONS', 'coupons']);
-      const activeDateRaw = pick(c, ['ADDED_BY_DATE', 'activeDate']);
+      const activeDateRaw = pick(c, ['ADDED_BY_DATE', 'activeDate', 'ADDED_BY_DATE_MILLIS']);
+      const customerJoinedDateRaw = pick(c, ['JOINED_DATE', 'CUSTOMER_JOINED_DATE', 'CUSTOMER_CREATED_DATE', 'JOINED_DATE_MILLIS']);
 
-      const rowData = [
-        String(idx + 1),
-        pickStr(c, ['REGION', 'region']),
-        pickStr(c, ['ROUTE_NUMBER', 'route']),
-        totalConsumption ? String(totalConsumption) : '',
-        pickStr(c, ['CUSTOMER_CATEGORY', 'customerType']),
-        pickStr(c, ['CUSTOMER_NAME', 'customerName']),
-        pickStr(c, ['CUSTOMER_ID', 'customerID', 'objectID']),
-        pickStr(c, ['CUSTOMER_PHONE', 'customerPhone']),
-        pickStr(c, ['DELIVERY_DAY', 'serviceDay']),
-        pickStr(c, ['DSR_BOTTLES', 'dsrBottles']),
-        pickStr(c, ['BUILDING_NAME', 'buildingName']),
-        pickStr(c, ['BUILDING_NUMBER', 'buildingNumber']),
-        pickStr(c, ['FLOOR', 'floor']),
-        pickStr(c, ['ROOM_NUMBER', 'roomNumber']),
-        fmt(activeDateRaw),
+      const customerCodeVal = pickStr(c, ['CUSTOMER_CODE', 'customerCode']);
+      const customerIdVal = pickStr(c, ['CUSTOMER_ID', 'customerID', 'objectID', 'id']);
+      const displayCustomerCode = customerCodeVal || customerIdVal || '-';
+
+      const staffTypeVal = pickStr(c, ['ADDED_BY_DESIGNATION', 'ADDED_ADMIN_TYPE', 'addedByDesignation', 'addedAdminType']);
+      const staffNameVal = pickStr(c, ['ADDED_BY_NAME', 'addedByName']);
+
+      const addedByStaffTypeVal = pickStr(c, ['REFERAL_BY_STAFF_TYPE', 'referalByStaffType', 'REFERRAL_BY_STAFF_TYPE', 'referralByStaffType']) || '-';
+      const addedByStaffNameVal = pickStr(c, ['REFERAL_BY_NAME', 'referalByName', 'REFERRAL_BY_NAME', 'referralByName']) || '-';
+
+      return [
+        String(idx + 1),                                                   // 1. Sl
+        fmt(activeDateRaw),                                               // 2. Date
+        pickStr(c, ['REGION', 'region']),                                 // 3. Region
+        pickStr(c, ['ROUTE_NUMBER', 'route', 'routeNumber', 'ROUTE']),    // 4. Route
+        staffTypeVal,                                                     // 5. Staff Type
+        staffNameVal,                                                     // 6. Staff Name
+        addedByStaffTypeVal,                                              // 7. Added By Staff Type
+        addedByStaffNameVal,                                              // 8. Added By Staff Name
+        totalConsumption ? String(totalConsumption) : '0',                // 9. Total Consumption
+        fmt(customerJoinedDateRaw),                                       // 10. Joined Date
+        pickStr(c, ['CUSTOMER_CATEGORY', 'customerType', 'customerCategory']), // 11. Customer Category
+        pickStr(c, ['CUSTOMER_NAME', 'customerName', 'name']),           // 12. Customer Name
+        displayCustomerCode,                                              // 13. Customer Code/ID
+        pickStr(c, ['CUSTOMER_PHONE', 'customerPhone', 'PHONE_NUMBER', 'phoneNumber']), // 14. Phone Number
+        formatServiceDay(pickStr(c, ['DELIVERY_DAY', 'serviceDay', 'deliveryDay'])), // 15. Service Day
+        pickNum(c, ['CUSTOMER_PRICE', 'customerPrice']).toFixed(2),       // 16. Customer Price
+        pickStr(c, ['BUILDING_NAME', 'buildingName']),                    // 17. Building Name
+        pickStr(c, ['BUILDING_NUMBER', 'buildingNumber']),                // 18. Building Number
+        pickStr(c, ['FLOOR', 'floor']),                                   // 19. Floor
+        pickStr(c, ['ROOM_NUMBER', 'roomNumber', 'ROOM', 'room']),        // 20. Room
+        pickStr(c, ['LOCATION', 'location', 'BUILDING_LOCATION', 'buildingLocation', 'STREET_NAME', 'street', 'ADDRESS', 'address']), // 21. Location
+        String(pickNum(c, ['DSR_BOTTLES', 'dsrBottles', 'REQUIRED_BOTTLES'])), // 22. DSR Bottles
+        displayValue > 0 ? String(displayValue) : '',                     // 23. Five Gallon
+        getCouponQty(c, 'AA Coupon'),                                     // 24. AA Coupon
+        getCouponQty(c, 'AB Coupon'),                                     // 25. AB Coupon
+        get500ml12Qty(c),                                                 // 26. 500ml (12 Pcs)
       ];
-
-      // ---------------- PRODUCT QTY MAP ----------------
-      const productQtyMap = {};
-
-      if (displayValue > 0) productQtyMap[`Five Gallon(${agreementType})`] = String(displayValue);
-      if (focBottles > 0) productQtyMap['FOC'] = String(focBottles);
-      if (mFocBottles > 0) productQtyMap['M FOC'] = String(mFocBottles);
-
-      for (const p of products) productQtyMap[String((p && p.name) || '').trim()] = String((p && p.quantity) ?? '');
-      for (const cp of coupons) productQtyMap[String((cp && cp.name) || '').trim()] = String((cp && cp.quantity) ?? '');
-
-      const productCells = productColumns.map((name) => productQtyMap[name] ?? '');
-
-      return [...rowData, ...productCells];
     });
 
     sheet.addRows(rows, 'i');
 
-    // ---- Force all data rows (row 4 onward) to a white background ----
-    const dataStartRow = 4;
+    // ---- Data rows styling: Arial 10, dark grey #333333, striped #F9FAFB every second row ----
+    const dataStartRow = 2;
     const dataEndRow = dataStartRow + rows.length - 1;
     for (let r = dataStartRow; r <= dataEndRow; r++) {
       const row = sheet.getRow(r);
-      for (let c = 1; c <= totalCols; c++) {
-        row.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
+      const isStriped = (r - dataStartRow) % 2 === 1;
+      const rowBg = isStriped ? 'FFF9FAFB' : 'FFFFFFFF';
+      for (let c = 1; c <= headers.length; c++) {
+        const cell = row.getCell(c);
+        cell.font = { name: 'Arial', size: 10, color: { argb: 'FF333333' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBg } };
+        cell.alignment = { vertical: 'middle' };
       }
     }
 
-    // ---- Column widths computed from in-memory data, not by scanning sheet
-    // cells. The previous eachCell({ includeEmpty: true }) approach forced
-    // ExcelJS to materialize every cell in every column across the whole
-    // used range — for a sheet with many rows and many dynamic product
-    // columns this was a major memory/CPU cost. This achieves the same
-    // visual result from data already held in `rows`/`headers`/`productColumns`. ----
-    const allHeaderLabels = [...headers, ...productColumns];
-    const colWidths = allHeaderLabels.map((label, colIdx) => {
+    const colWidths = headers.map((label, colIdx) => {
       let maxLen = String(label || '').length;
       for (const row of rows) {
         const val = row[colIdx];
@@ -416,7 +457,7 @@ router.get('/customer-consumption-report/excel-direct', async (req, res) => {
       return Math.max(maxLen + 2, 10);
     });
 
-    allHeaderLabels.forEach((_, i) => {
+    headers.forEach((_, i) => {
       sheet.getColumn(i + 1).width = colWidths[i];
     });
 
