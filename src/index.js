@@ -107,6 +107,7 @@ const sameCustomerReportExcel = require("./same-customer-report-excel");
 const fetchDeliveryOrderReport = require("./store_manager/fetchDeliveryOrderReport");
 const downloadDeliveryOrderReportExcel = require("./store_manager/downloadDeliveryOrderReportExcel");
 const downloadTransferReportExcel = require("./store_manager/downloadTransferReportExcel");
+const { fetchRouteTableStats } = require("./store_operator/fetchRouteTableStats");
 const updateAgreementReportExcel = require("./update-agreement-report-excel");
 const dsrClearanceExcelAdmin = require("./dsr-clearance-excel");
 const customerCareActivitiesReportExcel = require("./customer-care-activities-report-excel");
@@ -444,6 +445,8 @@ app.get("/api/delivery-order-report/data", async (req, res) => {
 app.get("/api/delivery-order-report/excel-direct", downloadDeliveryOrderReportExcel);
 app.get("/api/store-manager/transfer-report/excel-direct", downloadTransferReportExcel);
 app.get("/api/transfer-report/excel-direct", downloadTransferReportExcel);
+app.post("/api/store-operator/route-table-stats", fetchRouteTableStats);
+app.get("/api/store-operator/route-table-stats", fetchRouteTableStats);
 
 
 
