@@ -38,9 +38,13 @@ async function refreshSnapshot() {
       LOCATION
     );
   `;
-  const [j3] = await bigquery.createQueryJob({ query: indexSql });
-  await j3.getQueryResults();
-  console.log("✅ Search Index active on fresh snapshot!");
+  try {
+    const [j3] = await bigquery.createQueryJob({ query: indexSql });
+    await j3.getQueryResults();
+    console.log("✅ Search Index active on fresh snapshot!");
+  } catch (indexErr) {
+    console.warn("⚠️ Search index creation skipped or quota reached (continuing to Step 4):", indexErr.message);
+  }
 
   // 5. Update `customers_search_live` view with new cutoff timestamp
   console.log("\n🌐 Step 4: Updating `customers_search_live` view with new cutoff timestamp...");
@@ -121,6 +125,8 @@ async function refreshSnapshot() {
           0
         ) AS ADDED_DATE_MILLIS,
         MOD(ABS(FARM_FINGERPRINT(UPPER(TRIM(COALESCE(REGION, JSON_VALUE(data, '$.REGION'), ''))))), 100) AS REGION_BUCKET,
+        COALESCE(JSON_VALUE(data, '$.EXISTING_CUSTOMER'), 'NO') AS EXISTING_CUSTOMER,
+        COALESCE(JSON_VALUE(data, '$.CALL_TYPE'), '') AS CALL_TYPE,
         operation,
         2 AS priority,
         ROW_NUMBER() OVER(PARTITION BY document_name ORDER BY timestamp DESC) as rn
@@ -142,6 +148,7 @@ async function refreshSnapshot() {
         CUSTOMER_JOINED_DATE, CURRENT_WEEKLY_CONSUMPTION, ADDED_BY_DATE, ADDED_BY_DATE_MILLIS,
         CUSTOMER_PHONE_NUMBERS, LATITUDE, LONGITUDE, ADDED_ADMIN_TYPE, ADDED_BY_NAME, ADDED_BY,
         SALES_MAN, SALES_EXECUTIVE, ADDED_DATE_MILLIS, REGION_BUCKET,
+        'NO' AS EXISTING_CUSTOMER, '' AS CALL_TYPE,
         'INSERT' AS operation,
         1 AS priority
       FROM \`riviere-a1ff4.CUSTOMERS.customers_snapshot\`

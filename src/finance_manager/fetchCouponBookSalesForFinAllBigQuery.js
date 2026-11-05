@@ -1,8 +1,5 @@
 const { bigquery } = require("../bigquery");
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_BILLS = `\`${BQ_PROJECT}.BILLS.BILLS_raw_changelog\``;
-
 function toDouble(v) {
     const n = Number(v);
     return Number.isFinite(n) ? n : 0.0;
@@ -16,13 +13,55 @@ function toDateObj(input) {
     if (!input) return null;
     if (input instanceof Date) return input;
     if (typeof input.toDate === "function") return input.toDate();
+    if (typeof input === 'string' && /^\d{4}-\d{2}-\d{2}/.test(input)) {
+        const [year, month, day] = input.split('T')[0].split('-').map(Number);
+        return new Date(year, month - 1, day);
+    }
     const d = new Date(input);
     return isNaN(d.getTime()) ? null : d;
 }
 
-async function fetchCouponBookSalesForFinAllBigQuery({ startDate, endDate }) {
+const BQ_PROJECT = "riviere-a1ff4";
+const T_BILLS = `\`${BQ_PROJECT}.BILLS.bills_search_live\``;
+const T_CUSTOMERS = `\`${BQ_PROJECT}.CUSTOMERS.customers_snapshot\``;
+
+// In-memory LRU cache for Global Coupon Book Sales (TTL: 60 seconds)
+const couponSalesCache = new Map();
+const CACHE_TTL_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
+
+function getCouponSalesCache(key) {
+    const entry = couponSalesCache.get(key);
+    if (!entry) return null;
+    if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
+        couponSalesCache.delete(key);
+        return null;
+    }
+    return entry.data;
+}
+
+function setCouponSalesCache(key, data) {
+    if (couponSalesCache.size >= MAX_CACHE_ENTRIES) {
+        const oldestKey = couponSalesCache.keys().next().value;
+        couponSalesCache.delete(oldestKey);
+    }
+    couponSalesCache.set(key, { data, timestamp: Date.now() });
+}
+
+/**
+ * High-Performance Global Coupon Book Sales Fetch for Finance Manager
+ * Uses partitioned & clustered live view, partition pruning, LEFT JOIN for customer codes,
+ * and fast in-memory Node V8 processing.
+ *
+ * @param {Object} params
+ * @param {string} [params.fromWhere]
+ * @param {string|Date} params.startDate
+ * @param {string|Date} params.endDate
+ */
+async function fetchCouponBookSalesForFinAllBigQuery({ startDate, endDate, fromWhere = "COUPON" }) {
     console.log("========== fetchCouponBookSalesForFinAllBigQuery (Global) ==========");
-    console.log({ startDate, endDate });
+    console.log({ fromWhere, startDate, endDate });
+    const startTime = Date.now();
 
     const start = toDateObj(startDate);
     const end = toDateObj(endDate);
@@ -31,58 +70,85 @@ async function fetchCouponBookSalesForFinAllBigQuery({ startDate, endDate }) {
         throw new Error("Invalid startDate or endDate");
     }
 
-    const startOfDay = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())} 00:00:00`;
-    const endOfDay = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())} 23:59:59`;
+    const startDateStr = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())}`;
+    const endDateStr = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())}`;
 
-    const startTimestampSeconds = Math.floor(start.getTime() / 1000);
-    const endTimestampSeconds = Math.floor((end.getTime() + (24 * 60 * 60 * 1000) - 1) / 1000);
+    // Fast In-Memory Cache Check (0ms / 0 MB)
+    const cacheKey = `GLOBAL_${startDateStr}_${endDateStr}_${fromWhere || ''}`;
+    const cached = getCouponSalesCache(cacheKey);
+    if (cached) {
+        console.log(`⚡ [fetchCouponBookSalesForFinAllBigQuery] Served from In-Memory Cache for ${cacheKey} (0ms / 0 MB) [CACHE HIT]`);
+        return cached;
+    }
 
-    const limitDateObj = new Date(start.getTime() - (2 * 24 * 60 * 60 * 1000));
-    const timestampLimit = `${limitDateObj.getFullYear()}-${pad2(limitDateObj.getMonth() + 1)}-${pad2(limitDateObj.getDate())} 00:00:00 UTC`;
+    const startOfDay = `${startDateStr} 00:00:00`;
+    const endOfDay = `${endDateStr} 23:59:59`;
 
-    let queryConditions = `
-        AND JSON_VALUE(data, '$.STATUS') = 'COMPLETED'
-        AND CAST(JSON_VALUE(data, '$.COUPON_AMOUNT') AS FLOAT64) > 0
+    const startMillis = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0).getTime();
+    const endMillis = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999).getTime();
+
+    const query = `
+      SELECT 
+        b.document_id,
+        COALESCE(
+          NULLIF(b.CUSTOMER_CODE, ''),
+          NULLIF(JSON_VALUE(b.raw_data, '$.CUSTOMER_CODE'), ''),
+          NULLIF(c.CUSTOMER_CODE, ''),
+          '-'
+        ) AS CUSTOMER_CODE,
+        b.raw_data
+      FROM ${T_BILLS} b
+      LEFT JOIN ${T_CUSTOMERS} c ON b.CUSTOMER_ID = c.CUSTOMER_ID
+      WHERE b.bill_date BETWEEN DATE_SUB(PARSE_DATE('%Y-%m-%d', @startDateStr), INTERVAL 1 DAY) 
+                            AND DATE_ADD(PARSE_DATE('%Y-%m-%d', @endDateStr), INTERVAL 1 DAY)
         AND (
-            (JSON_VALUE(data, '$.ADDED_BY_DATE') IS NOT NULL AND JSON_VALUE(data, '$.ADDED_BY_DATE') >= @startOfDay AND JSON_VALUE(data, '$.ADDED_BY_DATE') <= @endOfDay)
-            OR 
-            (JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') IS NOT NULL AND 
-             CAST(JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') AS INT64) >= @startTimestampSeconds AND 
-             CAST(JSON_VALUE(data, '$.ADDED_BY_DATE._seconds') AS INT64) <= @endTimestampSeconds)
+          (b.ADDED_BY_DATE_MILLIS > 0 AND b.ADDED_BY_DATE_MILLIS >= @startMillis AND b.ADDED_BY_DATE_MILLIS <= @endMillis)
+          OR (b.ADDED_BY_DATE >= @startOfDay AND b.ADDED_BY_DATE <= @endOfDay)
         )
-    `;
-
-    const params = { startOfDay, endOfDay, startTimestampSeconds, endTimestampSeconds };
-
-    const getLatestDocsSql = `
-        SELECT 
-            ARRAY_AGG(data ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] AS data
-        FROM ${T_BILLS}
-        WHERE timestamp >= TIMESTAMP('${timestampLimit}')
-        ${queryConditions}
-        GROUP BY document_name
-        HAVING ARRAY_AGG(operation ORDER BY timestamp DESC LIMIT 1)[OFFSET(0)] != 'DELETE'
+        AND b.STATUS = 'COMPLETED'
+        AND SAFE_CAST(JSON_VALUE(b.raw_data, '$.COUPON_AMOUNT') AS FLOAT64) > 0
     `;
 
     const bqOptions = {
-        query: getLatestDocsSql,
-        params
+        query,
+        params: { startDateStr, endDateStr, startOfDay, endOfDay, startMillis, endMillis }
     };
 
-    const [rows] = await bigquery.query(bqOptions);
-    console.log(`Total docs fetched from BigQuery: ${rows.length}`);
+    console.log(`⏳ Running BigQuery query for Global Coupon Book Sales...`);
+    const bqStartTime = Date.now();
 
+    const [dataJob] = await bigquery.createQueryJob(bqOptions);
+    const [rows, , dataResp] = await dataJob.getQueryResults();
+    const [metadata] = await dataJob.getMetadata();
+
+    const bqDuration = Date.now() - bqStartTime;
+    console.log(`✅ BigQuery query completed in ${bqDuration}ms (Returned ${rows.length} total rows)`);
+
+    const queryStats = metadata?.statistics?.query || metadata?.statistics || {};
+    const dataBytesProcessed = Number(queryStats.totalBytesProcessed || metadata?.statistics?.totalBytesProcessed || 0);
+    const dataBytesBilled = Number(queryStats.totalBytesBilled || metadata?.statistics?.totalBytesBilled || 0);
+    const totalBytesProcessed_MB = (dataBytesProcessed / 1024 / 1024).toFixed(4);
+    const totalBytesBilled_MB = (dataBytesBilled / 1024 / 1024).toFixed(4);
+    const slotMs = queryStats.totalSlotMs || metadata?.statistics?.totalSlotMs || "N/A";
+    const isCacheHit = Boolean(queryStats.cacheHit || dataResp?.cacheHit || dataBytesProcessed === 0);
+
+    const processStartTime = Date.now();
     let couponBookSaleReportList = [];
 
     for (const row of rows) {
         let data = {};
         try {
-            data = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
+            data = typeof row.raw_data === 'string' ? JSON.parse(row.raw_data) : (row.raw_data || {});
         } catch (e) {
             console.error("Error parsing row data", e);
             continue;
         }
-        
+
+        // Pre-populate resolved customer code if missing in document
+        if (!data["CUSTOMER_CODE"] || data["CUSTOMER_CODE"] === '' || data["CUSTOMER_CODE"] === '-') {
+            data["CUSTOMER_CODE"] = row.CUSTOMER_CODE;
+        }
+
         couponBookSaleReportList.push(data);
     }
 
@@ -150,15 +216,40 @@ async function fetchCouponBookSalesForFinAllBigQuery({ startDate, endDate }) {
         totalCouponBookSaleAmount = rawCouponAmountSum;
     }
 
-    console.log(`couponBookSaleReportList.length: ${totalCouponBookSaleCount}`);
-    console.log(`totalAmountWithVat: ${totalAmountWithVat}`);
-    console.log(`totalCouponBookSaleAmount: ${totalCouponBookSaleAmount}`);
+    const processDuration = Date.now() - processStartTime;
 
-    return {
+    const totalAmountSum = totalCouponBookSaleAmount;
+    const customersByPaymentTypeList = couponBookSaleReportList;
+
+    console.log("\n=================== PAYMENT TYPE SUMMARY ===================");
+    console.log(`💳 Payment Type         : ${fromWhere}`);
+    console.log(`💰 Total Payment Amount  : AED ${totalAmountSum.toFixed(2)}`);
+    console.log(`👥 Total Customer Docs   : ${customersByPaymentTypeList.length}`);
+    console.log("============================================================");
+
+    console.log("\n=================== BIGQUERY MB STATS ===================");
+    console.log(`📍 REGION ID           : ALL`);
+    console.log(`🔥 TOTAL BYTES SCANNED : ${totalBytesProcessed_MB} MB (${dataBytesProcessed} bytes)`);
+    console.log(`💳 TOTAL BYTES BILLED  : ${totalBytesBilled_MB} MB (${dataBytesBilled} bytes)`);
+    console.log(`⚡ BigQuery Cache Hit   : ${isCacheHit ? "YES ($0.00 cost)" : "NO (Live Scanned from BigQuery Storage)"}`);
+    console.log(`⏱️ Total Slot Millis    : ${slotMs}`);
+    console.log(`⏱️ BigQuery Query Time  : ${bqDuration}ms`);
+    console.log(`⏱️ Node Processing Time : ${processDuration}ms`);
+    console.log(`📄 Total Result Docs    : ${customersByPaymentTypeList.length}`);
+    console.log(`⏱️ Total Execution Time : ${Date.now() - startTime}ms`);
+    console.log("=========================================================\n");
+
+    console.log("🔴 totalPaymentAmount: " + totalAmountSum);
+
+    const result = {
         couponBookSaleReportList,
         totalCouponBookSaleCount,
         totalCouponBookSaleAmount,
     };
+
+    setCouponSalesCache(cacheKey, result);
+
+    return result;
 }
 
 module.exports = fetchCouponBookSalesForFinAllBigQuery;

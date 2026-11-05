@@ -1,4 +1,5 @@
 const { bigquery } = require("../bigquery");
+const { db } = require("../firebase");
 
 function toDouble(v) {
     const n = Number(v);
@@ -28,11 +29,62 @@ function parseDateString(dateStr) {
  * and table might be 'BILLS_raw_latest' or 'BILLS_schema_latest'.
  */
 const BQ_PROJECT = "riviere-a1ff4";
-const T_BILLS = `\`${BQ_PROJECT}.BILLS.BILLS_raw_changelog\``;
-const T_SERVICE = `\`${BQ_PROJECT}.SERVICE_AGREEMENTS.SERVICE_AGREEMENTS_raw_changelog\``;
-const T_STAFF = `\`${BQ_PROJECT}.STAFF_DETAILS.STAFF_DETAILS_raw_changelog\``;
+// Use the high-performance partitioned & clustered hybrid live views
+const T_BILLS = `\`${BQ_PROJECT}.BILLS.bills_search_live\``;
+const T_SERVICE = `\`${BQ_PROJECT}.SERVICE_AGREEMENTS.service_agreements_search_live\``;
 const T_SETTLEMENT = `\`${BQ_PROJECT}.CASHIER_SETTLEMENT.CASHIER_SETTLEMENT_raw_changelog\``;
 const T_SHORTAGE = `\`${BQ_PROJECT}.SHORTAGE_OR_EXCESS.SHORTAGE_OR_EXCESS_raw_changelog\``;
+
+// In-memory master cache for active staff role counts (TTL: 10 minutes)
+let cachedStaffCount = null;
+let cachedStaffCountTime = 0;
+const STAFF_CACHE_TTL = 10 * 60 * 1000;
+
+async function getStaffCount() {
+    if (cachedStaffCount !== null && (Date.now() - cachedStaffCountTime < STAFF_CACHE_TTL)) {
+        return cachedStaffCount;
+    }
+    try {
+        const snap = await db.collection("STAFF_DETAILS")
+            .where("STAFF_JOB_ROLE", "in", ["Sales Executive", "Salesman", "Driver"])
+            .count()
+            .get();
+        cachedStaffCount = snap.data().count;
+        cachedStaffCountTime = Date.now();
+        return cachedStaffCount;
+    } catch (e) {
+        console.error("Error fetching staff count:", e);
+        return cachedStaffCount || 0;
+    }
+}
+
+function clearStaffCountCache() {
+    cachedStaffCount = null;
+    cachedStaffCountTime = 0;
+}
+
+// In-memory LRU cache for All Sales Count and Amounts (TTL: 60 seconds)
+const salesCache = new Map();
+const CACHE_TTL_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
+
+function getSalesCache(key) {
+    const entry = salesCache.get(key);
+    if (!entry) return null;
+    if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
+        salesCache.delete(key);
+        return null;
+    }
+    return entry.data;
+}
+
+function setSalesCache(key, data) {
+    if (salesCache.size >= MAX_CACHE_ENTRIES) {
+        const oldestKey = salesCache.keys().next().value;
+        salesCache.delete(oldestKey);
+    }
+    salesCache.set(key, { data, timestamp: Date.now() });
+}
 
 /**
  * @param {Object} params
@@ -41,13 +93,25 @@ const T_SHORTAGE = `\`${BQ_PROJECT}.SHORTAGE_OR_EXCESS.SHORTAGE_OR_EXCESS_raw_ch
  */
 async function fetchAllSalesCountAndAmountsBigQuery({ startDate, endDate }) {
     console.log("🚀 Function Started: fetchAllSalesCountAndAmountsBigQuery");
+    const startTime = Date.now();
 
     const startDateObj = parseDateString(startDate);
     const endDateObj = parseDateString(endDate);
 
     const pad = (n) => String(n).padStart(2, '0');
-    const startOfDay = `${startDateObj.getFullYear()}-${pad(startDateObj.getMonth() + 1)}-${pad(startDateObj.getDate())} 00:00:00`;
-    const endOfDay = `${endDateObj.getFullYear()}-${pad(endDateObj.getMonth() + 1)}-${pad(endDateObj.getDate())} 23:59:59`;
+    const startDateStr = `${startDateObj.getFullYear()}-${pad(startDateObj.getMonth() + 1)}-${pad(startDateObj.getDate())}`;
+    const endDateStr = `${endDateObj.getFullYear()}-${pad(endDateObj.getMonth() + 1)}-${pad(endDateObj.getDate())}`;
+
+    // Fast In-Memory Cache Check (0ms / 0 MB)
+    const cacheKey = `${startDateStr}_${endDateStr}`;
+    const cached = getSalesCache(cacheKey);
+    if (cached) {
+        console.log(`⚡ [fetchAllSalesCountAndAmountsBigQuery] Served from In-Memory Cache for ${cacheKey} (0ms / 0 MB) [CACHE HIT]`);
+        return cached;
+    }
+
+    const startOfDay = `${startDateStr} 00:00:00`;
+    const endOfDay = `${endDateStr} 23:59:59`;
 
     const startTimestamp = startDateObj.getTime();
     const endTimestamp = endDateObj.getTime() + (24 * 60 * 60 * 1000) - 1;
@@ -202,9 +266,21 @@ LANGUAGE js AS """
   return res;
 """;
 
-          WITH FilteredBills AS (${getLatestDocsSql(T_BILLS, 'ADDED_BY_DATE', true)}),
+          WITH FilteredBills AS (
+            SELECT 
+              document_id,
+              raw_data AS data
+            FROM ${T_BILLS}
+            WHERE bill_date BETWEEN DATE_SUB(PARSE_DATE('%Y-%m-%d', @startDateStr), INTERVAL 1 DAY) 
+                                AND DATE_ADD(PARSE_DATE('%Y-%m-%d', @endDateStr), INTERVAL 1 DAY)
+              AND (
+                (ADDED_BY_DATE >= @startOfDay AND ADDED_BY_DATE <= @endOfDay)
+                OR (ADDED_BY_DATE_MILLIS > 0 AND ADDED_BY_DATE_MILLIS >= @startMillis AND ADDED_BY_DATE_MILLIS <= @endMillis)
+              )
+          ),
           BillsAgg AS (
             SELECT
+              COUNT(1) AS total_bills_count,
               SUM(CAST(JSON_VALUE(data, '$.SALES_AMOUNT_TOTAL_ONLY') AS FLOAT64)) AS sum_sales_amount_total,
               SUM(IF(EXISTS(SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.PAYMENT_TYPE')) p WHERE JSON_VALUE(p) = 'CARD'), CAST(JSON_VALUE(data, '$.CARD') AS FLOAT64), 0)) AS sum_card,
               COUNTIF(EXISTS(SELECT 1 FROM UNNEST(JSON_EXTRACT_ARRAY(data, '$.PAYMENT_TYPE')) p WHERE JSON_VALUE(p) = 'CARD') AND CAST(JSON_VALUE(data, '$.CARD') AS FLOAT64) > 0) AS count_card,
@@ -242,27 +318,34 @@ LANGUAGE js AS """
                  OR (JSON_VALUE(data, '$.STATUS') = 'COMPLETED' AND CAST(JSON_VALUE(data, '$.COUPON_AMOUNT') AS FLOAT64) > 0)
             )
           ),
-          StaffLatest AS (${getLatestDocsSql(T_STAFF, null, false)}),
-          StaffAgg AS (
-            SELECT COUNT(*) AS count_staff
-            FROM StaffLatest
-            WHERE JSON_VALUE(data, '$.STAFF_JOB_ROLE') IN ('Sales Executive', 'Salesman', 'Driver')
-          ),
           SettlementLatest AS (${getLatestDocsSql(T_SETTLEMENT, 'ADDED_DATE', true)}),
           SettlementAgg AS (
             SELECT COUNT(*) AS count_settlement
             FROM SettlementLatest
             WHERE JSON_VALUE(data, '$.STAFF_JOB_ROLE') IN ('Sales Executive', 'Salesman', 'Driver')
           ),
-          ServiceLatest AS (${getLatestDocsSql(T_SERVICE, 'ADDED_BY_DATE', true)}),
-          ServiceList AS (
-            SELECT document_id, 
-                   JSON_VALUE(data, '$.AGREEMENT_TYPE') AS agreement_type,
-                   JSON_VALUE(data, '$.TOTAL_PRICE') AS total_price,
-                   JSON_VALUE(data, '$.RETURN_AMOUNT') AS return_amount,
-                   JSON_EXTRACT(data, '$.FIVE_GALLON_BOTTLE') AS five_gallon_bottle
-            FROM ServiceLatest
-            WHERE JSON_VALUE(data, '$.AGREEMENT_TYPE') IN ('RETURN', 'CANCEL', 'LOST')
+          ServiceAgg AS (
+            SELECT
+              SUM(IF(agreement_type = 'LOST', COALESCE(SAFE_CAST(total_price AS FLOAT64), 0), 0)) AS sum_lost_total,
+              COUNTIF(agreement_type = 'LOST') AS count_lost,
+              SUM(IF(agreement_type IN ('RETURN', 'CANCEL') AND SAFE_CAST(return_amount AS FLOAT64) < 0, SAFE_CAST(return_amount AS FLOAT64), 0)) AS deposit_returned_amount,
+              COUNTIF(agreement_type IN ('RETURN', 'CANCEL') AND CAST(FLOOR(COALESCE(SAFE_CAST(JSON_VALUE(five_gallon_bottle, '$.DEPOSIT') AS FLOAT64), 0)) AS INT64) > 0) AS deposit_returned_count,
+              SUM(IF(agreement_type IN ('RETURN', 'CANCEL'), 20.0 * CAST(FLOOR(COALESCE(SAFE_CAST(JSON_VALUE(five_gallon_bottle, '$.DEPOSIT') AS FLOAT64), 0)) AS INT64), 0)) AS total_deposit_return_bottles
+            FROM (
+              SELECT 
+                UPPER(TRIM(AGREEMENT_TYPE)) AS agreement_type,
+                TOTAL_PRICE AS total_price,
+                RETURN_AMOUNT AS return_amount,
+                FIVE_GALLON_BOTTLE AS five_gallon_bottle
+              FROM ${T_SERVICE}
+              WHERE added_date BETWEEN DATE_SUB(PARSE_DATE('%Y-%m-%d', @startDateStr), INTERVAL 1 DAY)
+                                   AND DATE_ADD(PARSE_DATE('%Y-%m-%d', @endDateStr), INTERVAL 1 DAY)
+                AND (
+                  (ADDED_BY_DATE_MILLIS > 0 AND ADDED_BY_DATE_MILLIS >= @startMillis AND ADDED_BY_DATE_MILLIS <= @endMillis)
+                  OR (ADDED_BY_DATE >= @startOfDay AND ADDED_BY_DATE <= @endOfDay)
+                )
+                AND UPPER(TRIM(AGREEMENT_TYPE)) IN ('RETURN', 'CANCEL', 'LOST')
+            )
           ),
           ShortageLatest AS (${getLatestDocsSql(T_SHORTAGE, 'ADDED_DATE', true)}),
           ShortageAgg AS (
@@ -280,9 +363,8 @@ LANGUAGE js AS """
           SELECT 
             (SELECT AS STRUCT * FROM BillsAgg) as bills_agg,
             (SELECT AS STRUCT * FROM CouponAgg) as coupon_agg,
-            (SELECT AS STRUCT * FROM StaffAgg) as staff_agg,
             (SELECT AS STRUCT * FROM SettlementAgg) as settlement_agg,
-            ARRAY(SELECT AS STRUCT * FROM ServiceList) as service_list,
+            (SELECT AS STRUCT * FROM ServiceAgg) as service_agg,
             ARRAY(SELECT AS STRUCT * FROM ShortageAgg) as shortage_list
         `;
 
@@ -291,19 +373,65 @@ LANGUAGE js AS """
 
         const bqOptions = {
             query: ultimateQuery,
-            params: { startOfDay, endOfDay, startTimestampSeconds, endTimestampSeconds }
+            params: { 
+                startOfDay, 
+                endOfDay, 
+                startTimestampSeconds, 
+                endTimestampSeconds,
+                startDateStr,
+                endDateStr,
+                startMillis: startTimestamp,
+                endMillis: endTimestamp
+            }
         };
 
-        const [results] = await bigquery.query(bqOptions);
+        // Run BigQuery query and Staff Count in parallel
+        const bqJobPromise = (async () => {
+            const [dataJob] = await bigquery.createQueryJob(bqOptions);
+            const [results, , dataResp] = await dataJob.getQueryResults();
+            const [metadata] = await dataJob.getMetadata();
+            return { results, dataResp, metadata };
+        })();
+
+        const [bqResult, staffCount] = await Promise.all([
+            bqJobPromise,
+            getStaffCount(),
+        ]);
+
+        const { results, dataResp, metadata } = bqResult;
+
+        // Fetch completed job metadata
+        const queryStats = metadata?.statistics?.query || metadata?.statistics || {};
+        const dataBytesProcessed = Number(queryStats.totalBytesProcessed || metadata?.statistics?.totalBytesProcessed || 0);
+        const dataBytesBilled = Number(queryStats.totalBytesBilled || metadata?.statistics?.totalBytesBilled || 0);
+        const totalBytesProcessed_MB = (dataBytesProcessed / 1024 / 1024).toFixed(4);
+        const totalBytesBilled_MB = (dataBytesBilled / 1024 / 1024).toFixed(4);
+        const slotMs = queryStats.totalSlotMs || metadata?.statistics?.totalSlotMs || "N/A";
+        const isCacheHit = Boolean(queryStats.cacheHit || dataResp?.cacheHit || dataBytesProcessed === 0);
+
         const agg = results[0] || {};
         
         const bRes = agg.bills_agg || {};
         const cRes = agg.coupon_agg || {};
-        const sRes = agg.staff_agg || {};
         const setRes = agg.settlement_agg || {};
+        const srvRes = agg.service_agg || {};
         
-        const combinedServiceSnapshot = agg.service_list || [];
         const combinedShortageExcessSnapshot = agg.shortage_list || [];
+
+        const totalBillsCount = toInt(bRes.total_bills_count);
+        const totalStaffCount = toInt(staffCount);
+        const totalSettlementCount = toInt(setRes.count_settlement);
+
+        console.log("\n=================== BIGQUERY MB STATS ===================");
+        console.log(`📍 REGION ID           : ALL`);
+        console.log(`🔥 TOTAL BYTES SCANNED : ${totalBytesProcessed_MB} MB (${dataBytesProcessed} bytes)`);
+        console.log(`💳 TOTAL BYTES BILLED  : ${totalBytesBilled_MB} MB (${dataBytesBilled} bytes)`);
+        console.log(`⚡ BigQuery Cache Hit   : ${isCacheHit ? "YES ($0.00 cost)" : "NO (Live Scanned from BigQuery Storage)"}`);
+        console.log(`⏱️ Total Slot Millis    : ${slotMs}`);
+        console.log(`📄 Total Bills Docs     : ${totalBillsCount}`);
+        console.log(`📄 Total Active Staff   : ${totalStaffCount}`);
+        console.log(`⏱️ Total Execution Time : ${Date.now() - startTime}ms`);
+        console.log("=========================================================\n");
 
         result.totalSalesAmount = toDouble(bRes.sum_sales_amount_total);
         const totalSalesByCardAmountRaw = toDouble(bRes.sum_card);
@@ -313,7 +441,7 @@ LANGUAGE js AS """
         const totalSalesByCashAmountRaw = toDouble(bRes.sum_cash);
         result.totalSalesByCashAmountCount = toInt(bRes.count_cash);
         
-        result.totalStaffCount = toInt(sRes.count_staff);
+        result.totalStaffCount = totalStaffCount;
         result.totalCompletedStaffCount = toInt(setRes.count_settlement);
         
         const creditSumRaw = toDouble(bRes.sum_credit);
@@ -353,47 +481,12 @@ LANGUAGE js AS """
             }
         });
 
-        // Process combined Service Agreements (LOST, RETURN, CANCEL)
-        let sum_lost_total = 0;
-        let count_lost = 0;
-        let depositReturnedAmount = 0;
-        let depositReturnedCount = 0;
- 
-        combinedServiceSnapshot.forEach((doc) => {
-            const agreementType = doc.agreement_type;
-            
-            if (agreementType === 'LOST') {
-                sum_lost_total += toDouble(doc.total_price);
-                count_lost++;
-            } else if (agreementType === 'RETURN' || agreementType === 'CANCEL') {
-     
-                const returnAmount = toDouble(doc.return_amount);
-                if (returnAmount < 0) {
-                    depositReturnedAmount += returnAmount;
-                }
-     
-                let bottleCount = 0;
-                if (doc.five_gallon_bottle) {
-                    let bottleData = {};
-                    try { bottleData = JSON.parse(doc.five_gallon_bottle); } catch (e) { }
-                    const depositValue = bottleData.DEPOSIT;
-                    if (typeof depositValue === "number") {
-                        bottleCount = Math.floor(depositValue);
-                    } else if (depositValue !== undefined && depositValue !== null) {
-                        bottleCount = parseInt(depositValue.toString(), 10) || 0;
-                    }
-                }
-                if (bottleCount > 0) {
-                    depositReturnedCount += 1;
-                    result.totalDepositReturnBottles += 20.0 * bottleCount;
-                }
-            }
-        });
- 
-        result.totalPenalty = sum_lost_total;
-        result.totalPenaltyCount = count_lost;
-        result.depositReturnedAmount = depositReturnedAmount;
-        result.depositReturnedCount = depositReturnedCount;
+        // In-database SQL aggregated Service Agreements (LOST, RETURN, CANCEL)
+        result.totalPenalty = toDouble(srvRes.sum_lost_total);
+        result.totalPenaltyCount = toInt(srvRes.count_lost);
+        result.depositReturnedAmount = toDouble(srvRes.deposit_returned_amount);
+        result.depositReturnedCount = toInt(srvRes.deposit_returned_count);
+        result.totalDepositReturnBottles = toDouble(srvRes.total_deposit_return_bottles);
  
         result.salesByCreditInfo = creditSumRaw - result.totalLostAmount + result.returnTotal;
         result.totalSalesByCashAmount = totalSalesByCashAmountRaw + result.totalLostAmount;
@@ -402,6 +495,7 @@ LANGUAGE js AS """
  
         const totalReceivedDebug = (result.totalSalesByCashAmount + result.totalSalesByCardAmount + result.shortageAmount) - Math.abs(result.depositReturnedAmount);
  
+        setSalesCache(cacheKey, result);
         return result;
  
     } catch (e) {
@@ -409,5 +503,8 @@ LANGUAGE js AS """
         throw e;
     }
 }
- 
+
+fetchAllSalesCountAndAmountsBigQuery.clearStaffCountCache = clearStaffCountCache;
+fetchAllSalesCountAndAmountsBigQuery.getStaffCount = getStaffCount;
+
 module.exports = fetchAllSalesCountAndAmountsBigQuery;

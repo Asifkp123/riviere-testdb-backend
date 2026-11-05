@@ -479,6 +479,15 @@ router.get('/new-enquiry-report/excel-direct', async (req, res) => {
         ? serviceDayRaw.filter(Boolean).join(', ')
         : (serviceDayRaw || '');
 
+      const rawCode = pickStr(c, ['CUSTOMER_CODE', 'customerCode', 'CUSTOMER_NUMBER', 'CUST_CODE', 'custCode']);
+      const validCode = (rawCode && rawCode !== 'null' && rawCode !== '-') ? String(rawCode).trim() : '';
+
+      const rawId = pickStr(c, ['CUSTOMER_ID', 'customerId', 'objectID', 'id', 'ENQUIRY_ID']);
+      const validId = (rawId && rawId !== 'null' && rawId !== '-') ? String(rawId).trim() : '';
+
+      // In the Customer ID column: if CUSTOMER_CODE is null, show CUSTOMER_ID
+      const customerIdOrCode = validCode || validId || '-';
+
       return [
         pickStr(c, ['REGION', 'region']) || '-',
         pickStr(c, ['ROUTE_NUMBER', 'route', 'ROUTE']) || '-',
@@ -487,7 +496,7 @@ router.get('/new-enquiry-report/excel-direct', async (req, res) => {
         pickStr(c, ['ADDED_BY_NAME', 'salesExecutive', 'SALES_EXECUTIVE']) || '-',
         pickStr(c, ['CUSTOMER_CATEGORY', 'customerType']) || '-',
         pickStr(c, ['CUSTOMER_NAME', 'customerName']) || '-',
-        pickStr(c, ['CUSTOMER_ID', 'objectID', 'customerId']) || '-',
+        customerIdOrCode,
         pickStr(c, ['CUSTOMER_PHONE', 'phoneNumber']) || '-',
         serviceDayText,
         pickStr(c, ['DSR_BOTTLES', 'dsrBottles']) || '-',

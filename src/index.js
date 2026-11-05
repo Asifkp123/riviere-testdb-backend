@@ -1,4 +1,4 @@
-const { handleGenerateCustomerCode } = require("./customerCodeService");
+const { handleGenerateCustomerCode, startCustomerCodeListener } = require("./customerCodeService");
 const fetchReActiveReportBigQuery = require('./admin/fetchReActiveReportBigQuery');
 const { fetchRouteDetailsOverviewBigQuery } = require('./admin/fetchRouteDetailsOverviewBigQuery');
 const fetchDsrClearanceReportBigQuery = require('./admin/fetchDsrClearanceReportBigQuery');
@@ -10,16 +10,20 @@ const { fetchFocRequestReportBigQueryBM } = require("./branch_manager/fetchFocRe
 const { fetchPriceRequestReportBigQuery } = require("./admin/fetchPriceRequestReportBigQuery");
 const { fetchPriceRequestReportBigQueryGM } = require("./general_manager/fetchPriceRequestReportBigQueryGM");
 const { fetchPriceRequestReportBigQueryBM } = require("./branch_manager/fetchPriceRequestReportBigQueryBM");
+const { fetchCustomersBigQueryBM } = require("./branch_manager/fetchCustomersBigQueryBM");
 const ExcelJS = require('exceljs');
 const fetchCustomerConsumptionBigQuery = require('./admin/fetchCustomerConsumptionBigQuery');
 const fetchShiftedCustomersBigQuery = require('./admin/fetchShiftedCustomersBigQuery');
 const fetchNewEnquiriesBigQuery = require('./admin/fetchNewEnquiriesBigQuery');
 const fetchAllCustomersBigQuery = require('./admin/fetchAllCustomersBigQuery');
 const fetchDepositReportBigQuery = require('./admin/fetchDepositReportBigQuery');
+const fetchCouponIssueReportBigQuery = require('./admin/fetchCouponIssueReportBigQuery');
+
 const { generateDepositReportExcel } = require('./admin/adminDepositReportExcel');
 const { searchCustomersBigQuery } = require('./admin/adminCustomerController');
 const { customersAdvancedSearch } = require('./salesMan/customersAdvancedSearchController');
 const { searchCustomersCustomerCareBigQuery } = require('./admin/customerCareCustomerController');
+const { searchCustomerCareAdvBigQuery } = require('./customer_care/customer_care_customers_adv_search');
 const { searchStaffBigQuery } = require('./admin/adminStaffController');
 const express = require("express");
 const path = require("path");
@@ -32,6 +36,7 @@ const {
   sendPhoneOrderNotificationBackend
 } = require("./notifications/notificationTrigger");
 startNotificationListener();
+startCustomerCodeListener();
 
 // Initialize automated daily cron jobs (e.g. Customers, Service Agreements, Bills & Shifted Customers BigQuery Snapshots at 03:00-03:15 PM UAE Time)
 const { executeCustomerSnapshotRefresh } = require("./cron/customerSnapshotCron");
@@ -46,6 +51,21 @@ const { executePriceRequestSnapshotRefresh } = require("./cron/priceRequestSnaps
 const { executeFocRequestSnapshotRefresh } = require("./cron/focRequestSnapshotCron");
 const { executeCancelledDsrSnapshotRefresh } = require("./cron/cancelledDsrSnapshotCron");
 const { executeReactiveCustomersSnapshotRefresh } = require("./cron/reactiveCustomersSnapshotCron");
+const {
+  initStartupMasterCatchup,
+  executeSequentialSnapshots,
+} = require("./cron/masterSnapshotRunner");
+const { executeEffectiveDateNotificationDispatch } = require("./cron/effectiveDateNotificationCron");
+const {
+  executePhoneOrderAutoFix,
+  startPhoneOrderAutoFixListener,
+} = require("./cron/phoneOrderAutoFixCron");
+
+// Start real-time Phone Order auto-fix listener (automatically fixes stuck/reassigned orders in real-time)
+startPhoneOrderAutoFixListener();
+
+// Run automated stale snapshot audit & catch-up for all 12 tables (low cost: only refreshes > 24h stale)
+initStartupMasterCatchup();
 
 const todayDeliveryOverview = require("./today_delivery_overview");
 const todayDeliveryOverviewGM = require("./today_delivery_overview_gm");
@@ -69,6 +89,10 @@ const cancelledDsrExcel = require("./cancelled-dsr-excel");
 const depositReportExcel = require("./deposit-report-excel");
 const shiftedCustomerReportExcel = require("./shifted-customer-report-excel");
 const newEnquiriesReportExcel = require("./new-enquiries-report-excel");
+const { generateNewEnquiriesExcel } = require("./branch_manager/new_enquiries_excel_BM");
+const { fetchNewEnquiriesBigQueryBM } = require("./branch_manager/fetchNewEnquiriesBigQueryBM");
+const { generateNewCustomersExcel } = require("./branch_manager/fetchNewCustomersBigQueryBM_excel");
+const { fetchNewCustomersBigQueryBM } = require("./branch_manager/fetchNewCustomersBigQueryBM");
 const couponCustomerReportExcel = require("./coupon-customer-report-excel");
 const fetchSeOrRouteSalesReportForCashier = require("./cashier_region_sale_report/fetchSeOrRouteSalesReportForCashier");
 const fetchSeOrRouteSalesReportForHeadCashier = require("./head_cashier_total_sales_report/fetchSeOrRouteSalesReportForHeadCashier");
@@ -163,6 +187,7 @@ const { fetchActivitiesBigQuery } = require("./admin/fetchActivitiesBigQuery");
 const { fetchPendingTasksBigQuery } = require("./admin/fetchPendingTasksBigQuery");
 const { fetchTicketCountsBigQuery } = require("./admin/fetchTicketCountsBigQuery");
 const fetchServiceAgreementsBigQuery = require("./admin/fetchServiceAgreementsBigQuery");
+const fetchServiceAgreementsBigQueryBM = require("./branch_manager/fetchServiceAgreementsBigQueryBM");
 const fetchServiceReportBigQuery = require("./admin/fetchServiceReportBigQuery");
 const fetchAdminRoutesBigQuery = require("./admin/fetchAdminRoutesBigQuery");
 const fetchComplaintReportBigQuery = require("./admin/fetchComplaintReportBigQuery");
@@ -174,6 +199,7 @@ const fetchLostAdjustmentReportBigQuery = require("./admin/fetchLostAdjustmentRe
 const fetchPerformanceReportBigQuery = require("./admin/fetchPerformanceReportBigQuery");
 const couponStockTransfer = require("./CouponStockUpdating/couponStockUpdating");
 const fetchCouponSales = require("./general_manager/fetchCouponSales");
+const fetchSalesReportForGM = require("./general_manager/fetchSalesReportForGM");
 const incrementReceiverStockDriverTest = require("./Driver-StockUpdating-Testing/incrementReceiverStockDriver-Test");
 const incrementInStockExecutiveTest = require("./salesExecutiveStockUpdate-Test/incrementInStockExecutive-Test");
 const fetchCashierSettlementReport = require("./general_manager/fetchCashierSettlementReport");
@@ -191,6 +217,7 @@ const getDriverStockHome = require("./salesMan/getDriverStockHome");
 const fetchServiceAgreementsForSalesMan = require("./salesMan/fetchServiceAgreementsForSalesMan");
 const decrementInStockBigquery = require("./decrementInStockBigquery");
 const couponSaleStockModule = require("./CouponNewLogic/couponSaleStock");
+const updateFiveGallonStockBigquery = require("./updateFiveGallonStockBigquery");
 console.log("couponSaleStock module keys:", Object.keys(couponSaleStockModule));
 const couponSaleStock =
   typeof couponSaleStockModule === "function"
@@ -214,7 +241,7 @@ app.use(cors({
     "Accept",
     "Origin"
   ],
-  exposedHeaders: ["Content-Length", "X-Requested-With"]
+  exposedHeaders: ["Content-Length", "X-Requested-With", "Content-Disposition"]
 }));
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
@@ -232,6 +259,7 @@ app.use((req, res, next) => {
   next();
 });
 app.post("/api/decrement-in-stocks-bigquery", decrementInStockBigquery);
+app.post("/api/update-five-gallon-stock-bigquery", updateFiveGallonStockBigquery);
 app.post("/api/fetch-cashier-settlement-report", fetchCashierSettlementReport);
 app.post("/api/fetch-credit-settlement-report", fetchCreditSettlementGm);
 app.post("/api/increment-receiver-stock-driver-test", incrementReceiverStockDriverTest);
@@ -332,10 +360,43 @@ app.post("/api/admin/search-customers-bigquery", (req, res) => searchCustomersBi
 app.post("/api/search-customers-bigquery", (req, res) => searchCustomersBigQuery(req, res));
 app.post("/api/salesman/search-customers-bigquery", (req, res) => searchCustomersBigQuery(req, res));
 app.post("/api/customer-care/search-customers-bigquery", (req, res) => searchCustomersCustomerCareBigQuery(req, res));
+app.post("/api/customer-care/customers-adv-search-bigquery", (req, res) => searchCustomerCareAdvBigQuery(req, res));
+app.post("/api/customer-care/customer-care-customers-adv-search", (req, res) => searchCustomerCareAdvBigQuery(req, res));
 app.post("/api/select-all-customers-id", (req, res) => selectAllCustomersId(req, res));
 app.post("/api/coupon-customers/initial", (req, res) => fetchInitialCouponCustomers(req, res)); // ADD THIS LINE
 app.post("/api/coupon-customers/page", (req, res) => fetchCouponCustomerAtPage(req, res)); // ADD THIS LINE
 app.get("/api/health", (req, res) => res.status(200).json({ status: "ok" }));
+
+// Endpoint to manually or via Cloud Scheduler trigger Phone Orders Auto-Fix
+app.all("/api/cron/auto-fix-phone-orders", async (req, res) => {
+  try {
+    const result = await executePhoneOrderAutoFix("HTTP_TRIGGER");
+    res.status(result.success ? 200 : 500).json(result);
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Master Cron Endpoint to trigger all snapshots sequentially (For Cloud Scheduler / Manual Trigger)
+app.all("/api/cron/refresh-all-snapshots", async (req, res) => {
+  const force = req.query.force === "true" || req.body?.force === true;
+  const key = req.query.key || req.body?.key;
+  const forceKeys = key ? key.split(",").map((k) => k.trim()) : [];
+
+  console.log(`📡 [HTTP CRON TRIGGER] Received request to refresh snapshots (force=${force}, keys=${forceKeys.join(",") || "ALL"})`);
+
+  try {
+    const result = await executeSequentialSnapshots({
+      onlyStale: !force,
+      forceKeys,
+      triggerType: "HTTP_TRIGGER",
+    });
+
+    res.status(result.success ? 200 : 500).json(result);
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
 app.use("/api/customers", customerRoutes);   // GET /api/customers/report
 // GET /api/customers/report/excel
 app.use("/api/agreements", agreementRoutes);  // GET /api/agreements/report
@@ -1927,7 +1988,13 @@ app.get("/api/finance-manager/customers-credit", async (req, res) => {
       });
     }
 
-    const data = await fetchCustomersCredit({ startDate, endDate });
+    console.log("API HIT: /api/finance-manager/customers-credit", req.query);
+    let data;
+    if (req.query.useFirestore === "true") {
+      data = await fetchCustomersCredit({ startDate, endDate });
+    } else {
+      data = await fetchCustomersCreditBigQuery({ startDate, endDate });
+    }
 
     return res.status(200).json({
       success: true,
@@ -1953,7 +2020,13 @@ app.get("/api/finance-manager/region-wise-customers-credit", async (req, res) =>
       });
     }
 
-    const data = await fetchCustomersCreditForBM({ startDate, endDate, regionId });
+    console.log("API HIT: /api/finance-manager/region-wise-customers-credit", req.query);
+    let data;
+    if (req.query.useFirestore === "true") {
+      data = await fetchCustomersCreditForBM({ startDate, endDate, regionId });
+    } else {
+      data = await fetchCustomersCreditForBMBigQuery({ startDate, endDate, regionId });
+    }
 
     return res.status(200).json({
       success: true,
@@ -2061,7 +2134,7 @@ app.get("/api/finance-manager/deposit-returns", async (req, res) => {
 
 app.get("/api/finance-manager/region-wise-deposit-returns", async (req, res) => {
   try {
-    const { startDate, endDate, regionId, useBigQuery } = req.query;
+    const { startDate, endDate, regionId, fromWhere, useBigQuery } = req.query;
 
     if (!startDate || !endDate || !regionId) {
       return res.status(400).json({
@@ -2072,7 +2145,7 @@ app.get("/api/finance-manager/region-wise-deposit-returns", async (req, res) => 
 
     let data;
     if (useBigQuery === 'true') {
-      data = await fetchDepositReturnsForBMBigQuery({ startDate, endDate, regionId });
+      data = await fetchDepositReturnsForBMBigQuery({ fromWhere: fromWhere || "", startDate, endDate, regionId });
     } else {
       data = await fetchDepositReturnsForBM({ startDate, endDate, regionId });
     }
@@ -2092,7 +2165,7 @@ app.get("/api/finance-manager/region-wise-deposit-returns", async (req, res) => 
 
 app.get("/api/finance-manager/coupon-book-sales", async (req, res) => {
   try {
-    const { startDate, endDate, useBigQuery } = req.query;
+    const { startDate, endDate, fromWhere, useBigQuery } = req.query;
 
     if (!startDate || !endDate) {
       return res.status(400).json({
@@ -2103,7 +2176,7 @@ app.get("/api/finance-manager/coupon-book-sales", async (req, res) => {
 
     let data;
     if (useBigQuery === 'true') {
-      data = await fetchCouponBookSalesForFinAllBigQuery({ startDate, endDate });
+      data = await fetchCouponBookSalesForFinAllBigQuery({ startDate, endDate, fromWhere: fromWhere || "COUPON" });
     } else {
       data = await fetchCouponBookSalesForFinAll({ startDate, endDate });
     }
@@ -2125,7 +2198,7 @@ app.get("/api/finance-manager/coupon-book-sales", async (req, res) => {
 
 app.get("/api/finance-manager/region-wise-coupon-book-sales", async (req, res) => {
   try {
-    const { startDate, endDate, regionId, routeNumber, useBigQuery } = req.query;
+    const { startDate, endDate, regionId, routeNumber, fromWhere, useBigQuery } = req.query;
 
     if (!startDate || !endDate || !regionId) {
       return res.status(400).json({
@@ -2136,12 +2209,7 @@ app.get("/api/finance-manager/region-wise-coupon-book-sales", async (req, res) =
 
     let data;
     if (useBigQuery === 'true') {
-      data = await fetchCouponBookSalesForCashBigQuery({
-        regionId,
-        routeNumber: routeNumber || "",
-        startDate,
-        endDate,
-      });
+      data = await fetchCouponBookSalesForCashBigQuery({ regionId, routeNumber: routeNumber || "", startDate, endDate, fromWhere: fromWhere || "COUPON" });
     } else {
       data = await fetchCouponBookSalesForCash({
         regionId,
@@ -2241,6 +2309,36 @@ app.get("/api/general-manager/coupon-sales", async (req, res) => {
     });
   } catch (error) {
     console.error("Error in /api/general-manager/coupon-sales:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get(["/api/general-manager/sales-report", "/api/gm/sales-report"], async (req, res) => {
+  try {
+    const { regionId, startDate, endDate } = req.query;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: "startDate and endDate are required query parameters",
+      });
+    }
+
+    const data = await fetchSalesReportForGM({
+      regionId,
+      startDate,
+      endDate,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/general-manager/sales-report:", error);
     return res.status(500).json({
       success: false,
       message: error.message,
@@ -2850,6 +2948,12 @@ app.get("/api/gm/foc-request-report-bigquery/excel", (req, res) => adminFocReque
 app.get("/api/branch-manager/foc-request-report-bigquery/excel", (req, res) => adminFocRequestReportExcel.generateFocRequestReportExcel(req, res));
 app.get("/api/bm/foc-request-report-bigquery/excel", (req, res) => adminFocRequestReportExcel.generateFocRequestReportExcel(req, res));
 
+app.all(["/api/branch-manager/customers-bigquery", "/api/bm/customers-bigquery"], async (req, res) => {
+  return fetchCustomersBigQueryBM(req, res);
+});
+
+app.all(["/api/branch-manager/service-agreements-bigquery", "/api/bm/service-agreements-bigquery"], fetchServiceAgreementsBigQueryBM);
+
 app.get("/api/branch-manager/foc-request-report-bigquery", async (req, res) => {
   try {
     const result = await fetchFocRequestReportBigQueryBM({
@@ -3243,6 +3347,16 @@ app.post("/api/admin/refresh-cancelled-dsr-snapshot", async (req, res) => {
     res.status(200).json(result);
   } catch (error) {
     console.error("Error refreshing cancelled DSR snapshot:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/admin/trigger-effective-date-notifications", async (req, res) => {
+  try {
+    const result = await executeEffectiveDateNotificationDispatch("MANUAL_HTTP_TRIGGER");
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error dispatching effective date notifications:", error);
     res.status(500).json({ success: false, error: error.message });
   }
 });
@@ -4188,6 +4302,51 @@ app.get("/api/admin/deposit-report-bigquery", async (req, res) => {
   }
 });
 
+
+app.get("/api/admin/coupon-issue-report-bigquery", async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      region,
+      staffType,
+      staff,
+      couponName,
+      search,
+      page,
+      pageSize,
+      isExport,
+    } = req.query;
+
+    const result = await fetchCouponIssueReportBigQuery({
+      startDate,
+      endDate,
+      region,
+      staffType,
+      staff,
+      couponName,
+      search,
+      page,
+      pageSize,
+      isExport: isExport === "true" || isExport === true,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: result.data,
+      totalCount: result.totalCount,
+      totalPages: result.totalPages,
+      currentPage: result.currentPage,
+      pageSize: result.pageSize,
+    });
+  } catch (error) {
+    console.error("Error in coupon issue report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
 app.get("/api/admin/deposit-report-bigquery/excel", (req, res) => {
   return generateDepositReportExcel(req, res);
 });
@@ -4675,7 +4834,7 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       "Route",
       "Customer Type",
       "Customer Name",
-      "Customer ID",
+      "Customer Code/ID",
       "Mobile Number",
       "Service Day",
       "DSR Bottles",
@@ -4816,7 +4975,7 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
         pickStrVal(c, ["ROUTE_NUMBER", "ROUTE", "route"]),
         pickStrVal(c, ["CUSTOMER_CATEGORY", "customerCategory", "customerType"]),
         pickStrVal(c, ["CUSTOMER_NAME", "customerName"]),
-        pickStrVal(c, ["CUSTOMER_ID", "customerId"]),
+        pickStrVal(c, ["CUSTOMER_CODE", "customerCode"]) || pickStrVal(c, ["CUSTOMER_ID", "customerId"]),
         pickStrVal(c, ["CUSTOMER_PHONE", "customerPhone", "phoneNumber"]),
         serviceDayStr,
         pickStrVal(c, ["DSR_BOTTLES", "dsrBottles"]),
@@ -5245,6 +5404,10 @@ app.get("/api/admin/shifted-customers-bigquery/excel", async (req, res) => {
 
 
 
+// ==================== BRANCH & GENERAL MANAGER NEW ENQUIRIES BIGQUERY ====================
+app.all(["/api/branch-manager/new-enquiries-bigquery", "/api/bm/new-enquiries-bigquery", "/api/gm/new-enquiries-bigquery", "/api/general-manager/new-enquiries-bigquery"], fetchNewEnquiriesBigQueryBM);
+
+// ==================== ADMIN NEW ENQUIRIES BIGQUERY ====================
 app.all("/api/admin/new-enquiries-bigquery", async (req, res) => {
   try {
     const params = { ...(req.query || {}), ...(req.body || {}) };
@@ -5255,6 +5418,8 @@ app.all("/api/admin/new-enquiries-bigquery", async (req, res) => {
       toDate,
       regionQuery,
       region,
+      regionName,
+      regionId,
       routeQuery,
       routeNumber,
       rQuery,
@@ -5292,7 +5457,9 @@ app.all("/api/admin/new-enquiries-bigquery", async (req, res) => {
     const result = await fetchNewEnquiriesBigQuery({
       fromDate: fromDate || startDate,
       toDate: toDate || endDate,
-      regionQuery: regionQuery || region,
+      regionQuery: regionQuery || region || regionName,
+      regionId,
+      regionName: regionName || region || regionQuery,
       rQuery: rQuery || routeQuery || routeNumber || route,
       customerTypeQuery: customerTypeQuery || customerType,
       staffType,
@@ -5330,492 +5497,27 @@ app.all("/api/admin/new-enquiries-bigquery", async (req, res) => {
   }
 });
 
-app.all("/api/admin/new-enquiries-bigquery/excel", async (req, res) => {
-  console.log("📥 [NE EXCEL ROUTE HIT]", JSON.stringify(req.query));
-  req.setTimeout(0);
-  res.setTimeout(0);
-  const hb = setInterval(() => {
-    console.log(`⏳ [NE EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
-  }, 5000);
+// ==================== NEW ENQUIRIES STREAMING BIGQUERY EXCEL ====================
+app.all("/api/branch-manager/new-enquiries-bigquery/excel", generateNewEnquiriesExcel);
+app.all("/api/branch-manager/enquiries/excel-direct", generateNewEnquiriesExcel);
+app.all("/api/admin/new-enquiries-bigquery/excel", generateNewEnquiriesExcel);
+app.all("/api/new-enquiries/report/new-enquiry-report/excel-direct", generateNewEnquiriesExcel);
+app.all("/api/gm/new-enquiries-bigquery/excel", generateNewEnquiriesExcel);
+app.all("/api/general-manager/new-enquiries-bigquery/excel", generateNewEnquiriesExcel);
+// ==================== NEW CUSTOMERS STREAMING BIGQUERY EXCEL & DATA ====================
+app.all(["/api/branch-manager/new-customers-bigquery", "/api/bm/new-customers-bigquery", "/api/admin/new-customers-bigquery", "/api/gm/new-customers-bigquery", "/api/general-manager/new-customers-bigquery"], fetchNewCustomersBigQueryBM);
+app.all("/api/branch-manager/new-customers-bigquery/excel", generateNewCustomersExcel);
+app.all("/api/branch-manager/new-customers/excel", generateNewCustomersExcel);
+app.all("/api/branch-manager/new-customers/excel-direct", generateNewCustomersExcel);
+app.all("/api/admin/new-customers-bigquery/excel", generateNewCustomersExcel);
+app.all("/api/admin/new-customers/excel", generateNewCustomersExcel);
+app.all("/api/admin/new-customers/excel-direct", generateNewCustomersExcel);
+app.all("/api/gm/new-customers-bigquery/excel", generateNewCustomersExcel);
+app.all("/api/general-manager/new-customers-bigquery/excel", generateNewCustomersExcel);
+app.all("/api/new-customers/report/new-customers-report/excel-direct", generateNewCustomersExcel);
+app.all("/api/new-customers/report/new-customer-report/excel-direct", generateNewCustomersExcel);
+app.all("/api/new-customers/report/excel-direct", generateNewCustomersExcel);
 
-  try {
-    const params = { ...(req.query || {}), ...(req.body || {}) };
-    const {
-      startDate,
-      endDate,
-      fromDate,
-      toDate,
-      regionQuery,
-      region,
-      routeQuery,
-      routeNumber,
-      rQuery,
-      route,
-      customerTypeQuery,
-      customerType,
-      staffType,
-      staffName,
-      sName,
-      salesExecutiveQuery,
-      locationQuery,
-      location,
-      customerName,
-      customerNameQuery,
-      buildingName,
-      buildingNumber,
-      enquiryStatus,
-      status,
-      oneTimeCustomer,
-      fromPetBottle,
-      isPetBottleCustomer,
-      fromPetBottleFoc,
-      isPetBottleFoc,
-      petBottleFocQty,
-      foc,
-      mFoc,
-      queryText,
-    } = params;
-
-    const result = await fetchNewEnquiriesBigQuery({
-      fromDate: fromDate || startDate,
-      toDate: toDate || endDate,
-      regionQuery: regionQuery || region,
-      rQuery: rQuery || routeQuery || routeNumber || route,
-      customerTypeQuery: customerTypeQuery || customerType,
-      staffType,
-      sName: sName || staffName || salesExecutiveQuery,
-      locationQuery: locationQuery || location,
-      customerName: customerName || customerNameQuery,
-      buildingName,
-      buildingNumber,
-      enquiryStatus: enquiryStatus || status,
-      oneTimeCustomer,
-      fromPetBottle: fromPetBottle || isPetBottleCustomer,
-      fromPetBottleFoc: fromPetBottleFoc || isPetBottleFoc,
-      petBottleFocQty,
-      foc,
-      mFoc,
-      queryText,
-      isExport: true,
-    });
-
-    const excelDataList = result.data || [];
-    console.log(`📊 [NE EXCEL] data rows: ${excelDataList.length}`);
-    const tBuild = Date.now();
-
-    const pick = (obj, keys) => {
-      for (const k of keys) {
-        if (obj && obj[k] !== undefined && obj[k] !== null && obj[k] !== "") {
-          return obj[k];
-        }
-      }
-      return undefined;
-    };
-
-    const pickStr = (obj, keys) => {
-      const v = pick(obj, keys);
-      return v === undefined ? "-" : String(v).trim();
-    };
-
-    const parseYesNo = (val) => {
-      if (!val) return "No";
-      const s = String(val).trim().toUpperCase();
-      return (s === "YES" || s === "TRUE" || s === "1") ? "Yes" : "No";
-    };
-
-    const calcPetBottleFoc = (doc) => {
-      if (doc.PET_BOTTLE_FOC_COUNT !== undefined && Number(doc.PET_BOTTLE_FOC_COUNT) > 0) {
-        return Number(doc.PET_BOTTLE_FOC_COUNT);
-      }
-      if (doc.PRODUCTS && typeof doc.PRODUCTS === "object") {
-        let total = 0;
-        const items = Array.isArray(doc.PRODUCTS) ? doc.PRODUCTS : Object.values(doc.PRODUCTS);
-        for (const item of items) {
-          if (item && item.CATEGORY && String(item.CATEGORY).toLowerCase().includes("pet bottle")) {
-            total += Number(item.FOC_QUANTITY || 0);
-          }
-        }
-        return total;
-      }
-      return 0;
-    };
-
-    const fmtDate = (dLike) => {
-      if (!dLike) return "-";
-      let d;
-      if (typeof dLike === "object") {
-        if (typeof dLike.toDate === "function") {
-          d = dLike.toDate();
-        } else if (dLike._seconds !== undefined) {
-          d = new Date(Number(dLike._seconds) * 1000);
-        } else if (dLike.seconds !== undefined) {
-          d = new Date(Number(dLike.seconds) * 1000);
-        } else if (dLike._nanoseconds !== undefined && dLike._seconds === undefined) {
-          d = new Date(Math.floor(Number(dLike._nanoseconds) / 1000000));
-        }
-      }
-      if (!d) {
-        if (typeof dLike === "number" || (typeof dLike === "string" && /^\d+$/.test(dLike))) {
-          const num = Number(dLike);
-          d = new Date(num < 10000000000 ? num * 1000 : num);
-        } else {
-          d = new Date(dLike);
-        }
-      }
-      if (!d || isNaN(d.getTime())) return "-";
-      const dd = String(d.getDate()).padStart(2, "0");
-      const mm = String(d.getMonth() + 1).padStart(2, "0");
-      const yyyy = d.getFullYear();
-      let hours = d.getHours();
-      const minutes = String(d.getMinutes()).padStart(2, "0");
-      const ampm = hours >= 12 ? "PM" : "AM";
-      hours = hours % 12;
-      if (hours === 0) hours = 12;
-      return `${dd}-${mm}-${yyyy} ${String(hours).padStart(2, "0")}:${minutes} ${ampm}`;
-    };
-
-    const columns = [
-      { header: "SL", width: 8 },
-      { header: "Region", width: 18 },
-      { header: "Route", width: 14 },
-      { header: "Date & Time", width: 22 },
-      { header: "Staff Type", width: 18 },
-      { header: "Staff Name", width: 22 },
-      { header: "Customer Type", width: 20 },
-      { header: "Customer Name", width: 24 },
-      { header: "Customer ID", width: 18 },
-      { header: "Phone Number", width: 18 },
-      { header: "Service Day", width: 18 },
-      { header: "DSR Bottles", width: 14 },
-      { header: "FOC", width: 12 },
-      { header: "M-FOC", width: 12 },
-      { header: "Location", width: 22 },
-      { header: "Building Name", width: 22 },
-      { header: "Building Number", width: 18 },
-      { header: "Floor", width: 12 },
-      { header: "Room Number", width: 14 },
-      { header: "Enquiry Status", width: 18 },
-      { header: "One Time Customer", width: 18 },
-      { header: "Pet Bottle Customer", width: 18 },
-      { header: "Pet Bottle FOC", width: 16 },
-    ];
-
-    res.setHeader(
-      "Content-Type",
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    );
-    res.setHeader(
-      "Content-Disposition",
-      "attachment; filename=" + "New_Enquiries_Report.xlsx"
-    );
-
-    // STREAMING WRITER
-    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
-      stream: res,
-      useStyles: true,
-      useSharedStrings: false,
-    });
-    const sheet = workbook.addWorksheet("New Enquiries Report");
-    sheet.columns = columns.map((c) => ({ width: c.width }));
-
-    // Header row (row 1)
-    const headerRow = sheet.getRow(1);
-    columns.forEach((c, i) => {
-      const cell = headerRow.getCell(i + 1);
-      cell.value = c.header;
-      cell.font = { bold: true };
-      cell.alignment = { vertical: "middle", horizontal: "center" };
-    });
-    headerRow.commit();
-
-    // Data rows (start row 2)
-    for (let idx = 0; idx < excelDataList.length; idx++) {
-      const doc = excelDataList[idx];
-
-      const serviceDayRaw = pick(doc, ["DELIVERY_DAY", "serviceDay"]);
-      let serviceDayStr = "-";
-      if (Array.isArray(serviceDayRaw)) {
-        serviceDayStr = serviceDayRaw.join(", ");
-      } else if (serviceDayRaw) {
-        serviceDayStr = String(serviceDayRaw);
-      }
-
-      const row = sheet.getRow(2 + idx);
-      row.values = [
-        idx + 1,
-        pickStr(doc, ["REGION", "region"]),
-        pickStr(doc, ["ROUTE_NUMBER", "ROUTE", "route"]),
-        fmtDate(pick(doc, ["ENQUIRY_DATE", "CREATED_AT", "ENQUIRY_DATE_MILLIS", "ADDED_BY_DATE_MILLIS"])),
-        pickStr(doc, ["ADDED_ADMIN_TYPE", "staff"]),
-        pickStr(doc, ["ADDED_BY_NAME", "salesExecutive", "STAFF_NAME", "staffName"]),
-        pickStr(doc, ["CUSTOMER_CATEGORY", "customerType"]),
-        pickStr(doc, ["CUSTOMER_NAME", "customerName"]),
-        pickStr(doc, ["CUSTOMER_ID", "ENQUIRY_ID", "customerId"]),
-        pickStr(doc, ["CUSTOMER_PHONE", "phoneNumber"]),
-        serviceDayStr,
-        Number(pick(doc, ["DSR_BOTTLES", "dsrBottles"])) || 0,
-        Number(pick(doc, ["EXTRA_APPROVED_FOC_COUNT", "foc"])) || 0,
-        Number(pick(doc, ["NUMBER_OF_MARKETING_FOC_BOTTLES", "mFoc"])) || 0,
-        pickStr(doc, ["LOCATION", "location", "BUILDING_LOCATION"]),
-        pickStr(doc, ["BUILDING_NAME", "buildingName"]),
-        pickStr(doc, ["BUILDING_NUMBER", "buildingNumber"]),
-        pickStr(doc, ["FLOOR", "floor"]),
-        pickStr(doc, ["ROOM_NUMBER", "roomNumber"]),
-        pickStr(doc, ["ENQUIRY_STATUS", "status"]),
-        parseYesNo(pick(doc, ["ONE_TIME_CUSTOMER"])),
-        parseYesNo(pick(doc, ["PET_BOTTLE_CUSTOMER"])),
-        calcPetBottleFoc(doc),
-      ];
-      row.commit();
-
-      if (idx > 0 && idx % 5000 === 0) {
-        console.log(`✍️ [NE EXCEL] written ${idx}/${excelDataList.length} heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
-        await new Promise((resolve) => setImmediate(resolve));
-      }
-    }
-
-    sheet.commit();
-    await workbook.commit();
-    console.log(`✅ [NE EXCEL] DONE rows=${excelDataList.length} total=${Date.now() - tBuild}ms`);
-  } catch (error) {
-    console.error("❌ [NE EXCEL ERROR] new enquiries BigQuery Excel export:", error.message, error.stack);
-    if (!res.headersSent) {
-      res.status(500).json({ success: false, message: error.message });
-    } else {
-      res.destroy(error);
-    }
-  } finally {
-    clearInterval(hb);
-  }
-});
-
-// END NEW ENQUIRIES BIGQUERY
-
-app.get("/api/admin/new-enquiries-bigquery/excel", async (req, res) => {
-  try {
-    const {
-      startDate,
-      endDate,
-      fromDate,
-      toDate,
-      regionQuery,
-      routeQuery,
-      routeNumber,
-      customerTypeQuery,
-      staffType,
-      staffName,
-      salesExecutiveQuery,
-      locationQuery,
-      foc,
-      mFoc,
-      fromPetBottle,
-      fromPetBottleFoc,
-      queryText,
-    } = req.query;
-
-    const result = await fetchNewEnquiriesBigQuery({
-      startDate,
-      endDate,
-      fromDate,
-      toDate,
-      regionQuery,
-      routeQuery,
-      routeNumber,
-      customerTypeQuery,
-      staffType,
-      staffName,
-      salesExecutiveQuery,
-      locationQuery,
-      foc,
-      mFoc,
-      fromPetBottle,
-      fromPetBottleFoc,
-      queryText,
-      isExport: true,
-    });
-
-    const excelDataList = result.data || [];
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("New Enquiries Report");
-
-    const pick = (obj, keys) => {
-      for (const k of keys) {
-        if (obj && obj[k] !== undefined && obj[k] !== null && obj[k] !== "") {
-          return obj[k];
-        }
-      }
-      return undefined;
-    };
-
-    const pickStr = (obj, keys) => {
-      const v = pick(obj, keys);
-      return v === undefined ? "-" : String(v).trim();
-    };
-
-    const fmtDate = (dLike) => {
-      if (!dLike) return "-";
-      let d;
-      if (typeof dLike === "object") {
-        if (typeof dLike.toDate === "function") {
-          d = dLike.toDate();
-        } else if (dLike._seconds !== undefined) {
-          d = new Date(Number(dLike._seconds) * 1000);
-        } else if (dLike.seconds !== undefined) {
-          d = new Date(Number(dLike.seconds) * 1000);
-        } else if (dLike._nanoseconds !== undefined && dLike._seconds === undefined) {
-          d = new Date(Math.floor(Number(dLike._nanoseconds) / 1000000));
-        }
-      }
-      if (!d) {
-        if (typeof dLike === "number" || (typeof dLike === "string" && /^\d+$/.test(dLike))) {
-          const num = Number(dLike);
-          d = new Date(num < 10000000000 ? num * 1000 : num);
-        } else {
-          d = new Date(dLike);
-        }
-      }
-      if (!d || isNaN(d.getTime())) return "-";
-      const dd = String(d.getDate()).padStart(2, "0");
-      const mm = String(d.getMonth() + 1).padStart(2, "0");
-      const yyyy = d.getFullYear();
-      let hours = d.getHours();
-      const minutes = String(d.getMinutes()).padStart(2, "0");
-      const ampm = hours >= 12 ? "PM" : "AM";
-      hours = hours % 12;
-      if (hours === 0) hours = 12;
-      return `${dd}-${mm}-${yyyy} ${String(hours).padStart(2, "0")}:${minutes} ${ampm}`;
-    };
-
-    const formatServiceDay = (val) => {
-      if (!val) return "-";
-      if (Array.isArray(val)) return val.join(", ");
-      return String(val);
-    };
-
-    const sDate = startDate || fromDate;
-    const eDate = endDate || toDate;
-    const dateRange = sDate && eDate ? `${sDate} - ${eDate}` : "-";
-
-    const headers = [
-      "SL",
-      "Region",
-      "Route",
-      "Date&Time",
-      "Staff Type",
-      "Staff Name",
-      "Customer Type",
-      "Customer Name",
-      "Customer ID",
-      "Phone Number",
-      "Service Day",
-      "DSR Bottles",
-      "Foc",
-      "M-Foc",
-      "Address",
-      "Building Name",
-      "Building Number",
-      "Floor",
-      "Room Number",
-    ];
-
-    // Title (B1)
-    sheet.getCell("B1").value = "New Enquiries Report";
-    sheet.getCell("B1").font = { bold: true, size: 14 };
-
-    // Date range (B2)
-    sheet.getCell("B2").value = `Date Range: ${dateRange}`;
-    sheet.getCell("B2").font = { bold: true };
-
-    const borderStyle = {
-      top: { style: "thin", color: { argb: "FFD3D3D3" } },
-      left: { style: "thin", color: { argb: "FFD3D3D3" } },
-      bottom: { style: "thin", color: { argb: "FFD3D3D3" } },
-      right: { style: "thin", color: { argb: "FFD3D3D3" } },
-    };
-
-    const headerBorderStyle = {
-      top: { style: "thin", color: { argb: "FF999999" } },
-      left: { style: "thin", color: { argb: "FF999999" } },
-      bottom: { style: "thin", color: { argb: "FF999999" } },
-      right: { style: "thin", color: { argb: "FF999999" } },
-    };
-
-    // Header row (row 4)
-    const headerRow = sheet.getRow(4);
-    headers.forEach((h, i) => {
-      const cell = headerRow.getCell(i + 1);
-      cell.value = h;
-      cell.font = { bold: true };
-      cell.alignment = { horizontal: "center", vertical: "middle" };
-      cell.border = headerBorderStyle;
-    });
-
-    // Data rows
-    const rows = excelDataList.map((c, idx) => {
-      const dateTimeRaw = pick(c, ["ENQUIRY_DATE", "CREATED_AT", "ADDED_DATE", "ADDED_BY_DATE_MILLIS", "ENQUIRY_DATE_MILLIS"]);
-      const staffTypeVal = Array.isArray(c.ADDED_ADMIN_TYPE) ? c.ADDED_ADMIN_TYPE.join(", ") : pickStr(c, ["ADDED_ADMIN_TYPE", "staff", "STAFF", "staffType"]);
-
-      return [
-        String(idx + 1),
-        pickStr(c, ["REGION", "region"]),
-        pickStr(c, ["ROUTE_NUMBER", "ROUTE", "route"]),
-        fmtDate(dateTimeRaw),
-        staffTypeVal,
-        pickStr(c, ["ADDED_BY_NAME", "salesExecutive", "STAFF_NAME", "staffName"]),
-        pickStr(c, ["CUSTOMER_CATEGORY", "customerType"]),
-        pickStr(c, ["CUSTOMER_NAME", "customerName"]),
-        pickStr(c, ["CUSTOMER_ID", "CUSTOMER_CODE", "ENQUIRY_ID", "DOC_ID", "customerId"]),
-        pickStr(c, ["CUSTOMER_PHONE", "phoneNumber"]),
-        formatServiceDay(pick(c, ["DELIVERY_DAY", "DELIVERY_DAYS", "serviceDay"])),
-        pickStr(c, ["DSR_BOTTLES", "REQUIRED_BOTTLES", "dsrBottles"]),
-        pickStr(c, ["EXTRA_APPROVED_FOC_COUNT", "foc"]),
-        pickStr(c, ["NUMBER_OF_MARKETING_FOC_BOTTLES", "mFoc"]),
-        pickStr(c, ["BUILDING_LOCATION", "ADDRESS", "address"]),
-        pickStr(c, ["BUILDING_NAME", "buildingName"]),
-        pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]),
-        pickStr(c, ["FLOOR", "floor"]),
-        pickStr(c, ["ROOM_NUMBER", "roomNumber"]),
-      ];
-    });
-
-    sheet.addRows(rows);
-
-    const dataStartRow = 5;
-    const dataEndRow = dataStartRow + rows.length - 1;
-    for (let r = dataStartRow; r <= dataEndRow; r++) {
-      const row = sheet.getRow(r);
-      for (let c = 1; c <= headers.length; c++) {
-        const cell = row.getCell(c);
-        cell.border = borderStyle;
-      }
-    }
-
-    sheet.views = [{ showGridLines: true }];
-
-    sheet.columns.forEach((col) => {
-      let maxLen = 10;
-      col.eachCell({ includeEmpty: true }, (cell) => {
-        const len = cell.value ? String(cell.value).length : 0;
-        if (len > maxLen) maxLen = len;
-      });
-      col.width = maxLen + 2;
-    });
-
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const fileName = `new_enquiries_report_${todayStr}.xlsx`;
-
-    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
-
-    await workbook.xlsx.write(res);
-    res.end();
-  } catch (error) {
-    console.error("Error in new enquiries BigQuery Excel export:", error);
-    if (!res.headersSent) {
-      res.status(500).json({ success: false, message: error.message });
-    }
-  }
-});
 
 
 app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
@@ -6698,7 +6400,7 @@ app.get("/api/customer-code/generate", handleGenerateCustomerCode);
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Server running on port ${PORT}`);
 });
-// restart trigger 1788516253512
+// restart trigger 1788518200000
 
 // ==================== COMPLAINTS REPORT (BIGQUERY) ====================
 app.get("/api/admin/complaint-report-bigquery", async (req, res) => {

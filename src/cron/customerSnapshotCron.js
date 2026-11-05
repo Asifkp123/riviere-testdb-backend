@@ -1,15 +1,16 @@
 const cron = require("node-cron");
 const { refreshSnapshot } = require("../../scripts/refresh_customers_snapshot");
 const { clearCustomerSearchCache } = require("../admin/adminCustomerController");
+const { clearCustomerCareAdvSearchCache } = require("../customer_care/customer_care_customers_adv_search");
 
 let isRefreshInProgress = false;
 
 /**
- * Daily Customer Snapshot Auto-Refresh Cron Job
- * Schedule: 03:00 PM (15:00) every day - right before heavy evening searches
+ * Customer Snapshot Auto-Refresh Cron Job
+ * Schedule: 03:00 AM & 03:00 PM (every 12 hours) to keep changelog delta minimal and queries lightning fast
  * Timezone: Asia/Dubai (Gulf Standard Time / UAE Time)
  */
-const CRON_SCHEDULE = "0 15 * * *"; // 15:00 = 03:00 PM UAE Time
+const CRON_SCHEDULE = "0 3,15 * * *"; // 03:00 AM & 03:00 PM UAE Time
 const TIMEZONE = "Asia/Dubai";
 
 async function executeCustomerSnapshotRefresh(triggerType = "SCHEDULED_CRON") {
@@ -30,6 +31,7 @@ async function executeCustomerSnapshotRefresh(triggerType = "SCHEDULED_CRON") {
     await refreshSnapshot();
     try {
       clearCustomerSearchCache();
+      clearCustomerCareAdvSearchCache();
     } catch (cErr) {
       console.warn("⚠️ [CRON] Failed to clear customer search cache:", cErr.message);
     }
@@ -53,10 +55,35 @@ const scheduledTask = cron.schedule(CRON_SCHEDULE, () => {
   timezone: TIMEZONE
 });
 
-console.log(`🕒 [CRON] Daily Customer Snapshot Auto-Refresh registered: "${CRON_SCHEDULE}" at 03:00 PM GST (${TIMEZONE})`);
+const { bigquery } = require("../bigquery");
+
+async function checkAndCatchUpIfStale() {
+  try {
+    const [view] = await bigquery.dataset("CUSTOMERS").table("customers_search_live").getMetadata();
+    const viewQuery = view.view?.query || "";
+    const match = viewQuery.match(/timestamp\s*>=\s*TIMESTAMP\s*['"]([^'"]+)['"]/i);
+    if (match && match[1]) {
+      const cutoffTime = new Date(match[1]).getTime();
+      const ageHours = (Date.now() - cutoffTime) / (1000 * 60 * 60);
+      console.log(`🔍 [CRON CATCHUP CHECK] Current customer snapshot cutoff is ${ageHours.toFixed(1)} hours old (${match[1]})`);
+      if (ageHours >= 12) {
+        console.log(`⚠️ [CRON CATCHUP CHECK] Snapshot is ${ageHours.toFixed(1)}h old (> 12h)! Triggering automatic catchup refresh...`);
+        executeCustomerSnapshotRefresh("STARTUP_STALE_CATCHUP");
+      } else {
+        console.log(`✅ [CRON CATCHUP CHECK] Snapshot is fresh (${ageHours.toFixed(1)}h old). No catchup needed.`);
+      }
+    }
+  } catch (err) {
+    console.warn("⚠️ [CRON CATCHUP CHECK] Could not inspect view cutoff:", err.message);
+  }
+}
+
+// Run catch-up check 15 seconds after server startup (non-blocking)
+setTimeout(checkAndCatchUpIfStale, 15000);
 
 module.exports = {
   executeCustomerSnapshotRefresh,
+  checkAndCatchUpIfStale,
   scheduledTask,
   CRON_SCHEDULE,
   TIMEZONE,
