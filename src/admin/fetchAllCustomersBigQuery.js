@@ -86,6 +86,8 @@ async function fetchAllCustomersBigQuery(params = {}) {
     section,
     dsrBottlesQuery,
     dsrBottles,
+    oneTimeCustomer,
+    creditCustomer,
     foc,
     focQty,
     mFoc,
@@ -174,12 +176,21 @@ async function fetchAllCustomersBigQuery(params = {}) {
     const str = String(val).trim();
     const strLower = str.toLowerCase();
 
-    if (str === 'Pet Bottle Customer') {
-      conditions.push(`UPPER(COALESCE(PET_BOTTLE_CUSTOMER, 'NO')) = 'YES'`);
-    } else if (str === 'Credit Customer') {
-      conditions.push(`(UPPER(COALESCE(CREDIT_CUSTOMER, 'NO')) = 'YES' OR LOWER(CUSTOMER_CATEGORY) LIKE '%credit%')`);
-    } else if (str === 'One Time Customer' || str === 'One - time Customer' || strLower.includes('one time') || strLower.includes('one - time')) {
-      conditions.push(`(UPPER(COALESCE(ONE_TIME_CUSTOMER, 'NO')) = 'YES' OR LOWER(CUSTOMER_CATEGORY) LIKE '%one%time%')`);
+    if (strLower === 'pet bottle' || strLower === 'pet bottle customer' || strLower.includes('pet bottle') || strLower.includes('pet')) {
+      const petCond = `UPPER(COALESCE(PET_BOTTLE_CUSTOMER, 'NO')) = 'YES'`;
+      if (!conditions.includes(petCond)) {
+        conditions.push(petCond);
+      }
+    } else if (strLower === 'credit' || strLower === 'credit customer' || strLower.includes('credit')) {
+      const creditCond = `(UPPER(COALESCE(CREDIT_CUSTOMER, 'NO')) = 'YES' OR LOWER(CUSTOMER_CATEGORY) LIKE '%credit%')`;
+      if (!conditions.includes(creditCond)) {
+        conditions.push(creditCond);
+      }
+    } else if (strLower === 'one time' || strLower === 'one time customer' || strLower === 'one - time customer' || strLower.includes('one time') || strLower.includes('one - time')) {
+      const oneTimeCond = `(UPPER(COALESCE(ONE_TIME_CUSTOMER, 'NO')) = 'YES' OR LOWER(CUSTOMER_CATEGORY) LIKE '%one%time%')`;
+      if (!conditions.includes(oneTimeCond)) {
+        conditions.push(oneTimeCond);
+      }
     } else if (strLower.includes('corporate')) {
       conditions.push(`LOWER(CUSTOMER_CATEGORY) LIKE '%corporate%'`);
     } else if (strLower.includes('residen')) {
@@ -326,7 +337,24 @@ async function fetchAllCustomersBigQuery(params = {}) {
 
   // 16. Pet Bottle Customer
   if (fromPetBottle === "Yes" || fromPetBottle === true || fromPetBottle === "true") {
-    conditions.push(`UPPER(COALESCE(PET_BOTTLE_CUSTOMER, 'NO')) = 'YES'`);
+    const petCond = `UPPER(COALESCE(PET_BOTTLE_CUSTOMER, 'NO')) = 'YES'`;
+    if (!conditions.includes(petCond)) {
+      conditions.push(petCond);
+    }
+  }
+
+  // 16b. One Time / Credit Customer direct flags
+  if (oneTimeCustomer === "Yes" || oneTimeCustomer === true || oneTimeCustomer === "true") {
+    const oneTimeCond = `(UPPER(COALESCE(ONE_TIME_CUSTOMER, 'NO')) = 'YES' OR LOWER(CUSTOMER_CATEGORY) LIKE '%one%time%')`;
+    if (!conditions.includes(oneTimeCond)) {
+      conditions.push(oneTimeCond);
+    }
+  }
+  if (creditCustomer === "Yes" || creditCustomer === true || creditCustomer === "true") {
+    const creditCond = `(UPPER(COALESCE(CREDIT_CUSTOMER, 'NO')) = 'YES' OR LOWER(CUSTOMER_CATEGORY) LIKE '%credit%')`;
+    if (!conditions.includes(creditCond)) {
+      conditions.push(creditCond);
+    }
   }
 
   // 17. Pet Bottle FOC

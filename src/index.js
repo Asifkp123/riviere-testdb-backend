@@ -4832,7 +4832,9 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       "Added Date",
       "Region",
       "Route",
+      "Customer Category",
       "Customer Type",
+      "Customer Price",
       "Customer Name",
       "Customer Code/ID",
       "Mobile Number",
@@ -4961,6 +4963,38 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       return cs || "Active";
     };
 
+    const getCustomerType = (c) => {
+      const types = [];
+      const oneTime = String(c.ONE_TIME_CUSTOMER || c.oneTimeCustomer || "").trim().toUpperCase();
+      const credit = String(c.CREDIT_CUSTOMER || c.creditCustomer || "").trim().toUpperCase();
+      const petBottle = String(c.PET_BOTTLE_CUSTOMER || c.petBottleCustomer || "").trim().toUpperCase();
+      const cat = String(c.CUSTOMER_CATEGORY || c.customerCategory || "").trim().toLowerCase();
+
+      if (oneTime === "YES") types.push("One Time");
+      if (credit === "YES") types.push("Credit");
+      if (petBottle === "YES") types.push("PET Bottle");
+
+      if (types.length > 0) return types.join(", ");
+
+      if (cat.includes("one time") || cat.includes("one - time")) return "One Time";
+      if (cat.includes("credit")) return "Credit";
+      if (cat.includes("pet bottle")) return "PET Bottle";
+
+      return "-";
+    };
+
+    const getCustomerPrice = (c) => {
+      const val = c.CUSTOMER_PRICE !== undefined && c.CUSTOMER_PRICE !== null && c.CUSTOMER_PRICE !== ""
+        ? c.CUSTOMER_PRICE
+        : (c.customerPrice !== undefined && c.customerPrice !== null && c.customerPrice !== "" ? c.customerPrice : "");
+      if (val === "" || val === null || val === undefined) return "0";
+      const num = Number(val);
+      if (!Number.isNaN(num)) {
+        return num > 0 ? num.toFixed(2) : "0";
+      }
+      return String(val);
+    };
+
     const rows = excelDataList.map((c, idx) => {
       const addedDateRaw = c.ADDED_DATE || c.enquiryDate || c.addedDate || c.ADDED_DATE_MILLIS || c.ADDED_BY_DATE_MILLIS;
       const serviceDayRaw = c.DELIVERY_DAY || c.serviceDay;
@@ -4973,7 +5007,9 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
         fmtDateVal(addedDateRaw),
         pickStrVal(c, ["REGION", "region"]),
         pickStrVal(c, ["ROUTE_NUMBER", "ROUTE", "route"]),
-        pickStrVal(c, ["CUSTOMER_CATEGORY", "customerCategory", "customerType"]),
+        pickStrVal(c, ["CUSTOMER_CATEGORY", "customerCategory"]),
+        getCustomerType(c),
+        getCustomerPrice(c),
         pickStrVal(c, ["CUSTOMER_NAME", "customerName"]),
         pickStrVal(c, ["CUSTOMER_CODE", "customerCode"]) || pickStrVal(c, ["CUSTOMER_ID", "customerId"]),
         pickStrVal(c, ["CUSTOMER_PHONE", "customerPhone", "phoneNumber"]),
