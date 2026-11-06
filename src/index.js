@@ -18,6 +18,7 @@ const fetchNewEnquiriesBigQuery = require('./admin/fetchNewEnquiriesBigQuery');
 const fetchAllCustomersBigQuery = require('./admin/fetchAllCustomersBigQuery');
 const fetchDepositReportBigQuery = require('./admin/fetchDepositReportBigQuery');
 const fetchCouponIssueReportBigQuery = require('./admin/fetchCouponIssueReportBigQuery');
+const fetchInvalidCouponLogsBigQuery = require('./admin/fetchInvalidCouponLogsBigQuery');
 
 const { generateDepositReportExcel } = require('./admin/adminDepositReportExcel');
 const { searchCustomersBigQuery } = require('./admin/adminCustomerController');
@@ -4341,6 +4342,40 @@ app.get("/api/admin/coupon-issue-report-bigquery", async (req, res) => {
     });
   } catch (error) {
     console.error("Error in coupon issue report BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+app.all(["/api/cashier/invalid-coupon-logs-bigquery", "/api/admin/invalid-coupon-logs-bigquery"], async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      region,
+      route,
+      staffRole,
+      queryText,
+      search,
+      page,
+      pageSize,
+    } = { ...req.query, ...req.body };
+
+    const result = await fetchInvalidCouponLogsBigQuery({
+      startDate,
+      endDate,
+      region,
+      route,
+      staffRole,
+      queryText: queryText || search,
+      page,
+      pageSize,
+    });
+
+    res.status(200).json(result);
+  } catch (error) {
+    console.error("Error in invalid coupon logs BigQuery:", error);
     if (!res.headersSent) {
       res.status(500).json({ success: false, message: error.message });
     }
