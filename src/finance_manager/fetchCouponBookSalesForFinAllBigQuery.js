@@ -222,15 +222,15 @@ async function fetchCouponBookSalesForFinAllBigQuery({ startDate, endDate, fromW
     const customersByPaymentTypeList = couponBookSaleReportList;
 
     console.log("\n=================== PAYMENT TYPE SUMMARY ===================");
-    console.log(`💳 Payment Type         : ${fromWhere}`);
+    console.log(`💳 Payment Type          : ${fromWhere}`);
     console.log(`💰 Total Payment Amount  : AED ${totalAmountSum.toFixed(2)}`);
     console.log(`👥 Total Customer Docs   : ${customersByPaymentTypeList.length}`);
     console.log("============================================================");
 
     console.log("\n=================== BIGQUERY MB STATS ===================");
-    console.log(`📍 REGION ID           : ALL`);
-    console.log(`🔥 TOTAL BYTES SCANNED : ${totalBytesProcessed_MB} MB (${dataBytesProcessed} bytes)`);
-    console.log(`💳 TOTAL BYTES BILLED  : ${totalBytesBilled_MB} MB (${dataBytesBilled} bytes)`);
+    console.log(`📍 REGION ID            : ALL`);
+    console.log(`🔥 TOTAL BYTES SCANNED  : ${totalBytesProcessed_MB} MB (${dataBytesProcessed} bytes)`);
+    console.log(`💳 TOTAL BYTES BILLED    : ${totalBytesBilled_MB} MB (${dataBytesBilled} bytes)`);
     console.log(`⚡ BigQuery Cache Hit   : ${isCacheHit ? "YES ($0.00 cost)" : "NO (Live Scanned from BigQuery Storage)"}`);
     console.log(`⏱️ Total Slot Millis    : ${slotMs}`);
     console.log(`⏱️ BigQuery Query Time  : ${bqDuration}ms`);
