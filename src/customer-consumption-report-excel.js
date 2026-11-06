@@ -250,15 +250,29 @@ function getExcelColumnName(index) {
 }
 
 // ---------------- DATE FORMAT HELPER ----------------
-function fmt(dateLike) {
-  if (!dateLike) return '';
-  // Firestore Timestamp objects have a toDate() method; handle both that
-  // and raw millis/date strings.
-  const d =
-    dateLike && typeof dateLike.toDate === 'function'
-      ? dateLike.toDate()
-      : new Date(dateLike);
-  if (Number.isNaN(d.getTime())) return '';
+function fmt(dLike) {
+  if (!dLike) return '';
+  let d;
+  if (typeof dLike === 'object') {
+    if (typeof dLike.toDate === 'function') {
+      d = dLike.toDate();
+    } else if (dLike._seconds !== undefined) {
+      d = new Date(Number(dLike._seconds) * 1000);
+    } else if (dLike.seconds !== undefined) {
+      d = new Date(Number(dLike.seconds) * 1000);
+    } else if (dLike._nanoseconds !== undefined && dLike._seconds === undefined) {
+      d = new Date(Math.floor(Number(dLike._nanoseconds) / 1000000));
+    }
+  }
+  if (!d) {
+    if (typeof dLike === 'number' || (typeof dLike === 'string' && /^\d+$/.test(dLike))) {
+      const num = Number(dLike);
+      d = new Date(num < 10000000000 ? num * 1000 : num);
+    } else {
+      d = new Date(dLike);
+    }
+  }
+  if (!d || Number.isNaN(d.getTime())) return '';
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const yyyy = d.getFullYear();
@@ -274,7 +288,7 @@ router.get('/customer-consumption-report/excel-direct', async (req, res) => {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Customer Consumption Report');
 
-    // ---------------- EXACT 26 HEADERS ----------------
+    // ---------------- EXACT 28 HEADERS ----------------
     const headers = [
       'Sl',
       'Date',
@@ -285,8 +299,6 @@ router.get('/customer-consumption-report/excel-direct', async (req, res) => {
       'Added By Staff Type',
       'Added By Staff Name',
       'Total Consumption',
-      'FOC Sold Quantity',
-      'MFOC Sold Quantity',
       'Joined Date',
       'Customer Category',
       'Customer Name',
@@ -301,6 +313,8 @@ router.get('/customer-consumption-report/excel-direct', async (req, res) => {
       'Location',
       'DSR Bottles',
       'Five Gallon',
+      'MFOC',
+      'FOC',
       'AA Coupon',
       'AB Coupon',
       '500ml (12 Pcs)',
@@ -386,14 +400,14 @@ router.get('/customer-consumption-report/excel-direct', async (req, res) => {
 
     // ---------------- DATA ROWS ----------------
     const rows = excelDataList.map((c, idx) => {
-      const fiveGallonCount = pickNum(c, ['FIVE_GALLON_TOTAL_COUNT', 'fiveGallonTotalCount']);
-      const normalSold = pickNum(c, ['FILLED_FIVE_GALLON_BOTTLE']);
-      const focSold = pickNum(c, ['FOC_BOTTLES', 'focBottles']);
-      const mfocSold = pickNum(c, ['M_FOC_BOTTLES', 'mFocBottles']);
+      const fiveGallonCount = pickNum(c, ['FIVE_GALLON_TOTAL_COUNT', 'fiveGallonTotalCount']) || (c.FIVE_GALLON_BOTTLE ? pickNum(c.FIVE_GALLON_BOTTLE, ['TOTAL_COUNT', 'totalCount']) : 0);
+      const normalSold = pickNum(c, ['FILLED_FIVE_GALLON_BOTTLE', 'FIVE_GALLON_TOTAL_COUNT']) || (c.FIVE_GALLON_BOTTLE ? pickNum(c.FIVE_GALLON_BOTTLE, ['TOTAL_COUNT', 'totalCount']) : 0);
+      const focSold = pickNum(c, ['FOC_BOTTLES', 'focBottles', 'FOC', 'foc']);
+      const mfocSold = pickNum(c, ['M_FOC_BOTTLES', 'mFocBottles', 'MFOC_BOTTLES', 'mfocBottles', 'M_FOC', 'MFOC', 'mfoc']);
       const totalConsumption = normalSold + focSold + mfocSold;
       const displayValue = fiveGallonCount > 0 ? fiveGallonCount : normalSold;
-      const activeDateRaw = pick(c, ['ADDED_BY_DATE', 'activeDate', 'ADDED_BY_DATE_MILLIS']);
-      const customerJoinedDateRaw = pick(c, ['JOINED_DATE', 'CUSTOMER_JOINED_DATE', 'CUSTOMER_CREATED_DATE', 'JOINED_DATE_MILLIS']);
+      const activeDateRaw = c.ADDED_BY_DATE || c.activeDate || c.ADDED_BY_DATE_MILLIS;
+      const customerJoinedDateRaw = c.JOINED_DATE || c.CUSTOMER_JOINED_DATE || c.CUSTOMER_CREATED_DATE || c.JOINED_DATE_MILLIS;
 
       const customerCodeVal = pickStr(c, ['CUSTOMER_CODE', 'customerCode']);
       const customerIdVal = pickStr(c, ['CUSTOMER_ID', 'customerID', 'objectID', 'id']);
@@ -415,22 +429,22 @@ router.get('/customer-consumption-report/excel-direct', async (req, res) => {
         addedByStaffTypeVal,                                              // 7. Added By Staff Type
         addedByStaffNameVal,                                              // 8. Added By Staff Name
         String(totalConsumption),                                         // 9. Total Consumption
-        String(focSold),                                                  // 10. FOC Sold Quantity
-        String(mfocSold),                                                 // 11. MFOC Sold Quantity
-        fmt(customerJoinedDateRaw),                                       // 12. Joined Date
-        pickStr(c, ['CUSTOMER_CATEGORY', 'customerType', 'customerCategory']), // 13. Customer Category
-        pickStr(c, ['CUSTOMER_NAME', 'customerName', 'name']),           // 14. Customer Name
-        displayCustomerCode,                                              // 15. Customer Code/ID
-        pickStr(c, ['CUSTOMER_PHONE', 'customerPhone', 'PHONE_NUMBER', 'phoneNumber']), // 16. Phone Number
-        formatServiceDay(pickStr(c, ['DELIVERY_DAY', 'serviceDay', 'deliveryDay'])), // 17. Service Day
-        pickNum(c, ['CUSTOMER_PRICE', 'customerPrice']).toFixed(2),       // 18. Customer Price
-        pickStr(c, ['BUILDING_NAME', 'buildingName']),                    // 19. Building Name
-        pickStr(c, ['BUILDING_NUMBER', 'buildingNumber']),                // 20. Building Number
-        pickStr(c, ['FLOOR', 'floor']),                                   // 21. Floor
-        pickStr(c, ['ROOM_NUMBER', 'roomNumber', 'ROOM', 'room']),        // 22. Room
-        pickStr(c, ['LOCATION', 'location', 'BUILDING_LOCATION', 'buildingLocation', 'STREET_NAME', 'street', 'ADDRESS', 'address']), // 23. Location
-        String(pickNum(c, ['DSR_BOTTLES', 'dsrBottles', 'REQUIRED_BOTTLES'])), // 24. DSR Bottles
-        displayValue > 0 ? String(displayValue) : '',                     // 25. Five Gallon
+        fmt(customerJoinedDateRaw),                                       // 10. Joined Date
+        pickStr(c, ['CUSTOMER_CATEGORY', 'customerType', 'customerCategory']), // 11. Customer Category
+        pickStr(c, ['CUSTOMER_NAME', 'customerName', 'name']),           // 12. Customer Name
+        displayCustomerCode,                                              // 13. Customer Code/ID
+        pickStr(c, ['CUSTOMER_PHONE', 'customerPhone', 'PHONE_NUMBER', 'phoneNumber']), // 14. Phone Number
+        formatServiceDay(pickStr(c, ['DELIVERY_DAY', 'serviceDay', 'deliveryDay'])), // 15. Service Day
+        pickNum(c, ['CUSTOMER_PRICE', 'customerPrice']).toFixed(2),       // 16. Customer Price
+        pickStr(c, ['BUILDING_NAME', 'buildingName']),                    // 17. Building Name
+        pickStr(c, ['BUILDING_NUMBER', 'buildingNumber']),                // 18. Building Number
+        pickStr(c, ['FLOOR', 'floor']),                                   // 19. Floor
+        pickStr(c, ['ROOM_NUMBER', 'roomNumber', 'ROOM', 'room']),        // 20. Room
+        pickStr(c, ['LOCATION', 'location', 'BUILDING_LOCATION', 'buildingLocation', 'STREET_NAME', 'street', 'ADDRESS', 'address']), // 21. Location
+        String(pickNum(c, ['DSR_BOTTLES', 'dsrBottles', 'REQUIRED_BOTTLES'])), // 22. DSR Bottles
+        displayValue > 0 ? String(displayValue) : '',                     // 23. Five Gallon
+        String(mfocSold),                                                 // 24. MFOC
+        String(focSold),                                                  // 25. FOC
         getCouponQty(c, 'AA Coupon'),                                     // 26. AA Coupon
         getCouponQty(c, 'AB Coupon'),                                     // 27. AB Coupon
         get500ml12Qty(c),                                                 // 28. 500ml (12 Pcs)

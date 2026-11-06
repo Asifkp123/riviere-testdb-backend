@@ -4745,8 +4745,6 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       "Added By Staff Type",
       "Added By Staff Name",
       "Total Consumption",
-      "FOC Sold Quantity",
-      "MFOC Sold Quantity",
       "Joined Date",
       "Customer Category",
       "Customer Type",
@@ -4762,6 +4760,8 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       "Location",
       "DSR Bottles",
       "Five Gallon",
+      "MFOC",
+      "FOC",
       "AA Coupon",
       "AB Coupon",
       "500ml (12 Pcs)",
@@ -4777,13 +4777,13 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
 
     // Data Rows
     const rows = excelDataList.map((c, idx) => {
-      const fiveGallonCount = pickNum(c, ["FIVE_GALLON_TOTAL_COUNT", "fiveGallonTotalCount"]);
-      const normalSold = pickNum(c, ["FILLED_FIVE_GALLON_BOTTLE"]);
-      const focSold = pickNum(c, ["FOC_BOTTLES", "focBottles"]);
-      const mfocSold = pickNum(c, ["M_FOC_BOTTLES", "mFocBottles"]);
+      const fiveGallonCount = pickNum(c, ["FIVE_GALLON_TOTAL_COUNT", "fiveGallonTotalCount"]) || (c.FIVE_GALLON_BOTTLE ? pickNum(c.FIVE_GALLON_BOTTLE, ["TOTAL_COUNT", "totalCount"]) : 0);
+      const normalSold = pickNum(c, ["FILLED_FIVE_GALLON_BOTTLE", "FIVE_GALLON_TOTAL_COUNT"]) || (c.FIVE_GALLON_BOTTLE ? pickNum(c.FIVE_GALLON_BOTTLE, ["TOTAL_COUNT", "totalCount"]) : 0);
+      const focSold = pickNum(c, ["FOC_BOTTLES", "focBottles", "FOC", "foc"]);
+      const mfocSold = pickNum(c, ["M_FOC_BOTTLES", "mFocBottles", "MFOC_BOTTLES", "mfocBottles", "M_FOC", "MFOC", "mfoc"]);
       const totalConsumption = normalSold + focSold + mfocSold;
       const displayValue = fiveGallonCount > 0 ? fiveGallonCount : normalSold;
-      const activeDateRaw = pickStr(c, ["ADDED_BY_DATE", "activeDate"]) || c["ADDED_BY_DATE_MILLIS"] || (c["ADDED_BY_DATE"] && c["ADDED_BY_DATE"]["_seconds"] ? c["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
+      const activeDateRaw = c.ADDED_BY_DATE || c.activeDate || c.ADDED_BY_DATE_MILLIS;
       const customerJoinedDateRaw = c.JOINED_DATE || c.CUSTOMER_JOINED_DATE || c.CUSTOMER_CREATED_DATE || c.JOINED_DATE_MILLIS;
 
       const customerCodeVal = pickStr(c, ["CUSTOMER_CODE", "customerCode"]);
@@ -4806,22 +4806,22 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
         addedByStaffTypeVal,                                              // 7. Added By Staff Type
         addedByStaffNameVal,                                              // 8. Added By Staff Name
         String(totalConsumption),                                         // 9. Total Consumption
-        String(focSold),                                                  // 10. FOC Sold Quantity
-        String(mfocSold),                                                 // 11. MFOC Sold Quantity
-        fmtDate(customerJoinedDateRaw),                                   // 12. Joined Date
-        pickStr(c, ["CUSTOMER_CATEGORY", "customerType", "customerCategory"]), // 13. Customer Category
-        pickStr(c, ["CUSTOMER_NAME", "customerName", "name"]),           // 14. Customer Name
-        displayCustomerCode,                                              // 15. Customer Code/ID
-        pickStr(c, ["CUSTOMER_PHONE", "customerPhone", "PHONE_NUMBER", "phoneNumber"]), // 16. Phone Number
-        formatServiceDay(pickStr(c, ["DELIVERY_DAY", "serviceDay", "deliveryDay"])), // 17. Service Day
-        pickNum(c, ["CUSTOMER_PRICE", "customerPrice"]).toFixed(2),       // 18. Customer Price
-        pickStr(c, ["BUILDING_NAME", "buildingName"]),                    // 19. Building Name
-        pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]),                // 20. Building Number
-        pickStr(c, ["FLOOR", "floor"]),                                   // 21. Floor
-        pickStr(c, ["ROOM_NUMBER", "roomNumber", "ROOM", "room"]),        // 22. Room
-        pickStr(c, ["LOCATION", "location", "BUILDING_LOCATION", "buildingLocation", "STREET_NAME", "street", "ADDRESS", "address"]), // 23. Location
-        String(pickNum(c, ["DSR_BOTTLES", "dsrBottles", "REQUIRED_BOTTLES"])), // 24. DSR Bottles
-        displayValue > 0 ? String(displayValue) : "",                     // 25. Five Gallon
+        fmtDate(customerJoinedDateRaw),                                   // 10. Joined Date
+        pickStr(c, ["CUSTOMER_CATEGORY", "customerType", "customerCategory"]), // 11. Customer Category
+        pickStr(c, ["CUSTOMER_NAME", "customerName", "name"]),           // 12. Customer Name
+        displayCustomerCode,                                              // 13. Customer Code/ID
+        pickStr(c, ["CUSTOMER_PHONE", "customerPhone", "PHONE_NUMBER", "phoneNumber"]), // 14. Phone Number
+        formatServiceDay(pickStr(c, ["DELIVERY_DAY", "serviceDay", "deliveryDay"])), // 15. Service Day
+        pickNum(c, ["CUSTOMER_PRICE", "customerPrice"]).toFixed(2),       // 16. Customer Price
+        pickStr(c, ["BUILDING_NAME", "buildingName"]),                    // 17. Building Name
+        pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]),                // 18. Building Number
+        pickStr(c, ["FLOOR", "floor"]),                                   // 19. Floor
+        pickStr(c, ["ROOM_NUMBER", "roomNumber", "ROOM", "room"]),        // 20. Room
+        pickStr(c, ["LOCATION", "location", "BUILDING_LOCATION", "buildingLocation", "STREET_NAME", "street", "ADDRESS", "address"]), // 21. Location
+        String(pickNum(c, ["DSR_BOTTLES", "dsrBottles", "REQUIRED_BOTTLES"])), // 22. DSR Bottles
+        displayValue > 0 ? String(displayValue) : "",                     // 23. Five Gallon
+        String(mfocSold),                                                 // 24. MFOC
+        String(focSold),                                                  // 25. FOC
         getCouponQty(c, "AA Coupon"),                                     // 26. AA Coupon
         getCouponQty(c, "AB Coupon"),                                     // 27. AB Coupon
         get500ml12Qty(c),                                                 // 28. 500ml (12 Pcs)

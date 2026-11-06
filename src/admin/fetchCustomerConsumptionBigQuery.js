@@ -596,9 +596,9 @@ try {
             const dataObj = JSON.parse(row.data);
             dataObj.id = row.document_id;
 
-            const normalSold = Number(dataObj.FILLED_FIVE_GALLON_BOTTLE) || 0;
-            const focSold = Number(dataObj.FOC_BOTTLES) || 0;
-            const mfocSold = Number(dataObj.M_FOC_BOTTLES) || 0;
+            const normalSold = Number(dataObj.FILLED_FIVE_GALLON_BOTTLE ?? dataObj.FIVE_GALLON_TOTAL_COUNT ?? dataObj.FIVE_GALLON_BOTTLE?.TOTAL_COUNT ?? 0) || 0;
+            const focSold = Number(dataObj.FOC_BOTTLES ?? dataObj.FOC_COUNT ?? dataObj.FOC_BOTTLE ?? dataObj.FOC ?? 0) || 0;
+            const mfocSold = Number(dataObj.M_FOC_BOTTLES ?? dataObj.MFOC_BOTTLES ?? dataObj.M_FOC ?? dataObj.MFOC ?? 0) || 0;
             const totalConsumption = normalSold + focSold + mfocSold;
 
             dataObj.FILLED_FIVE_GALLON_BOTTLE = normalSold;
