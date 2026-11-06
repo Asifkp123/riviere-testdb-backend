@@ -115,9 +115,12 @@ async function fetchPendingTasksBigQuery(req, res) {
           document_id,
           data,
           COALESCE(
+            SAFE_CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE') AS TIMESTAMP),
+            SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE._seconds') AS INT64)),
+            SAFE_CAST(JSON_VALUE(data, '$.SHIFTING_DATE') AS TIMESTAMP),
             SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT') AS TIMESTAMP),
             SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.CREATED_AT._seconds') AS INT64))
-          ) AS CREATED_AT_TS
+          ) AS EFFECTIVE_DATE_TS
         FROM unified_source
         WHERE
           (
@@ -198,12 +201,18 @@ async function fetchPendingTasksBigQuery(req, res) {
           ))
           AND (
             @startDate IS NULL OR @startDate = '' OR COALESCE(
+              SAFE_CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE') AS TIMESTAMP),
+              SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE._seconds') AS INT64)),
+              SAFE_CAST(JSON_VALUE(data, '$.SHIFTING_DATE') AS TIMESTAMP),
               SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT') AS TIMESTAMP),
               SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.CREATED_AT._seconds') AS INT64))
             ) >= SAFE_CAST(@startDate AS TIMESTAMP)
           )
           AND (
             @endDate IS NULL OR @endDate = '' OR COALESCE(
+              SAFE_CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE') AS TIMESTAMP),
+              SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE._seconds') AS INT64)),
+              SAFE_CAST(JSON_VALUE(data, '$.SHIFTING_DATE') AS TIMESTAMP),
               SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT') AS TIMESTAMP),
               SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.CREATED_AT._seconds') AS INT64))
             ) <= SAFE_CAST(@endDate AS TIMESTAMP)
@@ -220,9 +229,9 @@ async function fetchPendingTasksBigQuery(req, res) {
         (SELECT COUNT(1) FROM filtered_docs) AS total_count,
         document_id,
         data,
-        CREATED_AT_TS
+        EFFECTIVE_DATE_TS
       FROM filtered_docs
-      ORDER BY CREATED_AT_TS ASC, document_id ASC
+      ORDER BY EFFECTIVE_DATE_TS ASC NULLS LAST, document_id ASC
       LIMIT @pageSize OFFSET @offset
     `;
 
@@ -263,6 +272,11 @@ async function fetchPendingTasksBigQuery(req, res) {
       docData.id = row.document_id;
       docData.document_id = row.document_id;
       docData.objectID = row.document_id;
+      if (!docData.EFFECTIVE_DATE && row.EFFECTIVE_DATE_TS) {
+        docData.EFFECTIVE_DATE = typeof row.EFFECTIVE_DATE_TS === "object" && row.EFFECTIVE_DATE_TS.value
+          ? row.EFFECTIVE_DATE_TS.value
+          : row.EFFECTIVE_DATE_TS;
+      }
       return docData;
     });
 
