@@ -595,6 +595,18 @@ try {
         try {
             const dataObj = JSON.parse(row.data);
             dataObj.id = row.document_id;
+
+            const normalSold = Number(dataObj.FILLED_FIVE_GALLON_BOTTLE) || 0;
+            const focSold = Number(dataObj.FOC_BOTTLES) || 0;
+            const mfocSold = Number(dataObj.M_FOC_BOTTLES) || 0;
+            const totalConsumption = normalSold + focSold + mfocSold;
+
+            dataObj.FILLED_FIVE_GALLON_BOTTLE = normalSold;
+            dataObj.FOC_BOTTLES = focSold;
+            dataObj.M_FOC_BOTTLES = mfocSold;
+            dataObj.TOTAL_CONSUMPTION = totalConsumption;
+            dataObj.totalConsumption = totalConsumption;
+
             resultList.push(dataObj);
         } catch (e) {
             console.error("Error parsing bill row JSON: ", e);

@@ -4734,7 +4734,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       return qty > 0 ? String(qty) : "";
     };
 
-    // Exactly 27 requested columns
+    // Exactly 28 requested columns
     const headers = [
       "Sl",
       "Date",
@@ -4745,6 +4745,8 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       "Added By Staff Type",
       "Added By Staff Name",
       "Total Consumption",
+      "FOC Sold Quantity",
+      "MFOC Sold Quantity",
       "Joined Date",
       "Customer Category",
       "Customer Type",
@@ -4776,8 +4778,11 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
     // Data Rows
     const rows = excelDataList.map((c, idx) => {
       const fiveGallonCount = pickNum(c, ["FIVE_GALLON_TOTAL_COUNT", "fiveGallonTotalCount"]);
-      const totalConsumption = pickNum(c, ["FILLED_FIVE_GALLON_BOTTLE", "totalConsumption"]);
-      const displayValue = fiveGallonCount > 0 ? fiveGallonCount : totalConsumption;
+      const normalSold = pickNum(c, ["FILLED_FIVE_GALLON_BOTTLE"]);
+      const focSold = pickNum(c, ["FOC_BOTTLES", "focBottles"]);
+      const mfocSold = pickNum(c, ["M_FOC_BOTTLES", "mFocBottles"]);
+      const totalConsumption = normalSold + focSold + mfocSold;
+      const displayValue = fiveGallonCount > 0 ? fiveGallonCount : normalSold;
       const activeDateRaw = pickStr(c, ["ADDED_BY_DATE", "activeDate"]) || c["ADDED_BY_DATE_MILLIS"] || (c["ADDED_BY_DATE"] && c["ADDED_BY_DATE"]["_seconds"] ? c["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
       const customerJoinedDateRaw = c.JOINED_DATE || c.CUSTOMER_JOINED_DATE || c.CUSTOMER_CREATED_DATE || c.JOINED_DATE_MILLIS;
 
@@ -4800,25 +4805,26 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
         staffNameVal,                                                     // 6. Staff Name
         addedByStaffTypeVal,                                              // 7. Added By Staff Type
         addedByStaffNameVal,                                              // 8. Added By Staff Name
-        totalConsumption ? String(totalConsumption) : "0",                // 9. Total Consumption
-        fmtDate(customerJoinedDateRaw),                                   // 10. Joined Date
-        pickStr(c, ["CUSTOMER_CATEGORY", "customerCategory"]),            // 11. Customer Category
-        pickStr(c, ["CUSTOMER_TYPE", "customerType"]),                    // 12. Customer Type
-        pickStr(c, ["CUSTOMER_NAME", "customerName", "name"]),           // 13. Customer Name
-        displayCustomerCode,                                              // 14. Customer Code/ID
-        pickStr(c, ["CUSTOMER_PHONE", "customerPhone", "PHONE_NUMBER", "phoneNumber"]), // 15. Phone Number
-        formatServiceDay(pickStr(c, ["DELIVERY_DAY", "serviceDay", "deliveryDay"])), // 15. Service Day
-        pickNum(c, ["CUSTOMER_PRICE", "customerPrice"]).toFixed(2),       // 16. Customer Price
-        pickStr(c, ["BUILDING_NAME", "buildingName"]),                    // 17. Building Name
-        pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]),                // 18. Building Number
-        pickStr(c, ["FLOOR", "floor"]),                                   // 19. Floor
-        pickStr(c, ["ROOM_NUMBER", "roomNumber", "ROOM", "room"]),        // 20. Room
-        pickStr(c, ["LOCATION", "location", "BUILDING_LOCATION", "buildingLocation", "STREET_NAME", "street", "ADDRESS", "address"]), // 21. Location
-        String(pickNum(c, ["DSR_BOTTLES", "dsrBottles", "REQUIRED_BOTTLES"])), // 22. DSR Bottles
-        displayValue > 0 ? String(displayValue) : "",                     // 23. Five Gallon
-        getCouponQty(c, "AA Coupon"),                                     // 24. AA Coupon
-        getCouponQty(c, "AB Coupon"),                                     // 25. AB Coupon
-        get500ml12Qty(c),                                                 // 26. 500ml (12 Pcs)
+        String(totalConsumption),                                         // 9. Total Consumption
+        String(focSold),                                                  // 10. FOC Sold Quantity
+        String(mfocSold),                                                 // 11. MFOC Sold Quantity
+        fmtDate(customerJoinedDateRaw),                                   // 12. Joined Date
+        pickStr(c, ["CUSTOMER_CATEGORY", "customerType", "customerCategory"]), // 13. Customer Category
+        pickStr(c, ["CUSTOMER_NAME", "customerName", "name"]),           // 14. Customer Name
+        displayCustomerCode,                                              // 15. Customer Code/ID
+        pickStr(c, ["CUSTOMER_PHONE", "customerPhone", "PHONE_NUMBER", "phoneNumber"]), // 16. Phone Number
+        formatServiceDay(pickStr(c, ["DELIVERY_DAY", "serviceDay", "deliveryDay"])), // 17. Service Day
+        pickNum(c, ["CUSTOMER_PRICE", "customerPrice"]).toFixed(2),       // 18. Customer Price
+        pickStr(c, ["BUILDING_NAME", "buildingName"]),                    // 19. Building Name
+        pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]),                // 20. Building Number
+        pickStr(c, ["FLOOR", "floor"]),                                   // 21. Floor
+        pickStr(c, ["ROOM_NUMBER", "roomNumber", "ROOM", "room"]),        // 22. Room
+        pickStr(c, ["LOCATION", "location", "BUILDING_LOCATION", "buildingLocation", "STREET_NAME", "street", "ADDRESS", "address"]), // 23. Location
+        String(pickNum(c, ["DSR_BOTTLES", "dsrBottles", "REQUIRED_BOTTLES"])), // 24. DSR Bottles
+        displayValue > 0 ? String(displayValue) : "",                     // 25. Five Gallon
+        getCouponQty(c, "AA Coupon"),                                     // 26. AA Coupon
+        getCouponQty(c, "AB Coupon"),                                     // 27. AB Coupon
+        get500ml12Qty(c),                                                 // 28. 500ml (12 Pcs)
       ];
     });
     console.log(`📝 [EXCEL] rows built: ${rows.length} (+${Date.now() - tBuild}ms)`);
