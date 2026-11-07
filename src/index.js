@@ -4777,12 +4777,11 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
 
     // Data Rows
     const rows = excelDataList.map((c, idx) => {
-      const fiveGallonCount = pickNum(c, ["FIVE_GALLON_TOTAL_COUNT", "fiveGallonTotalCount"]) || (c.FIVE_GALLON_BOTTLE ? pickNum(c.FIVE_GALLON_BOTTLE, ["TOTAL_COUNT", "totalCount"]) : 0);
-      const normalSold = pickNum(c, ["FILLED_FIVE_GALLON_BOTTLE", "FIVE_GALLON_TOTAL_COUNT"]) || (c.FIVE_GALLON_BOTTLE ? pickNum(c.FIVE_GALLON_BOTTLE, ["TOTAL_COUNT", "totalCount"]) : 0);
+      const fiveGallonCount = pickNum(c, ["FIVE_GALLON_TOTAL_COUNT", "fiveGallonTotalCount"]);
+      const totalConsumption = pickNum(c, ["FILLED_FIVE_GALLON_BOTTLE", "totalConsumption"]);
+      const displayValue = fiveGallonCount > 0 ? fiveGallonCount : totalConsumption;
       const focSold = pickNum(c, ["FOC_BOTTLES", "focBottles", "FOC", "foc"]);
       const mfocSold = pickNum(c, ["M_FOC_BOTTLES", "mFocBottles", "MFOC_BOTTLES", "mfocBottles", "M_FOC", "MFOC", "mfoc"]);
-      const totalConsumption = normalSold + focSold + mfocSold;
-      const displayValue = fiveGallonCount > 0 ? fiveGallonCount : normalSold;
       const activeDateRaw = c.ADDED_BY_DATE || c.activeDate || c["ADDED_BY_DATE_MILLIS"] || (c["ADDED_BY_DATE"] && c["ADDED_BY_DATE"]["_seconds"] ? c["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
       const customerJoinedDateRaw = c.JOINED_DATE || c.CUSTOMER_JOINED_DATE || c.CUSTOMER_CREATED_DATE || c.JOINED_DATE_MILLIS;
 
@@ -4822,7 +4821,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
         staffNameVal,                                                     // 6. Staff Name
         addedByStaffTypeVal,                                              // 7. Added By Staff Type
         addedByStaffNameVal,                                              // 8. Added By Staff Name
-        String(totalConsumption),                                         // 9. Total Consumption
+        totalConsumption ? String(totalConsumption) : "0",                // 9. Total Consumption
         fmtDate(customerJoinedDateRaw),                                   // 10. Joined Date
         pickStr(c, ["CUSTOMER_CATEGORY", "customerCategory"]),            // 11. Customer Category
         customerTypeVal,                                                  // 12. Customer Type
