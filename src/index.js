@@ -4840,7 +4840,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
         pickStr(c, ["ROOM_NUMBER", "roomNumber", "ROOM", "room"]),        // 21. Room
         pickStr(c, ["LOCATION", "location", "BUILDING_LOCATION", "buildingLocation", "STREET_NAME", "street", "ADDRESS", "address"]), // 22. Location
         String(pickNum(c, ["DSR_BOTTLES", "dsrBottles", "REQUIRED_BOTTLES"])), // 23. DSR Bottles
-        displayValue > 0 ? String(displayValue) : "",                     // 24. Five Gallon
+        filledBottles > 0 ? String(filledBottles) : "",                   // 24. Five Gallon
         String(mfocSold),                                                 // 25. MFOC
         String(focSold),                                                  // 26. FOC
         getCouponQty(c, "AA Coupon"),                                     // 27. AA Coupon
