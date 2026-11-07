@@ -607,6 +607,21 @@ try {
             dataObj.TOTAL_CONSUMPTION = totalConsumption;
             dataObj.totalConsumption = totalConsumption;
 
+            if (!dataObj.CUSTOMER_TYPE || dataObj.CUSTOMER_TYPE === "-") {
+                const types = [];
+                if (String(dataObj.CREDIT_CUSTOMER || "").trim().toUpperCase() === "YES") types.push("Credit Customer");
+                if (String(dataObj.PET_BOTTLE_CUSTOMER || "").trim().toUpperCase() === "YES") types.push("Pet Bottle Customer");
+                if (String(dataObj.ONE_TIME_CUSTOMER || "").trim().toUpperCase() === "YES") types.push("One - time Customer");
+                if (types.length > 0) {
+                    dataObj.CUSTOMER_TYPE = types.join(", ");
+                } else {
+                    const cat = String(dataObj.CUSTOMER_CATEGORY || "").trim().toLowerCase();
+                    if (cat.includes("one time") || cat.includes("one - time")) dataObj.CUSTOMER_TYPE = "One - time Customer";
+                    else if (cat.includes("credit")) dataObj.CUSTOMER_TYPE = "Credit Customer";
+                    else if (cat.includes("pet bottle")) dataObj.CUSTOMER_TYPE = "Pet Bottle Customer";
+                }
+            }
+
             resultList.push(dataObj);
         } catch (e) {
             console.error("Error parsing bill row JSON: ", e);

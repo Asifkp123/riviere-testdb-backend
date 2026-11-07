@@ -4783,7 +4783,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       const mfocSold = pickNum(c, ["M_FOC_BOTTLES", "mFocBottles", "MFOC_BOTTLES", "mfocBottles", "M_FOC", "MFOC", "mfoc"]);
       const totalConsumption = normalSold + focSold + mfocSold;
       const displayValue = fiveGallonCount > 0 ? fiveGallonCount : normalSold;
-      const activeDateRaw = c.ADDED_BY_DATE || c.activeDate || c.ADDED_BY_DATE_MILLIS;
+      const activeDateRaw = c.ADDED_BY_DATE || c.activeDate || c["ADDED_BY_DATE_MILLIS"] || (c["ADDED_BY_DATE"] && c["ADDED_BY_DATE"]["_seconds"] ? c["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
       const customerJoinedDateRaw = c.JOINED_DATE || c.CUSTOMER_JOINED_DATE || c.CUSTOMER_CREATED_DATE || c.JOINED_DATE_MILLIS;
 
       const customerCodeVal = pickStr(c, ["CUSTOMER_CODE", "customerCode"]);
@@ -4796,6 +4796,23 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       const addedByStaffTypeVal = pickStr(c, ["REFERAL_BY_STAFF_TYPE", "referalByStaffType", "REFERRAL_BY_STAFF_TYPE", "referralByStaffType"]) || "-";
       const addedByStaffNameVal = pickStr(c, ["REFERAL_BY_NAME", "referalByName", "REFERRAL_BY_NAME", "referralByName"]) || "-";
 
+      let customerTypeVal = pickStr(c, ["CUSTOMER_TYPE", "customerType"]);
+      if (!customerTypeVal || customerTypeVal === "-") {
+        const types = [];
+        if (String(c.CREDIT_CUSTOMER || c.creditCustomer || "").trim().toUpperCase() === "YES") types.push("Credit Customer");
+        if (String(c.PET_BOTTLE_CUSTOMER || c.petBottleCustomer || "").trim().toUpperCase() === "YES") types.push("Pet Bottle Customer");
+        if (String(c.ONE_TIME_CUSTOMER || c.oneTimeCustomer || "").trim().toUpperCase() === "YES") types.push("One - time Customer");
+        if (types.length > 0) {
+          customerTypeVal = types.join(", ");
+        } else {
+          const cat = String(c.CUSTOMER_CATEGORY || c.customerCategory || "").trim().toLowerCase();
+          if (cat.includes("one time") || cat.includes("one - time")) customerTypeVal = "One - time Customer";
+          else if (cat.includes("credit")) customerTypeVal = "Credit Customer";
+          else if (cat.includes("pet bottle")) customerTypeVal = "Pet Bottle Customer";
+          else customerTypeVal = "-";
+        }
+      }
+
       return [
         String(idx + 1),                                                   // 1. Sl
         fmtDate(activeDateRaw),                                           // 2. Date
@@ -4807,24 +4824,25 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
         addedByStaffNameVal,                                              // 8. Added By Staff Name
         String(totalConsumption),                                         // 9. Total Consumption
         fmtDate(customerJoinedDateRaw),                                   // 10. Joined Date
-        pickStr(c, ["CUSTOMER_CATEGORY", "customerType", "customerCategory"]), // 11. Customer Category
-        pickStr(c, ["CUSTOMER_NAME", "customerName", "name"]),           // 12. Customer Name
-        displayCustomerCode,                                              // 13. Customer Code/ID
-        pickStr(c, ["CUSTOMER_PHONE", "customerPhone", "PHONE_NUMBER", "phoneNumber"]), // 14. Phone Number
-        formatServiceDay(pickStr(c, ["DELIVERY_DAY", "serviceDay", "deliveryDay"])), // 15. Service Day
-        pickNum(c, ["CUSTOMER_PRICE", "customerPrice"]).toFixed(2),       // 16. Customer Price
-        pickStr(c, ["BUILDING_NAME", "buildingName"]),                    // 17. Building Name
-        pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]),                // 18. Building Number
-        pickStr(c, ["FLOOR", "floor"]),                                   // 19. Floor
-        pickStr(c, ["ROOM_NUMBER", "roomNumber", "ROOM", "room"]),        // 20. Room
-        pickStr(c, ["LOCATION", "location", "BUILDING_LOCATION", "buildingLocation", "STREET_NAME", "street", "ADDRESS", "address"]), // 21. Location
-        String(pickNum(c, ["DSR_BOTTLES", "dsrBottles", "REQUIRED_BOTTLES"])), // 22. DSR Bottles
-        displayValue > 0 ? String(displayValue) : "",                     // 23. Five Gallon
-        String(mfocSold),                                                 // 24. MFOC
-        String(focSold),                                                  // 25. FOC
-        getCouponQty(c, "AA Coupon"),                                     // 26. AA Coupon
-        getCouponQty(c, "AB Coupon"),                                     // 27. AB Coupon
-        get500ml12Qty(c),                                                 // 28. 500ml (12 Pcs)
+        pickStr(c, ["CUSTOMER_CATEGORY", "customerCategory"]),            // 11. Customer Category
+        customerTypeVal,                                                  // 12. Customer Type
+        pickStr(c, ["CUSTOMER_NAME", "customerName", "name"]),           // 13. Customer Name
+        displayCustomerCode,                                              // 14. Customer Code/ID
+        pickStr(c, ["CUSTOMER_PHONE", "customerPhone", "PHONE_NUMBER", "phoneNumber"]), // 15. Phone Number
+        formatServiceDay(pickStr(c, ["DELIVERY_DAY", "serviceDay", "deliveryDay"])), // 16. Service Day
+        pickNum(c, ["CUSTOMER_PRICE", "customerPrice"]).toFixed(2),       // 17. Customer Price
+        pickStr(c, ["BUILDING_NAME", "buildingName"]),                    // 18. Building Name
+        pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]),                // 19. Building Number
+        pickStr(c, ["FLOOR", "floor"]),                                   // 20. Floor
+        pickStr(c, ["ROOM_NUMBER", "roomNumber", "ROOM", "room"]),        // 21. Room
+        pickStr(c, ["LOCATION", "location", "BUILDING_LOCATION", "buildingLocation", "STREET_NAME", "street", "ADDRESS", "address"]), // 22. Location
+        String(pickNum(c, ["DSR_BOTTLES", "dsrBottles", "REQUIRED_BOTTLES"])), // 23. DSR Bottles
+        displayValue > 0 ? String(displayValue) : "",                     // 24. Five Gallon
+        String(mfocSold),                                                 // 25. MFOC
+        String(focSold),                                                  // 26. FOC
+        getCouponQty(c, "AA Coupon"),                                     // 27. AA Coupon
+        getCouponQty(c, "AB Coupon"),                                     // 28. AB Coupon
+        get500ml12Qty(c),                                                 // 29. 500ml (12 Pcs)
       ];
     });
     console.log(`📝 [EXCEL] rows built: ${rows.length} (+${Date.now() - tBuild}ms)`);
