@@ -4777,11 +4777,15 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
 
     // Data Rows
     const rows = excelDataList.map((c, idx) => {
-      const fiveGallonCount = pickNum(c, ["FIVE_GALLON_TOTAL_COUNT", "fiveGallonTotalCount"]);
-      const totalConsumption = pickNum(c, ["FILLED_FIVE_GALLON_BOTTLE", "totalConsumption"]);
-      const displayValue = fiveGallonCount > 0 ? fiveGallonCount : totalConsumption;
+      const rawTotal = (c && c.TOTAL_CONSUMPTION !== undefined && c.TOTAL_CONSUMPTION !== null) ? c.TOTAL_CONSUMPTION : (c ? c.totalConsumption : undefined);
+      const filledBottles = pickNum(c, ["FILLED_FIVE_GALLON_BOTTLE", "filledFiveGallonBottle"]);
       const focSold = pickNum(c, ["FOC_BOTTLES", "focBottles", "FOC", "foc"]);
       const mfocSold = pickNum(c, ["M_FOC_BOTTLES", "mFocBottles", "MFOC_BOTTLES", "mfocBottles", "M_FOC", "MFOC", "mfoc"]);
+      const totalConsumption = (rawTotal !== undefined && rawTotal !== null && rawTotal !== "")
+        ? pickNum(c, ["TOTAL_CONSUMPTION", "totalConsumption"])
+        : (filledBottles + focSold + mfocSold);
+      const fiveGallonCount = pickNum(c, ["FIVE_GALLON_TOTAL_COUNT", "fiveGallonTotalCount"]);
+      const displayValue = fiveGallonCount > 0 ? fiveGallonCount : totalConsumption;
       const activeDateRaw = c.ADDED_BY_DATE || c.activeDate || c["ADDED_BY_DATE_MILLIS"] || (c["ADDED_BY_DATE"] && c["ADDED_BY_DATE"]["_seconds"] ? c["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
       const customerJoinedDateRaw = c.JOINED_DATE || c.CUSTOMER_JOINED_DATE || c.CUSTOMER_CREATED_DATE || c.JOINED_DATE_MILLIS;
 
