@@ -1,12 +1,11 @@
 const { bigquery } = require("../bigquery");
-const { db } = require("../firebase");
 
 const BQ_PROJECT = "riviere-a1ff4";
 const T_CHANGELOG = `\`${BQ_PROJECT}.INVALID_COUPON_LOGS.invalid_coupon_logs_raw_changelog\``;
 
 /**
- * Fetch Invalid Coupon Scan Logs from BigQuery with dynamic filters and pagination.
- * Falls back to Firestore if the BigQuery table has not yet been populated.
+ * Fetch Invalid Coupon Scan Logs exclusively from BigQuery with dynamic filters and pagination.
+ * All filters (Date, Region, Route, Role, Search Query) execute natively in BigQuery.
  */
 async function fetchInvalidCouponLogsBigQuery({
   startDate,
@@ -42,30 +41,35 @@ async function fetchInvalidCouponLogsBigQuery({
     }
 
     if (region && region !== "Region" && region !== "All" && region.trim()) {
-      postDedupFilters.push("LOWER(JSON_VALUE(data, '$.region')) = LOWER(@region)");
+      postDedupFilters.push("LOWER(region) = LOWER(@region)");
       params.region = region.trim();
     }
 
     if (route && route !== "Route" && route !== "All" && route.trim()) {
-      postDedupFilters.push("LOWER(JSON_VALUE(data, '$.route')) = LOWER(@route)");
+      postDedupFilters.push("LOWER(route) = LOWER(@route)");
       params.route = route.trim();
     }
 
     if (staffRole && staffRole !== "Staff Role" && staffRole !== "All" && staffRole.trim()) {
-      postDedupFilters.push("LOWER(JSON_VALUE(data, '$.staffRole')) = LOWER(@staffRole)");
-      params.staffRole = staffRole.trim();
+      const normalizedRole = staffRole.trim().toLowerCase();
+      if (normalizedRole === "salesman" || normalizedRole === "sales") {
+        postDedupFilters.push("LOWER(staffRole) IN ('salesman', 'sales')");
+      } else {
+        postDedupFilters.push("LOWER(staffRole) = LOWER(@staffRole)");
+        params.staffRole = staffRole.trim();
+      }
     }
 
     if (queryText && queryText.trim()) {
       const q = `%${queryText.trim().toLowerCase()}%`;
       postDedupFilters.push(`(
-        LOWER(document_id) LIKE @q
-        OR LOWER(COALESCE(JSON_VALUE(data, '$.scannedBarcode'), '')) LIKE @q
-        OR LOWER(COALESCE(JSON_VALUE(data, '$.reason'), '')) LIKE @q
-        OR LOWER(COALESCE(JSON_VALUE(data, '$.staffName'), '')) LIKE @q
-        OR LOWER(COALESCE(JSON_VALUE(data, '$.whoScanned'), '')) LIKE @q
-        OR LOWER(COALESCE(JSON_VALUE(data, '$.customerName'), '')) LIKE @q
-        OR LOWER(COALESCE(JSON_VALUE(data, '$.bookId'), '')) LIKE @q
+        LOWER(id) LIKE @q
+        OR LOWER(COALESCE(scannedBarcode, '')) LIKE @q
+        OR LOWER(COALESCE(reason, '')) LIKE @q
+        OR LOWER(COALESCE(staffName, '')) LIKE @q
+        OR LOWER(COALESCE(whoScanned, '')) LIKE @q
+        OR LOWER(COALESCE(customerName, '')) LIKE @q
+        OR LOWER(COALESCE(bookId, '')) LIKE @q
       )`);
       params.q = q;
     }
@@ -134,91 +138,9 @@ async function fetchInvalidCouponLogsBigQuery({
       source: "bigquery",
     };
   } catch (bqError) {
-    console.warn(`⚠️ [fetchInvalidCouponLogsBigQuery] BigQuery query failed (${bqError.message}). Falling back to Firestore...`);
-    return await fetchFromFirestoreFallback({
-      startDate,
-      endDate,
-      region,
-      route,
-      staffRole,
-      queryText,
-      page: p,
-      pageSize: limit,
-    });
+    console.error(`❌ [fetchInvalidCouponLogsBigQuery] BigQuery query failed: ${bqError.message}`);
+    throw bqError;
   }
-}
-
-async function fetchFromFirestoreFallback({
-  startDate,
-  endDate,
-  region,
-  route,
-  staffRole,
-  queryText,
-  page,
-  pageSize,
-}) {
-  let query = db.collection("INVALID_COUPON_LOGS");
-
-  if (region && region !== "Region" && region !== "All") {
-    query = query.where("region", "==", region);
-  }
-  if (route && route !== "Route" && route !== "All") {
-    query = query.where("route", "==", route);
-  }
-  if (staffRole && staffRole !== "Staff Role" && staffRole !== "All") {
-    query = query.where("staffRole", "==", staffRole);
-  }
-
-  query = query.orderBy("dateMillis", "desc");
-
-  const snap = await query.get();
-  let list = snap.docs.map((doc) => ({
-    id: doc.id,
-    ...doc.data(),
-  }));
-
-  // Date filtering in memory
-  if (startDate) {
-    const startMs = new Date(`${startDate}T00:00:00`).getTime();
-    list = list.filter((item) => (item.dateMillis || 0) >= startMs);
-  }
-  if (endDate) {
-    const endMs = new Date(`${endDate}T23:59:59`).getTime();
-    list = list.filter((item) => (item.dateMillis || 0) <= endMs);
-  }
-
-  // Text search in memory
-  if (queryText && queryText.trim()) {
-    const q = queryText.trim().toLowerCase();
-    list = list.filter((item) => {
-      return (
-        (item.scannedBarcode || "").toLowerCase().includes(q) ||
-        (item.reason || "").toLowerCase().includes(q) ||
-        (item.staffName || "").toLowerCase().includes(q) ||
-        (item.whoScanned || "").toLowerCase().includes(q) ||
-        (item.customerName || "").toLowerCase().includes(q) ||
-        (item.bookId || "").toLowerCase().includes(q)
-      );
-    });
-  }
-
-  const totalCount = list.length;
-  const totalPages = Math.ceil(totalCount / pageSize) || 1;
-  const pagedData = list.slice(page * pageSize, (page + 1) * pageSize);
-
-  console.log(`⏱️ [fetchInvalidCouponLogsBigQuery] Fetched ${pagedData.length} rows (total: ${totalCount}) from Firestore fallback`);
-
-  return {
-    success: true,
-    data: pagedData,
-    totalCount,
-    totalPages,
-    currentPage: page,
-    pageSize,
-    source: "firestore_fallback",
-  };
 }
 
 module.exports = fetchInvalidCouponLogsBigQuery;
-
