@@ -78,7 +78,7 @@ const decrementInStockTest = require("./decrementInStockTest");
 const searchCustomersOrBuildingInDriver = require("./customer-building-search-in-driver");
 const selectAllCustomersId = require("./fetchAllCustomerIdBulkChange");
 const { fetchPendingTasksHeaderCount } = require("./pendingTasksHeaderCount");
-const { fetchInitialCouponCustomers, fetchCouponCustomerAtPage } = require("./fetch-coupon-customer-report-fetch"); // ADD THIS LINE
+const { fetchInitialCouponCustomersHttp, fetchCouponCustomerAtPageHttp, downloadCouponCustomersExcelBigQuery } = require("./admin/fetchCouponCustomersBigQuery");
 const updateFiveGallonStockTest = require("./updateFivegallonStockTest");
 const customerRoutes = require("./customer-excel-downloade/customerRoutes");
 const agreementRoutes = require("./customer-excel-downloade/agreementRoutes");
@@ -364,8 +364,10 @@ app.post("/api/customer-care/search-customers-bigquery", (req, res) => searchCus
 app.post("/api/customer-care/customers-adv-search-bigquery", (req, res) => searchCustomerCareAdvBigQuery(req, res));
 app.post("/api/customer-care/customer-care-customers-adv-search", (req, res) => searchCustomerCareAdvBigQuery(req, res));
 app.post("/api/select-all-customers-id", (req, res) => selectAllCustomersId(req, res));
-app.post("/api/coupon-customers/initial", (req, res) => fetchInitialCouponCustomers(req, res)); // ADD THIS LINE
-app.post("/api/coupon-customers/page", (req, res) => fetchCouponCustomerAtPage(req, res)); // ADD THIS LINE
+app.all("/api/coupon-customers/initial", (req, res) => fetchInitialCouponCustomersHttp(req, res));
+app.all("/api/coupon-customers/page", (req, res) => fetchCouponCustomerAtPageHttp(req, res));
+app.all("/api/admin/coupon-customers-bigquery", (req, res) => fetchCouponCustomerAtPageHttp(req, res));
+app.all("/api/admin/coupon-customers-bigquery/excel", (req, res) => downloadCouponCustomersExcelBigQuery(req, res));
 app.get("/api/health", (req, res) => res.status(200).json({ status: "ok" }));
 
 // Endpoint to manually or via Cloud Scheduler trigger Phone Orders Auto-Fix
