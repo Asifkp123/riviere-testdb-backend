@@ -79,6 +79,7 @@ const searchCustomersOrBuildingInDriver = require("./customer-building-search-in
 const selectAllCustomersId = require("./fetchAllCustomerIdBulkChange");
 const { fetchPendingTasksHeaderCount } = require("./pendingTasksHeaderCount");
 const { fetchInitialCouponCustomersHttp, fetchCouponCustomerAtPageHttp, downloadCouponCustomersExcelBigQuery } = require("./admin/fetchCouponCustomersBigQuery");
+const { fetchInitialCouponRedemptionHttp, fetchCouponRedemptionAtPageHttp, downloadCouponRedemptionExcelBigQuery } = require("./admin/fetchCouponRedemptionBigQuery");
 const updateFiveGallonStockTest = require("./updateFivegallonStockTest");
 const customerRoutes = require("./customer-excel-downloade/customerRoutes");
 const agreementRoutes = require("./customer-excel-downloade/agreementRoutes");
@@ -368,6 +369,10 @@ app.all("/api/coupon-customers/initial", (req, res) => fetchInitialCouponCustome
 app.all("/api/coupon-customers/page", (req, res) => fetchCouponCustomerAtPageHttp(req, res));
 app.all("/api/admin/coupon-customers-bigquery", (req, res) => fetchCouponCustomerAtPageHttp(req, res));
 app.all("/api/admin/coupon-customers-bigquery/excel", (req, res) => downloadCouponCustomersExcelBigQuery(req, res));
+app.all("/api/coupon-redemptions/initial", (req, res) => fetchInitialCouponRedemptionHttp(req, res));
+app.all("/api/coupon-redemptions/page", (req, res) => fetchCouponRedemptionAtPageHttp(req, res));
+app.all("/api/admin/coupon-redemptions-bigquery", (req, res) => fetchCouponRedemptionAtPageHttp(req, res));
+app.all("/api/admin/coupon-redemptions-bigquery/excel", (req, res) => downloadCouponRedemptionExcelBigQuery(req, res));
 app.get("/api/health", (req, res) => res.status(200).json({ status: "ok" }));
 
 // Endpoint to manually or via Cloud Scheduler trigger Phone Orders Auto-Fix
