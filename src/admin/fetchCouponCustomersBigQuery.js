@@ -237,6 +237,7 @@ async function fetchCouponCustomersBigQuery({
       OR CUSTOMER_NAME_LOWERCASE LIKE CONCAT('% ', @cleanQuery, '%')
       OR LOWER(CUSTOMER_PHONE) LIKE CONCAT('%', @cleanQuery, '%')
       OR LOWER(ROUTE_NUMBER) LIKE CONCAT('%', @cleanQuery, '%')
+      OR LOWER(JSON_QUERY(raw_data, '$.COUPON_DATA')) LIKE CONCAT('%', @cleanQuery, '%')
       OR document_id = @rawQuery
     )`;
     queryParams.searchIndexQuery = queryText.trim();
