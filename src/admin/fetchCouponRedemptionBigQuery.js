@@ -1,5 +1,35 @@
 const { bigquery } = require("../bigquery");
+const { db } = require("../firebase");
 const ExcelJS = require("exceljs");
+
+let cachedRedeemedLeafsMap = null;
+let lastLeafsMapFetchTime = 0;
+const LEAFS_CACHE_TTL = 60 * 1000; // 60 seconds
+
+async function getRedeemedLeafsMap() {
+  const now = Date.now();
+  if (cachedRedeemedLeafsMap && (now - lastLeafsMapFetchTime < LEAFS_CACHE_TTL)) {
+    return cachedRedeemedLeafsMap;
+  }
+  try {
+    const snap = await db.collection("coupon_redemptions").get();
+    const map = {};
+    snap.forEach((doc) => {
+      const data = doc.data();
+      const bId = String(data.billId || "").trim();
+      const barcode = String(data.leafBarcode || doc.id || "").trim();
+      if (!bId || !barcode) return;
+      if (!map[bId]) map[bId] = [];
+      if (!map[bId].includes(barcode)) map[bId].push(barcode);
+    });
+    cachedRedeemedLeafsMap = map;
+    lastLeafsMapFetchTime = now;
+    return map;
+  } catch (e) {
+    console.error("Error fetching coupon_redemptions from Firestore:", e);
+    return cachedRedeemedLeafsMap || {};
+  }
+}
 
 function pad2(n) {
   return n.toString().padStart(2, "0");
@@ -255,6 +285,8 @@ async function fetchCouponRedemptionBigQuery({
 
   console.log(`🔍 [fetchCouponRedemptionBigQuery] Scanned: ${totalBytesProcessed_MB} MB | Rows: ${rows.length}`);
 
+  const leafRedemptionMap = await getRedeemedLeafsMap();
+
   let totalCount = 0;
   const resultList = [];
   const startSerial = (effectivePage * limit) + 1;
@@ -269,13 +301,50 @@ async function fetchCouponRedemptionBigQuery({
       const dataObj = typeof row.data === "string" ? JSON.parse(row.data) : row.data;
       const rawCoupons = Array.isArray(dataObj.COUPON_DETAILS) ? dataObj.COUPON_DETAILS : [];
 
-      const coupons = rawCoupons.map((c) => ({
-        couponId: String(c.coupon_id || ""),
-        couponName: String(c.coupon_name || ""),
-        redeemedCount: toInt(c.redeemed_count, 0),
-        unitPrice: Number(c.leaf_price || 0),
-        totalAmount: Number(c.total_amount || 0),
-      }));
+      const rawBillId = String(dataObj.BILL_ID || row.document_id || "").trim();
+      const cleanBillId = rawBillId.includes("_") ? rawBillId.split("_").pop() : rawBillId;
+
+      // Extract redeemed leaf numbers from all possible sources
+      const billLeafSet = new Set();
+      if (Array.isArray(dataObj.REDEEMED_LEAF_NUMBERS)) {
+        dataObj.REDEEMED_LEAF_NUMBERS.forEach((x) => x && billLeafSet.add(String(x).trim()));
+      }
+      if (Array.isArray(dataObj.LEAF_NUMBERS)) {
+        dataObj.LEAF_NUMBERS.forEach((x) => x && billLeafSet.add(String(x).trim()));
+      }
+      if (dataObj.REDEEMED_LEAF_NUMBER) {
+        billLeafSet.add(String(dataObj.REDEEMED_LEAF_NUMBER).trim());
+      }
+      if (leafRedemptionMap[rawBillId]) {
+        leafRedemptionMap[rawBillId].forEach((x) => billLeafSet.add(x));
+      }
+      if (cleanBillId && leafRedemptionMap[cleanBillId]) {
+        leafRedemptionMap[cleanBillId].forEach((x) => billLeafSet.add(x));
+      }
+
+      const allBillLeafs = Array.from(billLeafSet);
+      const billLeafString = allBillLeafs.length > 0 ? allBillLeafs.join(", ") : "-";
+
+      const coupons = rawCoupons.map((c) => {
+        const cLeafSet = new Set();
+        if (Array.isArray(c.leaf_numbers || c.leafNumbers)) {
+          (c.leaf_numbers || c.leafNumbers).forEach((x) => x && cLeafSet.add(String(x).trim()));
+        }
+        if (c.leaf_number || c.leafNumber || c.leaf_barcode || c.leafBarcode) {
+          cLeafSet.add(String(c.leaf_number || c.leafNumber || c.leaf_barcode || c.leafBarcode).trim());
+        }
+        const cLeafs = Array.from(cLeafSet);
+        const cLeafStr = cLeafs.length > 0 ? cLeafs.join(", ") : (allBillLeafs.length > 0 ? billLeafString : "-");
+
+        return {
+          couponId: String(c.coupon_id || c.couponId || ""),
+          couponName: String(c.coupon_name || c.couponName || ""),
+          redeemedCount: toInt(c.redeemed_count || c.redeemedCount, 0),
+          unitPrice: Number(c.leaf_price || c.leafPrice || c.unitPrice || 0),
+          totalAmount: Number(c.total_amount || c.totalAmount || 0),
+          redeemedLeafNumber: cLeafStr,
+        };
+      });
 
       let totalQty = 0;
       let totalAmount = 0;
@@ -294,7 +363,7 @@ async function fetchCouponRedemptionBigQuery({
 
       resultList.push({
         serialNumber: startSerial + i,
-        billId: String(dataObj.BILL_ID || row.document_id || ""),
+        billId: rawBillId,
         region: String(dataObj.REGION || ""),
         route: Array.isArray(dataObj.ROUTE_NUMBER)
           ? dataObj.ROUTE_NUMBER.join(", ")
@@ -306,6 +375,7 @@ async function fetchCouponRedemptionBigQuery({
         saleDate: addedDateMs,
         totalCouponCount: totalQty,
         totalCouponAmount: totalAmount,
+        redeemedLeafNumber: billLeafString,
         coupons,
       });
     } catch (e) {
@@ -368,6 +438,7 @@ async function downloadCouponRedemptionExcelBigQuery(req, res) {
       "Customer Name",
       "Customer ID",
       "Customer Phone",
+      "Redeemed Leaf Number",
       ...sortedCoupons,
     ];
 
@@ -401,14 +472,15 @@ async function downloadCouponRedemptionExcelBigQuery(req, res) {
         item.customerName || "",
         item.customerId || "",
         item.customerPhone || "",
+        item.redeemedLeafNumber || "-",
         ...couponCells,
       ];
     });
 
     sheet.addRows(rows);
 
-    headers.forEach((_, i) => {
-      sheet.getColumn(i + 1).width = 20;
+    headers.forEach((h, i) => {
+      sheet.getColumn(i + 1).width = h === "Redeemed Leaf Number" ? 25 : 20;
     });
 
     const fileName = `coupon_redemption_report_${formatDate(new Date())}.xlsx`;
