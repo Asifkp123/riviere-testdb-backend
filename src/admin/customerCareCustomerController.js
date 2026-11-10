@@ -460,7 +460,7 @@ async function searchCustomersCustomerCareBigQuery(req, res) {
           WHEN (UPPER(COALESCE(CUSTOMER_STATUS, '')) = 'VACATION' OR UPPER(COALESCE(VACATION_STATUS, '')) IN ('VACATION', 'YES', 'ON VACATION', 'ON_VACATION')) THEN 'VACATION'
           ELSE CUSTOMER_STATUS 
         END AS STATUS,
-        COALESCE(INACTIVE_DATE, '') AS INACTIVE_DATE,
+        '' AS INACTIVE_DATE,
         VACATION_STATUS,
         DND_STATUS,
         ENQUIRY_STATUS,
@@ -598,6 +598,52 @@ async function searchCustomersCustomerCareBigQuery(req, res) {
 
     const totalCount = rows.length > 0 ? parseInt(rows[0]?.TOTAL_RECORDS_COUNT || 0, 10) : 0;
     const totalPages = Math.ceil(totalCount / limitInt) || 1;
+
+    // Enrich inactive customers with their actual INACTIVE_DATE from changelog
+    const inactiveIds = rows
+      .filter((r) => r.CUSTOMER_STATUS === "INACTIVE" && r.CUSTOMER_ID)
+      .map((r) => String(r.CUSTOMER_ID).trim());
+
+    if (inactiveIds.length > 0 && inactiveIds.length <= 100) {
+      try {
+        const inactiveSql = `
+          SELECT
+            document_id,
+            COALESCE(
+              JSON_VALUE(data, '$.INACTIVE_DATE'),
+              SAFE.STRING(SAFE.TIMESTAMP_SECONDS(SAFE_CAST(JSON_VALUE(data, '$.INACTIVE_DATE._seconds') AS INT64))),
+              SAFE.STRING(SAFE.TIMESTAMP_MILLIS(SAFE_CAST(JSON_VALUE(data, '$.INACTIVE_DATE_MILLIS') AS INT64))),
+              ''
+            ) AS inactive_date
+          FROM (
+            SELECT
+              document_id,
+              data,
+              ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY timestamp DESC) AS rn
+            FROM \`riviere-a1ff4.CUSTOMERS.CUSTOMERS_raw_changelog\`
+            WHERE document_id IN UNNEST(@inactiveIds)
+          )
+          WHERE rn = 1
+        `;
+        const [inactiveRows] = await bigquery.query({
+          query: inactiveSql,
+          params: { inactiveIds },
+        });
+        const dateMap = {};
+        for (const ir of inactiveRows) {
+          if (ir.document_id && ir.inactive_date) {
+            dateMap[ir.document_id] = ir.inactive_date;
+          }
+        }
+        for (const row of rows) {
+          if (row.CUSTOMER_ID && dateMap[row.CUSTOMER_ID]) {
+            row.INACTIVE_DATE = dateMap[row.CUSTOMER_ID];
+          }
+        }
+      } catch (inErr) {
+        console.warn("Could not enrich INACTIVE_DATE:", inErr.message);
+      }
+    }
     const duration = Date.now() - startTime;
 
     console.log(`⏱️ [searchCustomersBigQuery] Execution completed in ${duration}ms`);
