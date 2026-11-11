@@ -24,6 +24,15 @@ const T_LOGS =
   process.env.BIGQUERY_LOGS_TABLE ||
   `${BQ_PROJECT}.CUSTOMER_CARE_LOGS.CUSTOMER_CARE_LOGS_raw_changelog`;
 
+function parseToIsoUtc(dateVal) {
+  if (!dateVal) return null;
+  let str = String(dateVal).trim();
+  if (!str || str === "null" || str === "undefined") return null;
+  let d = new Date(str);
+  if (isNaN(d.getTime())) return null;
+  return d.toISOString();
+}
+
 /**
  * Endpoint handler to compute pending tasks header count via BigQuery.
  * Prevents thousands of document reads from Firestore while returning
@@ -32,6 +41,10 @@ const T_LOGS =
 async function fetchPendingTasksHeaderCount(req, res) {
   try {
     const userID = req.query.userID || req.body?.userID || "Unknown";
+    const rawStartDate = req.query.startDate || req.body?.startDate || null;
+    const rawEndDate = req.query.endDate || req.body?.endDate || null;
+    const startDate = parseToIsoUtc(rawStartDate);
+    const endDate = parseToIsoUtc(rawEndDate);
 
     if (!bigquery) {
       return res.status(500).json({
@@ -58,6 +71,26 @@ async function fetchPendingTasksHeaderCount(req, res) {
           FROM \`${T_PENDING}\`
         )
         WHERE rn = 1 AND (operation IS NULL OR operation != 'DELETE')
+          AND (
+            @startDate IS NULL OR @startDate = '' OR COALESCE(
+              SAFE_CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE') AS TIMESTAMP),
+              SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE._seconds') AS INT64)),
+              SAFE_CAST(JSON_VALUE(data, '$.SHIFTING_DATE') AS TIMESTAMP),
+              SAFE_CAST(JSON_VALUE(data, '$.RETURN_DATE') AS TIMESTAMP),
+              SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT') AS TIMESTAMP),
+              SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.CREATED_AT._seconds') AS INT64))
+            ) >= SAFE_CAST(@startDate AS TIMESTAMP)
+          )
+          AND (
+            @endDate IS NULL OR @endDate = '' OR COALESCE(
+              SAFE_CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE') AS TIMESTAMP),
+              SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE._seconds') AS INT64)),
+              SAFE_CAST(JSON_VALUE(data, '$.SHIFTING_DATE') AS TIMESTAMP),
+              SAFE_CAST(JSON_VALUE(data, '$.RETURN_DATE') AS TIMESTAMP),
+              SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT') AS TIMESTAMP),
+              SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.CREATED_AT._seconds') AS INT64))
+            ) <= SAFE_CAST(@endDate AS TIMESTAMP)
+          )
       )
       SELECT
         COUNTIF(call_type = 'MARK VACATION') AS mark_vacation,
@@ -106,6 +139,22 @@ async function fetchPendingTasksHeaderCount(req, res) {
           FROM \`${T_LOGS}\`
         )
         WHERE rn = 1 AND (operation IS NULL OR operation != 'DELETE')
+          AND (
+            @startDate IS NULL OR @startDate = '' OR COALESCE(
+              SAFE_CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE') AS TIMESTAMP),
+              SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE._seconds') AS INT64)),
+              SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT') AS TIMESTAMP),
+              SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.CREATED_AT._seconds') AS INT64))
+            ) >= SAFE_CAST(@startDate AS TIMESTAMP)
+          )
+          AND (
+            @endDate IS NULL OR @endDate = '' OR COALESCE(
+              SAFE_CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE') AS TIMESTAMP),
+              SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE._seconds') AS INT64)),
+              SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT') AS TIMESTAMP),
+              SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.CREATED_AT._seconds') AS INT64))
+            ) <= SAFE_CAST(@endDate AS TIMESTAMP)
+          )
       )
       SELECT
         COUNTIF(
@@ -119,11 +168,12 @@ async function fetchPendingTasksHeaderCount(req, res) {
 
     const queryOptionsPending = {
       query: pendingQuery,
-      params: { userID },
+      params: { userID, startDate: startDate || "", endDate: endDate || "" },
     };
 
     const queryOptionsLogs = {
       query: logsQuery,
+      params: { startDate: startDate || "", endDate: endDate || "" },
     };
 
     const [[pendingRows], [logsRows]] = await Promise.all([

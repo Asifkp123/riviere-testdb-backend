@@ -110,7 +110,7 @@ async function fetchPendingTasksBigQuery(req, res) {
         WHERE rn = 1 AND (operation IS NULL OR operation != 'DELETE')
           AND UPPER(@callType) IN ('CANCELLED', 'RESCHEDULED')
       ),
-      filtered_docs AS (
+      filtered_base AS (
         SELECT
           document_id,
           data,
@@ -118,6 +118,7 @@ async function fetchPendingTasksBigQuery(req, res) {
             SAFE_CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE') AS TIMESTAMP),
             SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE._seconds') AS INT64)),
             SAFE_CAST(JSON_VALUE(data, '$.SHIFTING_DATE') AS TIMESTAMP),
+            SAFE_CAST(JSON_VALUE(data, '$.RETURN_DATE') AS TIMESTAMP),
             SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT') AS TIMESTAMP),
             SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.CREATED_AT._seconds') AS INT64))
           ) AS EFFECTIVE_DATE_TS
@@ -204,6 +205,7 @@ async function fetchPendingTasksBigQuery(req, res) {
               SAFE_CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE') AS TIMESTAMP),
               SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE._seconds') AS INT64)),
               SAFE_CAST(JSON_VALUE(data, '$.SHIFTING_DATE') AS TIMESTAMP),
+              SAFE_CAST(JSON_VALUE(data, '$.RETURN_DATE') AS TIMESTAMP),
               SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT') AS TIMESTAMP),
               SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.CREATED_AT._seconds') AS INT64))
             ) >= SAFE_CAST(@startDate AS TIMESTAMP)
@@ -213,6 +215,7 @@ async function fetchPendingTasksBigQuery(req, res) {
               SAFE_CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE') AS TIMESTAMP),
               SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.EFFECTIVE_DATE._seconds') AS INT64)),
               SAFE_CAST(JSON_VALUE(data, '$.SHIFTING_DATE') AS TIMESTAMP),
+              SAFE_CAST(JSON_VALUE(data, '$.RETURN_DATE') AS TIMESTAMP),
               SAFE_CAST(JSON_VALUE(data, '$.CREATED_AT') AS TIMESTAMP),
               SAFE.TIMESTAMP_SECONDS(CAST(JSON_VALUE(data, '$.CREATED_AT._seconds') AS INT64))
             ) <= SAFE_CAST(@endDate AS TIMESTAMP)
@@ -223,10 +226,26 @@ async function fetchPendingTasksBigQuery(req, res) {
             CASE WHEN UPPER(@callType) = 'SHIFT_LOCATION' THEN JSON_VALUE(data, '$.SHIFTED_ROUTE') ELSE COALESCE(JSON_VALUE(data, '$.ROUTE_NUMBER'), JSON_VALUE(data, '$.ROUTE')) END = @route
           ))
           AND (@complaintTypeId = '' OR @complaintTypeId = 'Complaint' OR JSON_VALUE(data, '$.MAIN_ISSUE_ID') = @complaintTypeId)
-          AND (@status = '' OR @status = 'Status' OR UPPER(JSON_VALUE(data, '$.CALLED_STATUS')) = UPPER(@status))
+      ),
+      filtered_docs AS (
+        SELECT *
+        FROM filtered_base
+        WHERE (@status = '' OR @status = 'Status' OR UPPER(JSON_VALUE(data, '$.CALLED_STATUS')) = UPPER(@status))
       )
       SELECT
-        (SELECT COUNT(1) FROM filtered_docs) AS total_count,
+        (SELECT COUNT(1) FROM filtered_base) AS total_count,
+        (SELECT COUNTIF(
+          UPPER(COALESCE(TRIM(JSON_VALUE(data, '$.CALLED_STATUS')), 'PENDING')) IN ('PENDING', 'RESCHEDULED')
+          OR (JSON_VALUE(data, '$.CALLED_STATUS') IS NULL AND (JSON_VALUE(data, '$.CUSTOMER_STATUS') IS NULL OR UPPER(TRIM(JSON_VALUE(data, '$.CUSTOMER_STATUS'))) = 'PENDING'))
+        ) FROM filtered_base) AS pending_count,
+        (SELECT COUNTIF(
+          UPPER(TRIM(JSON_VALUE(data, '$.CALLED_STATUS'))) = 'ATTENDING'
+          OR UPPER(TRIM(JSON_VALUE(data, '$.CUSTOMER_STATUS'))) = 'ATTENDING'
+        ) FROM filtered_base) AS attending_count,
+        (SELECT COUNTIF(
+          UPPER(TRIM(JSON_VALUE(data, '$.CALLED_STATUS'))) IN ('COMPLETED', 'VERIFIED', 'RESOLVED', 'ACTIVE')
+          OR UPPER(TRIM(JSON_VALUE(data, '$.CUSTOMER_STATUS'))) IN ('COMPLETED', 'VERIFIED', 'RESOLVED', 'ACTIVE')
+        ) FROM filtered_base) AS completed_count,
         document_id,
         data,
         EFFECTIVE_DATE_TS
@@ -257,6 +276,9 @@ async function fetchPendingTasksBigQuery(req, res) {
 
     const [rows] = await bigquery.query(options);
     const totalCount = rows.length > 0 ? Number(rows[0].total_count || 0) : 0;
+    const pendingCount = rows.length > 0 ? Number(rows[0].pending_count || 0) : 0;
+    const attendingCount = rows.length > 0 ? Number(rows[0].attending_count || 0) : 0;
+    const completedCount = rows.length > 0 ? Number(rows[0].completed_count || 0) : 0;
 
     const docs = rows.map((row) => {
       let docData = {};
@@ -283,6 +305,9 @@ async function fetchPendingTasksBigQuery(req, res) {
     return res.status(200).json({
       success: true,
       count: totalCount,
+      pendingCount: pendingCount,
+      attendingCount: attendingCount,
+      completedCount: completedCount,
       data: docs,
     });
   } catch (error) {
