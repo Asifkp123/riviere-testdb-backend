@@ -5482,7 +5482,7 @@ app.get("/api/admin/shifted-customers-bigquery/excel", async (req, res) => {
       "Staff Name",
       "Previous Customer Type",
       "Customer Name",
-      "Customer ID",
+      "Customer Code/ID",
       "Phone Number",
       "Service Day",
       "DSR Bottles",
@@ -5516,6 +5516,9 @@ app.get("/api/admin/shifted-customers-bigquery/excel", async (req, res) => {
     const rows = excelDataList.map((c, idx) => {
       const dateTimeRaw = pick(c, ["CREATED_AT", "dateTime", "DATE_TIME", "createdAt", "TIME_MILLIS", "CREATED_AT_MILLIS"]);
       const staffTypeVal = Array.isArray(c.ADDED_ADMIN_TYPE) ? c.ADDED_ADMIN_TYPE.join(", ") : pickStr(c, ["ADDED_ADMIN_TYPE", "staff", "STAFF", "staffType"]);
+      const customerCode = pickStr(c, ["CUSTOMER_CODE", "customerCode", "customercode"]);
+      const customerId = pickStr(c, ["CUSTOMER_ID", "customerId", "objectID", "id"]);
+      const displayCustomerCodeOrId = (customerCode && customerCode !== "-") ? customerCode : customerId;
 
       return [
         String(idx + 1),
@@ -5526,7 +5529,7 @@ app.get("/api/admin/shifted-customers-bigquery/excel", async (req, res) => {
         pickStr(c, ["ADDED_BY_NAME", "salesExecutive", "salesexecutive"]),
         pickStr(c, ["CUSTOMER_CATEGORY", "customerType"]),
         pickStr(c, ["CUSTOMER_NAME", "customerName"]),
-        pickStr(c, ["CUSTOMER_ID", "customerId", "objectID", "id"]),
+        displayCustomerCodeOrId,
         pickStr(c, ["CUSTOMER_PHONE", "phoneNumber"]),
         formatServiceDay(pick(c, ["DELIVERY_DAY", "serviceDay"])),
         pickStr(c, ["DSR_BOTTLES", "dsrBottles"]),
