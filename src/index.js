@@ -61,9 +61,16 @@ const {
   executePhoneOrderAutoFix,
   startPhoneOrderAutoFixListener,
 } = require("./cron/phoneOrderAutoFixCron");
+const {
+  startDriverInspectionResetCron,
+  executeDriverInspectionReset,
+} = require("./cron/resetDriverInspectionCron");
 
 // Start real-time Phone Order auto-fix listener (automatically fixes stuck/reassigned orders in real-time)
 startPhoneOrderAutoFixListener();
+
+// Start daily driver vehicle inspection reset cron (00:01 UAE Time)
+startDriverInspectionResetCron();
 
 // Run automated stale snapshot audit & catch-up for all 12 tables (low cost: only refreshes > 24h stale)
 initStartupMasterCatchup();
@@ -379,6 +386,16 @@ app.get("/api/health", (req, res) => res.status(200).json({ status: "ok" }));
 app.all("/api/cron/auto-fix-phone-orders", async (req, res) => {
   try {
     const result = await executePhoneOrderAutoFix("HTTP_TRIGGER");
+    res.status(result.success ? 200 : 500).json(result);
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Endpoint to manually or via Cloud Scheduler trigger Daily Driver Inspection Reset
+app.all("/api/cron/reset-driver-inspections", async (req, res) => {
+  try {
+    const result = await executeDriverInspectionReset("HTTP_TRIGGER");
     res.status(result.success ? 200 : 500).json(result);
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
