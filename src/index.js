@@ -4825,6 +4825,62 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
     const result = await fetchAllCustomersBigQuery(params);
     const excelDataList = result.data || [];
     console.log(`📊 [AC EXCEL] data rows: ${excelDataList.length}`);
+
+    // Enrich with PRODUCTS, FIVE_GALLON_BOTTLE, and COUPONS from Firestore if needed
+    if (excelDataList.length > 0) {
+      try {
+        const { db } = require("./firebase");
+        if (db) {
+          // 1. Enrich CUSTOMERS doc (PRODUCTS & FIVE_GALLON_BOTTLE)
+          const docRefs = excelDataList.map((c) => {
+            const id = c.CUSTOMER_ID || c.customerId || c.CUSTOMER_CODE || c.customerCode;
+            return id ? db.collection("CUSTOMERS").doc(String(id)) : null;
+          }).filter(Boolean);
+
+          const chunkSize = 500;
+          for (let i = 0; i < docRefs.length; i += chunkSize) {
+            const chunk = docRefs.slice(i, i + chunkSize);
+            const snapshots = await db.getAll(...chunk);
+            snapshots.forEach((snap) => {
+              if (snap.exists) {
+                const data = snap.data();
+                const matched = excelDataList.find(
+                  (c) => (c.CUSTOMER_ID || c.customerId) === snap.id || (c.CUSTOMER_CODE || c.customerCode) === snap.id
+                );
+                if (matched && data) {
+                  if (data.PRODUCTS) matched.PRODUCTS = data.PRODUCTS;
+                  if (data.FIVE_GALLON_BOTTLE) matched.FIVE_GALLON_BOTTLE = data.FIVE_GALLON_BOTTLE;
+                }
+              }
+            });
+          }
+
+          // 2. Enrich COUPONS subcollection for customers
+          const couponBatchSize = 50;
+          for (let i = 0; i < excelDataList.length; i += couponBatchSize) {
+            const batch = excelDataList.slice(i, i + couponBatchSize);
+            await Promise.all(
+              batch.map(async (c) => {
+                const id = c.CUSTOMER_ID || c.customerId || c.CUSTOMER_CODE || c.customerCode;
+                if (!id) return;
+                try {
+                  const couponSnap = await db.collection("CUSTOMERS").doc(String(id)).collection("COUPONS").get();
+                  if (!couponSnap.empty) {
+                    const cMap = {};
+                    couponSnap.docs.forEach((d) => {
+                      cMap[d.id] = d.data();
+                    });
+                    c.COUPON_DATA = cMap;
+                  }
+                } catch (_) {}
+              })
+            );
+          }
+        }
+      } catch (errEnrich) {
+        console.error("⚠️ [AC EXCEL] Error enriching products/coupons from Firestore:", errEnrich.message);
+      }
+    }
     const tBuild = Date.now();
 
     const headers = [
@@ -4908,40 +4964,122 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
     };
 
     const formatProducts = (row) => {
-      const items = [];
+      const allItems = [];
+      const productCounts = {};
+
+      const parseIntSafe = (val) => {
+        if (val === null || val === undefined) return 0;
+        if (typeof val === "number") return Math.floor(val);
+        const parsed = parseInt(val, 10);
+        return isNaN(parsed) ? 0 : parsed;
+      };
+
+      // 1. FIVE_GALLON_BOTTLE as DSR
+      let fgMap = row.FIVE_GALLON_BOTTLE || row.fiveGallonBottle;
+      if (typeof fgMap === "string") {
+        try { fgMap = JSON.parse(fgMap); } catch (e) {}
+      }
+
+      let deposit = 0;
+      let facility = 0;
+      let totalCount = 0;
+      let hasDsr = false;
+
+      if (fgMap && typeof fgMap === "object") {
+        deposit = parseIntSafe(fgMap.DEPOSIT !== undefined ? fgMap.DEPOSIT : fgMap.deposit);
+        facility = parseIntSafe(fgMap.FACILITY !== undefined ? fgMap.FACILITY : fgMap.facility);
+        const rawTotal = fgMap.TOTAL_COUNT !== undefined ? fgMap.TOTAL_COUNT : fgMap.totalCount;
+        totalCount = rawTotal !== undefined && rawTotal !== null ? parseIntSafe(rawTotal) : (deposit + facility);
+        if (totalCount > 0 || deposit > 0 || facility > 0) {
+          hasDsr = true;
+        }
+      } else {
+        const dsrBottles = parseIntSafe(row.DSR_BOTTLES !== undefined ? row.DSR_BOTTLES : row.dsrBottles);
+        const depCount = parseIntSafe(row.DEPOSIT_COUNT !== undefined ? row.DEPOSIT_COUNT : (row.DEPOSIT || row.deposit));
+        const facCount = parseIntSafe(row.FACILITY_COUNT !== undefined ? row.FACILITY_COUNT : (row.FACILITY || row.facility));
+        if (dsrBottles > 0 || depCount > 0 || facCount > 0) {
+          deposit = depCount;
+          facility = facCount;
+          totalCount = (depCount + facCount) > 0 ? (depCount + facCount) : dsrBottles;
+          hasDsr = true;
+        }
+      }
+
+      if (hasDsr) {
+        allItems.push(`DSR(${totalCount}) [Deposit: ${deposit}, Facility: ${facility}]`);
+      }
+
+      // Helper to extract item and consolidate by name
+      const extractMapItem = (value, isCoupon = false) => {
+        if (!value) return;
+        let mapVal = value;
+        if (typeof value === "string") {
+          try { mapVal = JSON.parse(value); } catch (e) {}
+        }
+        if (!mapVal || typeof mapVal !== "object") return;
+
+        const name = String(
+          mapVal.NAME ||
+          mapVal.name ||
+          mapVal.PRODUCT_NAME ||
+          mapVal.productName ||
+          mapVal.COUPON_NAME ||
+          mapVal.DESCRIPTION ||
+          mapVal.description ||
+          ""
+        ).trim();
+
+        if (!name) return;
+
+        const rawQty = isCoupon
+          ? (mapVal.CURRENT_STOCK !== undefined ? mapVal.CURRENT_STOCK :
+             (mapVal.QUANTITY !== undefined ? mapVal.QUANTITY :
+             (mapVal.quantity !== undefined ? mapVal.quantity :
+             (mapVal.TOTAL_LEAF !== undefined ? mapVal.TOTAL_LEAF :
+             (mapVal.LEAF_COUNT !== undefined ? mapVal.LEAF_COUNT :
+             (mapVal.QTY !== undefined ? mapVal.QTY :
+             (mapVal.qty !== undefined ? mapVal.qty : 0)))))))
+          : (mapVal.QUANTITY !== undefined ? mapVal.QUANTITY :
+             (mapVal.quantity !== undefined ? mapVal.quantity :
+             (mapVal.QTY !== undefined ? mapVal.QTY :
+             (mapVal.qty !== undefined ? mapVal.qty : 0))));
+
+        const qty = parseIntSafe(rawQty);
+        if (qty > 0) {
+          productCounts[name] = (productCounts[name] || 0) + qty;
+        }
+      };
+
+      // 2. Extract PRODUCTS
       const rawProducts = row.PRODUCTS || row.products;
       if (rawProducts) {
         let pObj = rawProducts;
         if (typeof rawProducts === "string") {
-          try { pObj = JSON.parse(rawProducts); } catch (e) { }
+          try { pObj = JSON.parse(rawProducts); } catch (e) {}
         }
-        if (typeof pObj === "object" && pObj !== null) {
-          Object.values(pObj).forEach((item) => {
-            if (item && typeof item === "object") {
-              const name = item.NAME || item.name || "";
-              const qty = item.QUANTITY || item.quantity || 0;
-              if (name && qty) items.push(name + "(" + qty + ")");
-            }
-          });
+        if (pObj && typeof pObj === "object") {
+          Object.values(pObj).forEach((item) => extractMapItem(item, false));
         }
       }
+
+      // 3. Extract COUPONS
       const rawCoupons = row.COUPON_DATA || row.couponData || row.COUPONS || row.coupons;
       if (rawCoupons) {
         let cObj = rawCoupons;
         if (typeof rawCoupons === "string") {
-          try { cObj = JSON.parse(rawCoupons); } catch (e) { }
+          try { cObj = JSON.parse(rawCoupons); } catch (e) {}
         }
-        if (typeof cObj === "object" && cObj !== null) {
-          Object.values(cObj).forEach((item) => {
-            if (item && typeof item === "object") {
-              const name = item.NAME || item.name || "";
-              const qty = item.QUANTITY || item.quantity || 0;
-              if (name && qty) items.push(name + "(" + qty + ")");
-            }
-          });
+        if (cObj && typeof cObj === "object") {
+          Object.values(cObj).forEach((item) => extractMapItem(item, true));
         }
       }
-      return items.length > 0 ? items.join(", ") : "-";
+
+      // Add consolidated products
+      for (const [pName, qty] of Object.entries(productCounts)) {
+        allItems.push(`${pName}(${qty})`);
+      }
+
+      return allItems.length > 0 ? allItems.join(", ") : "-";
     };
 
     const getCustomerStatus = (c) => {
