@@ -352,15 +352,15 @@ async function fetchCustomerConsumptionBigQuery({
         queryParams.staffName = staffName.trim();
     }
 
-    // 8b. ADDED BY STAFF NAME (REFERRAL BY NAME / ADDED BY NAME)
+    // 8b. ADDED BY STAFF NAME (1st: REFERAL_BY_NAME, 2nd: CUSTOMER_ADDED_BY_NAME, 3rd: ADDED_BY_NAME from BILLS)
     if (addedByStaff && addedByStaff !== "Select Staff" && addedByStaff !== "All" && addedByStaff.trim().length > 0) {
-        dynamicFilters += " AND (LOWER(COALESCE(JSON_VALUE(raw_data, '$.REFERAL_BY_NAME'), JSON_VALUE(raw_data, '$.referalByName'), JSON_VALUE(raw_data, '$.REFERRAL_BY_NAME'), JSON_VALUE(raw_data, '$.ADDED_BY_NAME'), '')) = LOWER(@addedByStaff))";
+        dynamicFilters += " AND (LOWER(COALESCE(JSON_VALUE(raw_data, '$.REFERAL_BY_NAME'), JSON_VALUE(raw_data, '$.referalByName'), JSON_VALUE(raw_data, '$.REFERRAL_BY_NAME'), JSON_VALUE(raw_data, '$.CUSTOMER_ADDED_BY_NAME'), JSON_VALUE(raw_data, '$.ADDED_BY_NAME'), '')) = LOWER(@addedByStaff))";
         queryParams.addedByStaff = addedByStaff.trim();
     }
 
-    // 8c. ADDED BY STAFF TYPE (REFERRAL BY STAFF TYPE / ADDED ADMIN TYPE)
+    // 8c. ADDED BY STAFF TYPE (1st: REFERAL_BY_STAFF_TYPE, 2nd: ADDED_ADMIN_TYPE, 3rd: ADDED_BY_DESIGNATION from BILLS)
     if (addedByStaffType && addedByStaffType !== "Staff Type" && addedByStaffType !== "All" && addedByStaffType.trim().length > 0) {
-        dynamicFilters += " AND (LOWER(COALESCE(JSON_VALUE(raw_data, '$.REFERAL_BY_STAFF_TYPE'), JSON_VALUE(raw_data, '$.referalByStaffType'), JSON_VALUE(raw_data, '$.REFERRAL_BY_STAFF_TYPE'), JSON_VALUE(raw_data, '$.ADDED_ADMIN_TYPE'), '')) = LOWER(@addedByStaffType))";
+        dynamicFilters += " AND (LOWER(COALESCE(JSON_VALUE(raw_data, '$.REFERAL_BY_STAFF_TYPE'), JSON_VALUE(raw_data, '$.referalByStaffType'), JSON_VALUE(raw_data, '$.REFERRAL_BY_STAFF_TYPE'), JSON_VALUE(raw_data, '$.CUSTOMER_ADDED_ADMIN_TYPE'), JSON_VALUE(raw_data, '$.ADDED_ADMIN_TYPE'), JSON_VALUE(raw_data, '$.ADDED_BY_DESIGNATION'), '')) = LOWER(@addedByStaffType))";
         queryParams.addedByStaffType = addedByStaffType.trim();
     }
 
@@ -595,16 +595,96 @@ try {
         try {
             const dataObj = JSON.parse(row.data);
             dataObj.id = row.document_id;
+
+            if (!dataObj.CUSTOMER_TYPE || dataObj.CUSTOMER_TYPE === "-") {
+                const types = [];
+                if (String(dataObj.CREDIT_CUSTOMER || "").trim().toUpperCase() === "YES") types.push("Credit Customer");
+                if (String(dataObj.PET_BOTTLE_CUSTOMER || "").trim().toUpperCase() === "YES") types.push("Pet Bottle Customer");
+                if (String(dataObj.ONE_TIME_CUSTOMER || "").trim().toUpperCase() === "YES") types.push("One - time Customer");
+                if (types.length > 0) {
+                    dataObj.CUSTOMER_TYPE = types.join(", ");
+                } else {
+                    const cat = String(dataObj.CUSTOMER_CATEGORY || "").trim().toLowerCase();
+                    if (cat.includes("one time") || cat.includes("one - time")) dataObj.CUSTOMER_TYPE = "One - time Customer";
+                    else if (cat.includes("credit")) dataObj.CUSTOMER_TYPE = "Credit Customer";
+                    else if (cat.includes("pet bottle")) dataObj.CUSTOMER_TYPE = "Pet Bottle Customer";
+                }
+            }
+
             resultList.push(dataObj);
         } catch (e) {
             console.error("Error parsing bill row JSON: ", e);
         }
     }
 if (isExport) {
-    // BigQuery ORDER BY removed for export, so keep same order (newest first) here
-    resultList.sort((a, b) => (Number(b.ADDED_BY_DATE_MILLIS) || 0) - (Number(a.ADDED_BY_DATE_MILLIS) || 0));
+    const hasDateFilter = Boolean(
+        (startDate && String(startDate).trim()) ||
+        (endDate && String(endDate).trim()) ||
+        (createdStartDate && String(createdStartDate).trim()) ||
+        (createdEndDate && String(createdEndDate).trim()) ||
+        (purchaseStartDate && String(purchaseStartDate).trim()) ||
+        (purchaseEndDate && String(purchaseEndDate).trim())
+    );
+
+    const getBillMillis = (c) => {
+        if (!c) return 0;
+        const m = Number(c.ADDED_BY_DATE_MILLIS);
+        if (Number.isFinite(m) && m > 0) return m;
+        const raw = c.ADDED_BY_DATE || c.activeDate;
+        if (raw) {
+            if (typeof raw === "object") {
+                if (typeof raw.toDate === "function") return raw.toDate().getTime();
+                if (raw._seconds !== undefined) return Number(raw._seconds) * 1000;
+                if (raw.seconds !== undefined) return Number(raw.seconds) * 1000;
+                if (raw._nanoseconds !== undefined) return Math.floor(Number(raw._nanoseconds) / 1000000);
+            }
+            if (typeof raw === "number") return raw < 10000000000 ? raw * 1000 : raw;
+            if (typeof raw === "string" && /^\d+$/.test(raw)) {
+                const num = Number(raw);
+                return num < 10000000000 ? num * 1000 : num;
+            }
+            const parsed = new Date(raw).getTime();
+            if (Number.isFinite(parsed) && !isNaN(parsed)) return parsed;
+        }
+        return 0;
+    };
+
+    if (hasDateFilter) {
+        // When date filter is applied, sort customer-code wise (e.g. A1 -> B1),
+        // and within each customer sort date ascending (01-Nov, 02-Nov, 03-Nov)
+        resultList.sort((a, b) => {
+            const codeA = String(a.CUSTOMER_CODE || a.customerCode || a.CUSTOMER_ID || a.customerID || a.objectID || "").trim();
+            const codeB = String(b.CUSTOMER_CODE || b.customerCode || b.CUSTOMER_ID || b.customerID || b.objectID || "").trim();
+            if (codeA !== codeB) {
+                if (!codeA) return 1;
+                if (!codeB) return -1;
+                return codeA.localeCompare(codeB, undefined, { numeric: true, sensitivity: "base" });
+            }
+
+            const nameA = String(a.CUSTOMER_NAME || a.customerName || "").trim();
+            const nameB = String(b.CUSTOMER_NAME || b.customerName || "").trim();
+            if (nameA !== nameB) {
+                if (!nameA) return 1;
+                if (!nameB) return -1;
+                return nameA.localeCompare(nameB, undefined, { numeric: true, sensitivity: "base" });
+            }
+
+            const dateA = getBillMillis(a);
+            const dateB = getBillMillis(b);
+            if (dateA !== dateB) {
+                return dateA - dateB;
+            }
+
+            const billA = String(a.BILL_ID || a.billId || a.id || "");
+            const billB = String(b.BILL_ID || b.billId || b.id || "");
+            return billA.localeCompare(billB, undefined, { numeric: true, sensitivity: "base" });
+        });
+    } else {
+        // Default export ordering (newest date first) when no date filter is applied
+        resultList.sort((a, b) => (Number(b.ADDED_BY_DATE_MILLIS) || 0) - (Number(a.ADDED_BY_DATE_MILLIS) || 0));
+    }
     totalCount = resultList.length;
-    console.log(`📊 [CONSUMPTION] export parsed rows=${resultList.length} (+${Date.now() - t0}ms)`);
+    console.log(`📊 [CONSUMPTION] export parsed rows=${resultList.length} (hasDateFilter=${hasDateFilter}) (+${Date.now() - t0}ms)`);
 }
     const totalPages = Math.ceil(totalCount / limit) || 1;
     const duration = Date.now() - startTime;
