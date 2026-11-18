@@ -4798,8 +4798,19 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       const staffTypeVal = pickStr(c, ["ADDED_BY_DESIGNATION", "ADDED_ADMIN_TYPE", "addedByDesignation", "addedAdminType"]);
       const staffNameVal = pickStr(c, ["ADDED_BY_NAME", "addedByName"]);
 
-      const addedByStaffTypeVal = pickStr(c, ["REFERAL_BY_STAFF_TYPE", "referalByStaffType", "REFERRAL_BY_STAFF_TYPE", "referralByStaffType"]) || "-";
-      const addedByStaffNameVal = pickStr(c, ["REFERAL_BY_NAME", "referalByName", "REFERRAL_BY_NAME", "referralByName"]) || "-";
+      // 1st: REFERAL_BY_STAFF_TYPE / REFERAL_BY_NAME
+      // 2nd: ADDED_ADMIN_TYPE / ADDED_BY_NAME (from customer)
+      // 3rd: at last only from collection BILLS (ADDED_BY_DESIGNATION / ADDED_BY_NAME)
+      const addedByStaffTypeVal =
+        pickStr(c, ["REFERAL_BY_STAFF_TYPE", "referalByStaffType", "REFERRAL_BY_STAFF_TYPE", "referralByStaffType"]) ||
+        pickStr(c, ["CUSTOMER_ADDED_ADMIN_TYPE", "CUSTOMER_ADDED_TYPE", "ADDED_ADMIN_TYPE", "addedAdminType"]) ||
+        pickStr(c, ["ADDED_BY_DESIGNATION", "BILL_ADDED_BY_DESIGNATION", "addedByDesignation"]) ||
+        "-";
+      const addedByStaffNameVal =
+        pickStr(c, ["REFERAL_BY_NAME", "referalByName", "REFERRAL_BY_NAME", "referralByName"]) ||
+        pickStr(c, ["CUSTOMER_ADDED_BY_NAME", "CUSTOMER_ADDED_NAME", "CUSTOMER_ADDED_BY", "customerAddedByName"]) ||
+        pickStr(c, ["ADDED_BY_NAME", "BILL_ADDED_BY_NAME", "addedByName"]) ||
+        "-";
 
       let customerTypeVal = pickStr(c, ["CUSTOMER_TYPE", "customerType"]);
       if (!customerTypeVal || customerTypeVal === "-") {
