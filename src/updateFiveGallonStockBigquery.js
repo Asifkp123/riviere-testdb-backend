@@ -349,7 +349,7 @@ module.exports = async function updateFiveGallonStockBigquery(req, res) {
         ),
 
         // READ #10 — staff coupon-stock document (REPLACES old READ #10a COUPON_TRANSFER LOADING,
-        // READ #10b COUPON_TRANSFER UNLOADING and READ #11 BILLS Coupon Book).
+        // READ rgb(216, 193, 18) COUPON_TRANSFER UNLOADING and READ #11 BILLS Coupon Book).
         //   step 1 -> latest doc of this staff for TODAY (STOCK_DATE = today) from the partition filter
         //   step 2 -> only if none today: latest doc of this staff (cluster on TRANSFER_TO_STAFF_ID)
         // NULL-safe: newest rows are not filled by the extension (column NULL) so they must still be read.

@@ -352,15 +352,15 @@ async function fetchCustomerConsumptionBigQuery({
         queryParams.staffName = staffName.trim();
     }
 
-    // 8b. ADDED BY STAFF NAME (REFERRAL BY NAME / ADDED BY NAME)
+    // 8b. ADDED BY STAFF NAME (1st: REFERAL_BY_NAME, 2nd: CUSTOMER_ADDED_BY_NAME, 3rd: ADDED_BY_NAME from BILLS)
     if (addedByStaff && addedByStaff !== "Select Staff" && addedByStaff !== "All" && addedByStaff.trim().length > 0) {
-        dynamicFilters += " AND (LOWER(COALESCE(JSON_VALUE(raw_data, '$.REFERAL_BY_NAME'), JSON_VALUE(raw_data, '$.referalByName'), JSON_VALUE(raw_data, '$.REFERRAL_BY_NAME'), JSON_VALUE(raw_data, '$.ADDED_BY_NAME'), '')) = LOWER(@addedByStaff))";
+        dynamicFilters += " AND (LOWER(COALESCE(JSON_VALUE(raw_data, '$.REFERAL_BY_NAME'), JSON_VALUE(raw_data, '$.referalByName'), JSON_VALUE(raw_data, '$.REFERRAL_BY_NAME'), JSON_VALUE(raw_data, '$.CUSTOMER_ADDED_BY_NAME'), JSON_VALUE(raw_data, '$.ADDED_BY_NAME'), '')) = LOWER(@addedByStaff))";
         queryParams.addedByStaff = addedByStaff.trim();
     }
 
-    // 8c. ADDED BY STAFF TYPE (REFERRAL BY STAFF TYPE / ADDED ADMIN TYPE)
+    // 8c. ADDED BY STAFF TYPE (1st: REFERAL_BY_STAFF_TYPE, 2nd: ADDED_ADMIN_TYPE, 3rd: ADDED_BY_DESIGNATION from BILLS)
     if (addedByStaffType && addedByStaffType !== "Staff Type" && addedByStaffType !== "All" && addedByStaffType.trim().length > 0) {
-        dynamicFilters += " AND (LOWER(COALESCE(JSON_VALUE(raw_data, '$.REFERAL_BY_STAFF_TYPE'), JSON_VALUE(raw_data, '$.referalByStaffType'), JSON_VALUE(raw_data, '$.REFERRAL_BY_STAFF_TYPE'), JSON_VALUE(raw_data, '$.ADDED_ADMIN_TYPE'), '')) = LOWER(@addedByStaffType))";
+        dynamicFilters += " AND (LOWER(COALESCE(JSON_VALUE(raw_data, '$.REFERAL_BY_STAFF_TYPE'), JSON_VALUE(raw_data, '$.referalByStaffType'), JSON_VALUE(raw_data, '$.REFERRAL_BY_STAFF_TYPE'), JSON_VALUE(raw_data, '$.CUSTOMER_ADDED_ADMIN_TYPE'), JSON_VALUE(raw_data, '$.ADDED_ADMIN_TYPE'), JSON_VALUE(raw_data, '$.ADDED_BY_DESIGNATION'), '')) = LOWER(@addedByStaffType))";
         queryParams.addedByStaffType = addedByStaffType.trim();
     }
 
@@ -595,6 +595,22 @@ try {
         try {
             const dataObj = JSON.parse(row.data);
             dataObj.id = row.document_id;
+
+            if (!dataObj.CUSTOMER_TYPE || dataObj.CUSTOMER_TYPE === "-") {
+                const types = [];
+                if (String(dataObj.CREDIT_CUSTOMER || "").trim().toUpperCase() === "YES") types.push("Credit Customer");
+                if (String(dataObj.PET_BOTTLE_CUSTOMER || "").trim().toUpperCase() === "YES") types.push("Pet Bottle Customer");
+                if (String(dataObj.ONE_TIME_CUSTOMER || "").trim().toUpperCase() === "YES") types.push("One - time Customer");
+                if (types.length > 0) {
+                    dataObj.CUSTOMER_TYPE = types.join(", ");
+                } else {
+                    const cat = String(dataObj.CUSTOMER_CATEGORY || "").trim().toLowerCase();
+                    if (cat.includes("one time") || cat.includes("one - time")) dataObj.CUSTOMER_TYPE = "One - time Customer";
+                    else if (cat.includes("credit")) dataObj.CUSTOMER_TYPE = "Credit Customer";
+                    else if (cat.includes("pet bottle")) dataObj.CUSTOMER_TYPE = "Pet Bottle Customer";
+                }
+            }
+
             resultList.push(dataObj);
         } catch (e) {
             console.error("Error parsing bill row JSON: ", e);
