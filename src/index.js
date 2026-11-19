@@ -69,6 +69,7 @@ startPhoneOrderAutoFixListener();
 initStartupMasterCatchup();
 
 const todayDeliveryOverview = require("./today_delivery_overview");
+const todayDeliveryOverviewBigQuery = require("./today_delivery_overview_bigquery");
 const todayDeliveryOverviewGM = require("./today_delivery_overview_gm");
 const updateFiveGallonStock = require("./stock-update");
 
@@ -97,6 +98,7 @@ const { fetchNewCustomersBigQueryBM } = require("./branch_manager/fetchNewCustom
 const couponCustomerReportExcel = require("./coupon-customer-report-excel");
 const fetchSeOrRouteSalesReportForCashier = require("./cashier_region_sale_report/fetchSeOrRouteSalesReportForCashier");
 const fetchSeOrRouteSalesReportForHeadCashier = require("./head_cashier_total_sales_report/fetchSeOrRouteSalesReportForHeadCashier");
+const fetchSeOrRouteSalesReportForHeadCashierBigQuery = require("./head_cashier_total_sales_report/fetchSeOrRouteSalesReportForHeadCashierBigQuery");
 const fetchTotalProductsFromTotalSalesForHC = require("./head_cashier_total_sales_report/fetchTotalProductsFromTotalSalesForHC");
 const fetchCustomersByCashReceivedForHC = require("./head_cashier_total_sales_report/fetchCustomersByCashReceivedForHC");
 const fetchCustomersByPaymentTypeForHeadCashier = require("./head_cashier_total_sales_report/fetchCustomersByPaymentTypeForHeadCashier");
@@ -288,7 +290,7 @@ app.get("/api/today-delivery-overview", async (req, res) => {
   try {
     const { regionId, startDate, endDate } = req.query;
 
-    const data = await todayDeliveryOverview(
+    const data = await todayDeliveryOverviewBigQuery(
       regionId,
       startDate,
       endDate
@@ -299,7 +301,31 @@ app.get("/api/today-delivery-overview", async (req, res) => {
       data,
     });
   } catch (error) {
-    console.error("Error:", error.message);
+    console.error("Error in /api/today-delivery-overview:", error.message);
+
+    res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/today-delivery-overview-bigquery", async (req, res) => {
+  try {
+    const { regionId, startDate, endDate } = req.query;
+
+    const data = await todayDeliveryOverviewBigQuery(
+      regionId,
+      startDate,
+      endDate
+    );
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/today-delivery-overview-bigquery:", error.message);
 
     res.status(400).json({
       success: false,
@@ -543,7 +569,7 @@ app.get("/api/se-or-route-sales-report-head-cashier", async (req, res) => {
   try {
     const { regionId, startDate, endDate, routeNumber, staffId } = req.query;
 
-    const data = await fetchSeOrRouteSalesReportForHeadCashier({
+    const data = await fetchSeOrRouteSalesReportForHeadCashierBigQuery({
       regionId,
       startDate,
       endDate,
@@ -557,6 +583,32 @@ app.get("/api/se-or-route-sales-report-head-cashier", async (req, res) => {
     });
   } catch (error) {
     console.error("Error in /api/se-or-route-sales-report-head-cashier:", error.message);
+
+    res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/se-or-route-sales-report-head-cashier-bigquery", async (req, res) => {
+  try {
+    const { regionId, startDate, endDate, routeNumber, staffId } = req.query;
+
+    const data = await fetchSeOrRouteSalesReportForHeadCashierBigQuery({
+      regionId,
+      startDate,
+      endDate,
+      routeNumber,
+      staffId,
+    });
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/se-or-route-sales-report-head-cashier-bigquery:", error.message);
 
     res.status(400).json({
       success: false,
@@ -2328,7 +2380,7 @@ app.get(["/api/general-manager/sales-report", "/api/gm/sales-report"], async (re
       });
     }
 
-    const data = await fetchSalesReportForGM({
+    const data = await fetchSeOrRouteSalesReportForHeadCashierBigQuery({
       regionId,
       startDate,
       endDate,
