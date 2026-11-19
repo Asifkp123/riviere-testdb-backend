@@ -5021,6 +5021,145 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
     const excelDataList = result.data || [];
     console.log(`📊 [AC EXCEL] data rows: ${excelDataList.length}`);
 
+    const extractFirstPositiveInt = (values) => {
+      for (const v of values) {
+        if (v === null || v === undefined) continue;
+        if (typeof v === "number" && v > 0) return Math.floor(v);
+        const str = String(v).trim();
+        if (str !== "" && str !== "null") {
+          const parsed = parseInt(str, 10);
+          if (!isNaN(parsed) && parsed > 0) return parsed;
+        }
+      }
+      return 0;
+    };
+
+    const parseMFocCount = (obj) => {
+      if (!obj || typeof obj !== "object") return 0;
+      const approved = extractFirstPositiveInt([
+        obj.APPROVED_MARKETING_FOC_BOTTLES,
+        obj.approved_marketing_foc_bottles,
+        obj.approvedMarketingFocBottles,
+        obj.NUMBER_OF_MARKETING_FOC_BOTTLES,
+        obj.number_of_marketing_foc_bottles,
+        obj.numberOfMarketingFocBottles,
+        obj.M_FOC_BOTTLES,
+        obj.m_foc_bottles,
+        obj.MARKETING_FOC_BOTTLES,
+        obj.marketing_foc_bottles,
+        obj.marketingFocBottles,
+        obj.MARKETING_FOC,
+        obj.marketing_foc,
+        obj.marketingFoc,
+        obj.MFOC_BOTTLES,
+        obj.mfoc_bottles,
+        obj.MFOC_COUNT,
+        obj.MFOC,
+        obj.mFoc,
+        obj.mfoc,
+        obj.m_foc,
+      ]);
+
+      const extra = extractFirstPositiveInt([
+        obj.EXTRA_MFOC_REQUESTED,
+        obj.extra_mfoc_requested,
+        obj.extraMfocRequested,
+        obj.EXTRA_APPROVED_MFOC_COUNT,
+        obj.extra_approved_mfoc_count,
+        obj.extraApprovedMfocCount,
+      ]);
+
+      let nested = 0;
+      let fg = obj.FIVE_GALLON_BOTTLE || obj.fiveGallonBottle;
+      if (typeof fg === "string") {
+        try { fg = JSON.parse(fg); } catch (e) {}
+      }
+      if (fg && typeof fg === "object") {
+        nested = extractFirstPositiveInt([
+          fg.APPROVED_MARKETING_FOC_BOTTLES,
+          fg.approved_marketing_foc_bottles,
+          fg.approvedMarketingFocBottles,
+          fg.NUMBER_OF_MARKETING_FOC_BOTTLES,
+          fg.number_of_marketing_foc_bottles,
+          fg.EXTRA_MFOC_REQUESTED,
+          fg.extra_mfoc_requested,
+          fg.EXTRA_APPROVED_MFOC_COUNT,
+          fg.extra_approved_mfoc_count,
+          fg.M_FOC_BOTTLES,
+          fg.m_foc_bottles,
+          fg.MARKETING_FOC_BOTTLES,
+          fg.marketing_foc_bottles,
+          fg.MARKETING_FOC,
+          fg.marketing_foc,
+          fg.MFOC_BOTTLES,
+          fg.MFOC,
+          fg.M_FOC,
+          fg.mFoc,
+          fg.mfoc,
+          fg.m_foc,
+        ]);
+      }
+
+      if (approved > 0 && extra > 0 && approved !== extra) return approved + extra;
+      if (approved > 0) return approved;
+      if (extra > 0) return extra;
+      if (nested > 0) return nested;
+      return 0;
+    };
+
+    const parseFocCount = (obj) => {
+      if (!obj || typeof obj !== "object") return 0;
+      const approved = extractFirstPositiveInt([
+        obj.APPROVED_FOC_BOTTLES,
+        obj.approved_foc_bottles,
+        obj.approvedFocBottles,
+        obj.NUMBER_OF_FOC_BOTTLES,
+        obj.number_of_foc_bottles,
+        obj.numberOfFocBottles,
+        obj.FOC_BOTTLES,
+        obj.foc_bottles,
+        obj.focBottles,
+        obj.FOC,
+        obj.foc,
+      ]);
+
+      const extra = extractFirstPositiveInt([
+        obj.EXTRA_APPROVED_FOC_COUNT,
+        obj.extra_approved_foc_count,
+        obj.extraApprovedFocCount,
+        obj.EXTRA_FOC_REQUESTED,
+        obj.extra_foc_requested,
+        obj.extraFocRequested,
+      ]);
+
+      let nested = 0;
+      let fg = obj.FIVE_GALLON_BOTTLE || obj.fiveGallonBottle;
+      if (typeof fg === "string") {
+        try { fg = JSON.parse(fg); } catch (e) {}
+      }
+      if (fg && typeof fg === "object") {
+        nested = extractFirstPositiveInt([
+          fg.APPROVED_FOC_BOTTLES,
+          fg.approved_foc_bottles,
+          fg.approvedFocBottles,
+          fg.EXTRA_APPROVED_FOC_COUNT,
+          fg.extra_approved_foc_count,
+          fg.EXTRA_FOC_REQUESTED,
+          fg.extra_foc_requested,
+          fg.FOC_BOTTLES,
+          fg.foc_bottles,
+          fg.FOC,
+          fg.foc,
+        ]);
+      }
+
+      if (approved > 0 && extra > 0 && approved != extra) return approved + extra;
+      if (approved > 0) return approved;
+      if (extra > 0) return extra;
+      if (nested > 0) return nested;
+      return 0;
+    };
+
     // Enrich with PRODUCTS, FIVE_GALLON_BOTTLE, and COUPONS from Firestore if needed
     if (excelDataList.length > 0) {
       try {
@@ -5028,7 +5167,7 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
         if (db) {
           // 1. Enrich CUSTOMERS doc (PRODUCTS & FIVE_GALLON_BOTTLE)
           const docRefs = excelDataList.map((c) => {
-            const id = c.CUSTOMER_ID || c.customerId || c.CUSTOMER_CODE || c.customerCode;
+            const id = c.CUSTOMER_ID || c.customerId || c.CUSTOMER_CODE || c.customerCode || c.ENQUIRY_ID || c.enquiryId;
             return id ? db.collection("CUSTOMERS").doc(String(id)) : null;
           }).filter(Boolean);
 
@@ -5040,11 +5179,17 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
               if (snap.exists) {
                 const data = snap.data();
                 const matched = excelDataList.find(
-                  (c) => (c.CUSTOMER_ID || c.customerId) === snap.id || (c.CUSTOMER_CODE || c.customerCode) === snap.id
+                  (c) => (c.CUSTOMER_ID || c.customerId) === snap.id ||
+                         (c.CUSTOMER_CODE || c.customerCode) === snap.id ||
+                         (c.ENQUIRY_ID || c.enquiryId) === snap.id
                 );
                 if (matched && data) {
                   if (data.PRODUCTS) matched.PRODUCTS = data.PRODUCTS;
                   if (data.FIVE_GALLON_BOTTLE) matched.FIVE_GALLON_BOTTLE = data.FIVE_GALLON_BOTTLE;
+                  const fCount = parseFocCount(data);
+                  if (fCount > 0) matched.APPROVED_FOC_BOTTLES = fCount;
+                  const mfCount = parseMFocCount(data);
+                  if (mfCount > 0) matched.APPROVED_MARKETING_FOC_BOTTLES = mfCount;
                 }
               }
             });
@@ -5182,28 +5327,41 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       let totalCount = 0;
       let hasDsr = false;
 
+      let foc = parseFocCount(row);
+      if (foc === 0 && fgMap && typeof fgMap === "object") {
+        foc = parseFocCount(fgMap);
+      }
+
+      let mFoc = parseMFocCount(row);
+      if (mFoc === 0 && fgMap && typeof fgMap === "object") {
+        mFoc = parseMFocCount(fgMap);
+      }
+
       if (fgMap && typeof fgMap === "object") {
         deposit = parseIntSafe(fgMap.DEPOSIT !== undefined ? fgMap.DEPOSIT : fgMap.deposit);
         facility = parseIntSafe(fgMap.FACILITY !== undefined ? fgMap.FACILITY : fgMap.facility);
         const rawTotal = fgMap.TOTAL_COUNT !== undefined ? fgMap.TOTAL_COUNT : fgMap.totalCount;
-        totalCount = rawTotal !== undefined && rawTotal !== null ? parseIntSafe(rawTotal) : (deposit + facility);
-        if (totalCount > 0 || deposit > 0 || facility > 0) {
+        totalCount = (rawTotal !== undefined && rawTotal !== null ? parseIntSafe(rawTotal) : (deposit + facility)) + foc + mFoc;
+        if (totalCount > 0 || deposit > 0 || facility > 0 || foc > 0 || mFoc > 0) {
           hasDsr = true;
         }
       } else {
         const dsrBottles = parseIntSafe(row.DSR_BOTTLES !== undefined ? row.DSR_BOTTLES : row.dsrBottles);
         const depCount = parseIntSafe(row.DEPOSIT_COUNT !== undefined ? row.DEPOSIT_COUNT : (row.DEPOSIT || row.deposit));
         const facCount = parseIntSafe(row.FACILITY_COUNT !== undefined ? row.FACILITY_COUNT : (row.FACILITY || row.facility));
-        if (dsrBottles > 0 || depCount > 0 || facCount > 0) {
-          deposit = depCount;
-          facility = facCount;
-          totalCount = (depCount + facCount) > 0 ? (depCount + facCount) : dsrBottles;
+        deposit = depCount;
+        facility = facCount;
+        totalCount = deposit + facility + foc + mFoc;
+        if (deposit === 0 && facility === 0 && dsrBottles > 0) {
+          totalCount = dsrBottles + foc + mFoc;
+        }
+        if (totalCount > 0 || deposit > 0 || facility > 0 || foc > 0 || mFoc > 0) {
           hasDsr = true;
         }
       }
 
       if (hasDsr) {
-        allItems.push(`DSR(${totalCount}) [Deposit: ${deposit}, Facility: ${facility}]`);
+        allItems.push(`DSR(${totalCount}) [Deposit: ${deposit}, Facility: ${facility}, Foc: ${foc}, M-Foc: ${mFoc}]`);
       }
 
       // Helper to extract item and consolidate by name
@@ -5348,8 +5506,8 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
         pickStrVal(c, ["CUSTOMER_PHONE", "customerPhone", "phoneNumber"]) || "-",
         serviceDayStr || "-",
         pickStrVal(c, ["DSR_BOTTLES", "dsrBottles"]) || "0",
-        pickStrVal(c, ["APPROVED_FOC_BOTTLES", "EXTRA_APPROVED_FOC_COUNT", "foc"]) || "0",
-        pickStrVal(c, ["APPROVED_MARKETING_FOC_BOTTLES", "NUMBER_OF_MARKETING_FOC_BOTTLES", "mFoc"]) || "0",
+        String(parseFocCount(c)),
+        String(parseMFocCount(c)),
         pickStrVal(c, ["LOCATION", "location", "STREET_NAME", "address"]) || "-",
         pickStrVal(c, ["BUILDING_NAME", "buildingName"]) || "-",
         pickStrVal(c, ["BUILDING_NUMBER", "buildingNumber"]) || "-",
