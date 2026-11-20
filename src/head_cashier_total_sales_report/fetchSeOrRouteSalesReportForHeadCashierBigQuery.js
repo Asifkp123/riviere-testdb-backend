@@ -162,13 +162,25 @@ async function fetchSeOrRouteSalesReportForHeadCashierBigQuery({
         const query = `
         WITH FilteredBills AS (
             SELECT
-                b.raw_data AS data,
                 b.CUSTOMER_CATEGORY,
                 b.GRAND_TOTAL,
                 b.STATUS,
                 b.TYPE,
                 b.AGREEMENT_TYPE,
-                b.PAYMENT_TYPE
+                b.PAYMENT_TYPE,
+                COALESCE(SAFE_CAST(JSON_VALUE(b.raw_data, '$.SALES_AMOUNT_TOTAL_ONLY') AS FLOAT64), 0) AS sales_amount_total,
+                COALESCE(SAFE_CAST(JSON_VALUE(b.raw_data, '$.CARD') AS FLOAT64), 0) AS card_amount,
+                COALESCE(SAFE_CAST(JSON_VALUE(b.raw_data, '$.CASH') AS FLOAT64), 0) AS cash_amount,
+                JSON_VALUE(b.raw_data, '$.CREDIT_CUSTOMER') AS credit_customer,
+                JSON_VALUE(b.raw_data, '$.APPROVED_CREDIT_CUSTOMER') AS approved_credit_customer,
+                COALESCE(SAFE_CAST(JSON_VALUE(b.raw_data, '$.CREDIT') AS FLOAT64), 0) AS credit_amount,
+                COALESCE(SAFE_CAST(JSON_VALUE(b.raw_data, '$.COUPON_AMOUNT') AS FLOAT64), 0) AS coupon_amount,
+                COALESCE(SAFE_CAST(JSON_VALUE(b.raw_data, '$.LOST_AMOUNT') AS FLOAT64), 0) AS lost_amount,
+                COALESCE(SAFE_CAST(JSON_VALUE(b.raw_data, '$.RETURN_AMOUNT') AS FLOAT64), 0) AS return_amount,
+                JSON_VALUE(b.raw_data, '$.FROM_TYPE') AS from_type,
+                JSON_VALUE(b.raw_data, '$.STAFF_JOB_ROLE') AS staff_job_role,
+                COALESCE(SAFE_CAST(JSON_VALUE(b.raw_data, '$.TRANSFER_AMOUNT') AS FLOAT64), 0) AS transfer_amount,
+                COALESCE(SAFE_CAST(JSON_VALUE(b.raw_data, '$.BANK_AMOUNT') AS FLOAT64), 0) AS bank_amount
             FROM ${T_BILLS} b
             WHERE b.bill_date BETWEEN PARSE_DATE('%Y-%m-%d', @partitionStartStr) AND PARSE_DATE('%Y-%m-%d', @partitionEndStr)
               AND (
@@ -182,13 +194,13 @@ async function fetchSeOrRouteSalesReportForHeadCashierBigQuery({
         BillsAgg AS (
             SELECT
                 COUNT(1) AS total_bills_count,
-                SUM(COALESCE(SAFE_CAST(JSON_VALUE(data, '$.SALES_AMOUNT_TOTAL_ONLY') AS FLOAT64), 0)) AS totalSalesAmount,
+                SUM(sales_amount_total) AS totalSalesAmount,
                 SUM(IF(
-                    'CARD' IN UNNEST(PAYMENT_TYPE) OR SAFE_CAST(JSON_VALUE(data, '$.CARD') AS FLOAT64) > 0,
-                    COALESCE(SAFE_CAST(JSON_VALUE(data, '$.CARD') AS FLOAT64), 0),
+                    'CARD' IN UNNEST(PAYMENT_TYPE) OR card_amount > 0,
+                    card_amount,
                     0
                 )) AS totalSalesByCardAmount,
-                COUNTIF(COALESCE(SAFE_CAST(JSON_VALUE(data, '$.CARD') AS FLOAT64), 0) > 0) AS totalCountByCard,
+                COUNTIF(card_amount > 0) AS totalCountByCard,
                 SUM(IF(
                     CUSTOMER_CATEGORY = 'Corporate Customer' AND GRAND_TOTAL > 0,
                     GRAND_TOTAL,
@@ -197,51 +209,51 @@ async function fetchSeOrRouteSalesReportForHeadCashierBigQuery({
                 COUNTIF(
                     CUSTOMER_CATEGORY = 'Corporate Customer' AND GRAND_TOTAL > 0
                 ) AS totalSalesByCorporateCustomersCount,
-                SUM(COALESCE(SAFE_CAST(JSON_VALUE(data, '$.CASH') AS FLOAT64), 0)) AS totalSalesByCashAmount,
-                COUNTIF(COALESCE(SAFE_CAST(JSON_VALUE(data, '$.CASH') AS FLOAT64), 0) > 0) AS totalSalesByCashAmountCount,
+                SUM(cash_amount) AS totalSalesByCashAmount,
+                COUNTIF(cash_amount > 0) AS totalSalesByCashAmountCount,
                 SUM(IF(
-                    JSON_VALUE(data, '$.CREDIT_CUSTOMER') = 'YES' AND JSON_VALUE(data, '$.APPROVED_CREDIT_CUSTOMER') = 'YES',
-                    COALESCE(SAFE_CAST(JSON_VALUE(data, '$.CREDIT') AS FLOAT64), 0),
+                    credit_customer = 'YES' AND approved_credit_customer = 'YES',
+                    credit_amount,
                     0
                 )) AS salesByCreditInfo,
                 COUNTIF(
-                    JSON_VALUE(data, '$.CREDIT_CUSTOMER') = 'YES' AND JSON_VALUE(data, '$.APPROVED_CREDIT_CUSTOMER') = 'YES'
+                    credit_customer = 'YES' AND approved_credit_customer = 'YES'
                 ) AS salesByCreditCountInfo,
                 COUNTIF(
-                    STATUS = 'COMPLETED' AND COALESCE(SAFE_CAST(JSON_VALUE(data, '$.COUPON_AMOUNT') AS FLOAT64), 0) > 0
+                    STATUS = 'COMPLETED' AND coupon_amount > 0
                 ) AS totalCouponBookSaleCount,
                 SUM(IF(
                     STATUS = 'COMPLETED',
-                    COALESCE(SAFE_CAST(JSON_VALUE(data, '$.COUPON_AMOUNT') AS FLOAT64), 0),
+                    coupon_amount,
                     0
                 )) AS totalCouponBookSaleAmount,
                 SUM(IF(
-                    JSON_VALUE(data, '$.CREDIT_CUSTOMER') = 'YES' AND JSON_VALUE(data, '$.APPROVED_CREDIT_CUSTOMER') = 'YES' AND AGREEMENT_TYPE = 'LOST',
-                    COALESCE(SAFE_CAST(JSON_VALUE(data, '$.LOST_AMOUNT') AS FLOAT64), 0),
+                    credit_customer = 'YES' AND approved_credit_customer = 'YES' AND AGREEMENT_TYPE = 'LOST',
+                    lost_amount,
                     0
                 )) AS totalLostAmount,
                 SUM(IF(
-                    STATUS = 'COMPLETED' AND JSON_VALUE(data, '$.CREDIT_CUSTOMER') = 'YES',
-                    COALESCE(SAFE_CAST(JSON_VALUE(data, '$.RETURN_AMOUNT') AS FLOAT64), 0),
+                    STATUS = 'COMPLETED' AND credit_customer = 'YES',
+                    return_amount,
                     0
                 )) AS returnTotal,
                 SUM(IF(
                     TYPE = 'COUPON_RECEIVED',
-                    COALESCE(SAFE_CAST(JSON_VALUE(data, '$.CASH') AS FLOAT64), 0),
+                    cash_amount,
                     0
                 )) AS couponReceivedCash,
                 SUM(IF(
-                    TYPE = 'EXCESS_TRANSFER' AND JSON_VALUE(data, '$.FROM_TYPE') = 'CASH' AND JSON_VALUE(data, '$.STAFF_JOB_ROLE') IN ('Salesman', 'Driver'),
-                    COALESCE(SAFE_CAST(JSON_VALUE(data, '$.TRANSFER_AMOUNT') AS FLOAT64), 0),
+                    TYPE = 'EXCESS_TRANSFER' AND from_type = 'CASH' AND staff_job_role IN ('Salesman', 'Driver'),
+                    transfer_amount,
                     0
                 )) AS cashToCardTransfer,
                 SUM(IF(
-                    TYPE = 'EXCESS_TRANSFER' AND JSON_VALUE(data, '$.FROM_TYPE') = 'CARD' AND JSON_VALUE(data, '$.STAFF_JOB_ROLE') IN ('Salesman', 'Driver'),
-                    COALESCE(SAFE_CAST(JSON_VALUE(data, '$.TRANSFER_AMOUNT') AS FLOAT64), 0),
+                    TYPE = 'EXCESS_TRANSFER' AND from_type = 'CARD' AND staff_job_role IN ('Salesman', 'Driver'),
+                    transfer_amount,
                     0
                 )) AS cardToCashTransfer,
-                SUM(COALESCE(SAFE_CAST(JSON_VALUE(data, '$.BANK_AMOUNT') AS FLOAT64), 0)) AS totalSalesByOnlineAmount,
-                COUNTIF(COALESCE(SAFE_CAST(JSON_VALUE(data, '$.BANK_AMOUNT') AS FLOAT64), 0) > 0) AS totalCountByOnline
+                SUM(bank_amount) AS totalSalesByOnlineAmount,
+                COUNTIF(bank_amount > 0) AS totalCountByOnline
             FROM FilteredBills
         ),
         FilteredService AS (
