@@ -239,6 +239,7 @@ function buildCsvContent({
   bottleColumnLabel,
   bottleValueFn,
   includeRemarks = false,
+  remarksAtEnd = false,
 }) {
   const uniqueProducts = getUniqueProductNames(exportData);
 
@@ -248,11 +249,11 @@ function buildCsvContent({
     'Route',
     ...(bottleColumnLabel ? [bottleColumnLabel] : []),
     'Date & Time',
-    ...(includeRemarks ? ['Remarks'] : []),
-    'Staff',
-    'Staff Type',
+    ...(includeRemarks && !remarksAtEnd ? ['Remarks'] : []),
     'Added By Staff Name',
     'Added By Staff Type',
+    'Refferal Staff Name',
+    'Refferal Staff Type',
     'Customer Type',
     'Customer Name',
     'Customer ID',
@@ -266,6 +267,7 @@ function buildCsvContent({
     'Floor',
     'Room Number',
     ...uniqueProducts,
+    ...(includeRemarks && remarksAtEnd ? ['Remarks'] : []),
   ];
 
   const lines = [];
@@ -287,7 +289,7 @@ function buildCsvContent({
       pickStr(settlement, ['route', 'ROUTE_NUMBER']),
       ...(bottleValueFn ? [bottleValueFn(settlement)] : []),
       dateTimeStr,
-      ...(includeRemarks ? [pickStr(settlement, ['remark', 'REMARKS'])] : []),
+      ...(includeRemarks && !remarksAtEnd ? [pickStr(settlement, ['remark', 'REMARKS'])] : []),
       pickStr(settlement, ['addedByName', 'ADDED_BY_NAME']),
       pickStr(settlement, ['addedByType', 'ADDED_ADMIN_TYPE']),
       pickStr(settlement, ['referalByName', 'REFERAL_BY_NAME', 'referralByName', 'REFERRAL_BY_NAME']),
@@ -305,6 +307,7 @@ function buildCsvContent({
       pickStr(settlement, ['floorNumber', 'FLOOR']),
       pickStr(settlement, ['roomNumber', 'ROOM_NUMBER']),
       ...uniqueProducts.map((p) => String(getProductQuantity(settlement, p))),
+      ...(includeRemarks && remarksAtEnd ? [pickStr(settlement, ['remark', 'REMARKS', 'CANCELLED_REMARKS'])] : []),
     ];
 
     lines.push(row.map(csvCell).join(','));
@@ -350,6 +353,7 @@ router.get('/service-agreement-cancelled-csv-direct', async (req, res) => {
       bottleColumnLabel: 'Cancelled Bottles',
       bottleValueFn: (s) => pickStr(s, ['requiredBottle', 'REQUIRED_BOTTLES']),
       includeRemarks: true,
+      remarksAtEnd: true,
     });
     sendCsv(res, csvContent, 'service_agreement_cancelled');
   } catch (err) {

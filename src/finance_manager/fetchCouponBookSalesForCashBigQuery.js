@@ -232,21 +232,21 @@ async function fetchCouponBookSalesForCashBigQuery({ regionId, routeNumber, star
     const customersByPaymentTypeList = couponBookSaleReportList;
 
     console.log("\n=================== PAYMENT TYPE SUMMARY ===================");
-    console.log(`💳 Payment Type         : ${fromWhere}`);
-    console.log(`💰 Total Payment Amount  : AED ${totalAmountSum.toFixed(2)}`);
-    console.log(`👥 Total Customer Docs   : ${customersByPaymentTypeList.length}`);
+    console.log(` Payment Type         : ${fromWhere}`);
+    console.log(` Total Payment Amount  : AED ${totalAmountSum.toFixed(2)}`);
+    console.log(` Total Customer Docs   : ${customersByPaymentTypeList.length}`);
     console.log("============================================================");
 
     console.log("\n=================== BIGQUERY MB STATS ===================");
-    console.log(`📍 REGION ID           : ${regionId}`);
-    console.log(`🔥 TOTAL BYTES SCANNED : ${totalBytesProcessed_MB} MB (${dataBytesProcessed} bytes)`);
-    console.log(`💳 TOTAL BYTES BILLED  : ${totalBytesBilled_MB} MB (${dataBytesBilled} bytes)`);
-    console.log(`⚡ BigQuery Cache Hit   : ${isCacheHit ? "YES ($0.00 cost)" : "NO (Live Scanned from BigQuery Storage)"}`);
-    console.log(`⏱️ Total Slot Millis    : ${slotMs}`);
-    console.log(`⏱️ BigQuery Query Time  : ${bqDuration}ms`);
-    console.log(`⏱️ Node Processing Time : ${processDuration}ms`);
-    console.log(`📄 Total Result Docs    : ${customersByPaymentTypeList.length}`);
-    console.log(`⏱️ Total Execution Time : ${Date.now() - startTime}ms`);
+    console.log(` REGION ID           : ${regionId}`);
+    console.log(` TOTAL BYTES SCANNED : ${totalBytesProcessed_MB} MB (${dataBytesProcessed} bytes)`);
+    console.log(` TOTAL BYTES BILLED  : ${totalBytesBilled_MB} MB (${dataBytesBilled} bytes)`);
+    console.log(` BigQuery Cache Hit   : ${isCacheHit ? "YES ($0.00 cost)" : "NO (Live Scanned from BigQuery Storage)"}`);
+    console.log(` Total Slot Millis    : ${slotMs}`);
+    console.log(` BigQuery Query Time  : ${bqDuration}ms`);
+    console.log(` Node Processing Time : ${processDuration}ms`);
+    console.log(` Total Result Docs    : ${customersByPaymentTypeList.length}`);
+    console.log(` Total Execution Time : ${Date.now() - startTime}ms`);
     console.log("=========================================================\n");
 
     console.log("🔴 totalPaymentAmount: " + totalAmountSum);
