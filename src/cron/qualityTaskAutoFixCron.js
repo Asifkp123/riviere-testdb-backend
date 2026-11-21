@@ -34,24 +34,18 @@ function isQualityTaskNeedingApproval(data) {
     return false;
   }
 
-  // Check if assigned to Route or handled by Sales Manager
+  // Only auto-approve when Sales Manager has assigned it (which sets status to "REQUESTED").
+  // Do NOT auto-approve when status is "PENDING" (it is still waiting for Sales Manager review).
+  if (callTypeStatus !== "REQUESTED") {
+    return false;
+  }
+
+  // Check if assigned to Route
   const assignedTo = String(data.ASSIGNED_TO || "").trim();
   const assignedRoute = String(data.ASSIGNED_ROUTE || "").trim();
-  const assignedBy = String(data.ASSIGNED_BY || "").trim().toLowerCase();
-  const requestedTypeName = String(data.REQUESTED_TYPE_NAME || "").trim().toLowerCase();
-  const role = String(data.ROLE || "").trim().toLowerCase();
-
   const hasRoute = assignedRoute !== "" && assignedRoute !== "0" && assignedRoute !== "-";
-  const isAssignedBySM =
-    assignedBy.includes("sales manager") ||
-    requestedTypeName.includes("sales manager") ||
-    role.includes("sales manager") ||
-    Boolean(data.SALES_MANAGER_ID);
 
-  return (
-    (hasRoute || assignedTo === "Route" || isAssignedBySM) &&
-    (callTypeStatus === "REQUESTED" || callTypeStatus === "PENDING" || callTypeStatus === "")
-  );
+  return hasRoute || assignedTo === "Route";
 }
 
 /**
@@ -95,7 +89,7 @@ async function executeQualityTaskAutoFix(triggerType = "MANUAL_TRIGGER") {
   try {
     const snap = await db
       .collection("CUSTOMER_CARE_LOGS")
-      .where("CALL_TYPE_STATUS", "in", ["REQUESTED", "PENDING"])
+      .where("CALL_TYPE_STATUS", "==", "REQUESTED")
       .get();
 
     let fixedCount = 0;
