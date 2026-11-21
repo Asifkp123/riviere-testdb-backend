@@ -60,9 +60,17 @@ const {
   executePhoneOrderAutoFix,
   startPhoneOrderAutoFixListener,
 } = require("./cron/phoneOrderAutoFixCron");
+const {
+  executeQualityTaskAutoFix,
+  startQualityTaskAutoFixListener,
+} = require("./cron/qualityTaskAutoFixCron");
 
 // Start real-time Phone Order auto-fix listener (automatically fixes stuck/reassigned orders in real-time)
 startPhoneOrderAutoFixListener();
+
+// Start real-time Quality & Replacement task auto-fix listener (auto-approves tasks assigned to routes for existing APKs)
+startQualityTaskAutoFixListener();
+executeQualityTaskAutoFix("STARTUP");
 
 // Run automated stale snapshot audit & catch-up for all 12 tables (low cost: only refreshes > 24h stale)
 initStartupMasterCatchup();
