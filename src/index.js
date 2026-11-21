@@ -5242,7 +5242,7 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
                          (c.ENQUIRY_ID || c.enquiryId) === snap.id
                 );
                 if (matched && data) {
-                  if (data.PRODUCTS) matched.PRODUCTS = data.PRODUCTS;
+                  if (data.PRODUCTS || data.products || data.PRODUCT || data.product) matched.PRODUCTS = data.PRODUCTS || data.products || data.PRODUCT || data.product;
                   if (data.FIVE_GALLON_BOTTLE) matched.FIVE_GALLON_BOTTLE = data.FIVE_GALLON_BOTTLE;
                   const fCount = parseFocCount(data);
                   if (fCount > 0) matched.APPROVED_FOC_BOTTLES = fCount;
@@ -5253,27 +5253,7 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
             });
           }
 
-          // 2. Enrich COUPONS subcollection for customers
-          const couponBatchSize = 50;
-          for (let i = 0; i < excelDataList.length; i += couponBatchSize) {
-            const batch = excelDataList.slice(i, i + couponBatchSize);
-            await Promise.all(
-              batch.map(async (c) => {
-                const id = c.CUSTOMER_ID || c.customerId || c.CUSTOMER_CODE || c.customerCode;
-                if (!id) return;
-                try {
-                  const couponSnap = await db.collection("CUSTOMERS").doc(String(id)).collection("COUPONS").get();
-                  if (!couponSnap.empty) {
-                    const cMap = {};
-                    couponSnap.docs.forEach((d) => {
-                      cMap[d.id] = d.data();
-                    });
-                    c.COUPON_DATA = cMap;
-                  }
-                } catch (_) {}
-              })
-            );
-          }
+          // Coupons are intentionally not fetched from Firestore for all customers report
         }
       } catch (errEnrich) {
         console.error("⚠️ [AC EXCEL] Error enriching products/coupons from Firestore:", errEnrich.message);
@@ -5424,12 +5404,34 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
 
       // Helper to extract item and consolidate by name
       const extractMapItem = (value, isCoupon = false) => {
-        if (!value) return;
+        if (!value || isCoupon) return;
         let mapVal = value;
         if (typeof value === "string") {
           try { mapVal = JSON.parse(value); } catch (e) {}
         }
         if (!mapVal || typeof mapVal !== "object") return;
+
+        const cat = String(
+          mapVal.CATEGORY ||
+          mapVal.category ||
+          mapVal.PRODUCT_CATEGORY ||
+          mapVal.productCategory ||
+          mapVal.PRODUCT_CATEGORY_NAME ||
+          mapVal.productCategoryName ||
+          ""
+        ).trim().toLowerCase();
+
+        const cleanCat = cat.replace(/[\s_\-]/g, "");
+
+        // Exclude coupons if present in products map
+        if (cleanCat.includes("coupon") || mapVal.COUPON_NAME || mapVal.couponName || mapVal.TOTAL_LEAF || mapVal.LEAF_COUNT) {
+          return;
+        }
+
+        // Exclude from 'PRODUCT' map whose CATEGORY is 'Pet Bottle'
+        if (cleanCat === "petbottle" || cleanCat === "petbottles" || cleanCat === "pet" || cat.includes("pet bottle") || cat.includes("pet bottles")) {
+          return;
+        }
 
         const name = String(
           mapVal.NAME ||
@@ -5444,15 +5446,7 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
 
         if (!name) return;
 
-        const rawQty = isCoupon
-          ? (mapVal.CURRENT_STOCK !== undefined ? mapVal.CURRENT_STOCK :
-             (mapVal.QUANTITY !== undefined ? mapVal.QUANTITY :
-             (mapVal.quantity !== undefined ? mapVal.quantity :
-             (mapVal.TOTAL_LEAF !== undefined ? mapVal.TOTAL_LEAF :
-             (mapVal.LEAF_COUNT !== undefined ? mapVal.LEAF_COUNT :
-             (mapVal.QTY !== undefined ? mapVal.QTY :
-             (mapVal.qty !== undefined ? mapVal.qty : 0)))))))
-          : (mapVal.QUANTITY !== undefined ? mapVal.QUANTITY :
+        const rawQty = (mapVal.QUANTITY !== undefined ? mapVal.QUANTITY :
              (mapVal.quantity !== undefined ? mapVal.quantity :
              (mapVal.QTY !== undefined ? mapVal.QTY :
              (mapVal.qty !== undefined ? mapVal.qty : 0))));
@@ -5463,8 +5457,8 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
         }
       };
 
-      // 2. Extract PRODUCTS
-      const rawProducts = row.PRODUCTS || row.products;
+      // 2. Extract PRODUCTS (excluding Pet Bottle category and coupons)
+      const rawProducts = row.PRODUCTS || row.products || row.PRODUCT || row.product;
       if (rawProducts) {
         let pObj = rawProducts;
         if (typeof rawProducts === "string") {
@@ -5475,17 +5469,7 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
         }
       }
 
-      // 3. Extract COUPONS
-      const rawCoupons = row.COUPON_DATA || row.couponData || row.COUPONS || row.coupons;
-      if (rawCoupons) {
-        let cObj = rawCoupons;
-        if (typeof rawCoupons === "string") {
-          try { cObj = JSON.parse(rawCoupons); } catch (e) {}
-        }
-        if (cObj && typeof cObj === "object") {
-          Object.values(cObj).forEach((item) => extractMapItem(item, true));
-        }
-      }
+      // Coupons are intentionally not displayed in Excel export
 
       // Add consolidated products
       for (const [pName, qty] of Object.entries(productCounts)) {
