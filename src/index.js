@@ -3551,7 +3551,8 @@ const server =
       console.log(`📝 [SA EXCEL] product columns collected (+${Date.now() - tBuild}ms)`);
 
       const agrTypeUpper = String(serviceAgreementType || "").trim().toUpperCase();
-      const isLostOrCancel = agrTypeUpper === "LOST" || agrTypeUpper === "CANCEL" || agrTypeUpper === "CANCELLED";
+      const isCancel = agrTypeUpper === "CANCEL" || agrTypeUpper === "CANCELLED";
+      const isLost = agrTypeUpper === "LOST";
 
       const headers = [
         "Sl",
@@ -3559,11 +3560,11 @@ const server =
         "Route",
         "Agreement Type",
         "Date & Time",
-        ...(isLostOrCancel ? ["Remarks"] : []),
-        "Staff",
-        "Staff Type",
+        ...(isLost ? ["Remarks"] : []),
         "Added By Staff Name",
         "Added By Staff Type",
+        "Refferal Staff Name",
+        "Refferal Staff Type",
         "Customer Category",
         "Customer Type",
         "Customer Name",
@@ -3579,7 +3580,11 @@ const server =
         "Room Number",
       ];
 
-      const allHeaderLabels = [...headers, ...dynamicProductColumns];
+      const allHeaderLabels = [
+        ...headers,
+        ...dynamicProductColumns,
+        ...(isCancel ? ["Remarks"] : []),
+      ];
       const totalCols = allHeaderLabels.length;
       const lastColumn = getExcelColName(totalCols);
 
@@ -3621,7 +3626,7 @@ const server =
           pickStr(item, ["ROUTE_NUMBER", "route"]),
           pickStr(item, ["AGREEMENT_TYPE", "agreementType"]),
           fmtDate(rawDate),
-          ...(isLostOrCancel ? [pickStr(item, ["remark", "REMARKS", "remarks", "CANCELLED_REMARKS"])] : []),
+          ...(isLost ? [pickStr(item, ["remark", "REMARKS", "remarks", "CANCELLED_REMARKS"])] : []),
           pickStr(item, ["ADDED_BY_NAME", "addedByName", "salesManName"]),
           pickStr(item, ["ADDED_ADMIN_TYPE", "addedByType", "staffType"]),
           pickStr(item, ["REFERAL_BY_NAME", "referalByName", "REFERRAL_BY_NAME", "referralByName"]),
@@ -3662,7 +3667,8 @@ const server =
         }
 
         const productCells = dynamicProductColumns.map((name) => productQtyMap[name] ?? "");
-        return [...rowData, ...productCells];
+        const cancelRemarkCell = isCancel ? [pickStr(item, ["remark", "REMARKS", "remarks", "CANCELLED_REMARKS"])] : [];
+        return [...rowData, ...productCells, ...cancelRemarkCell];
       });
       console.log(`📝 [SA EXCEL] rows built: ${rows.length} (+${Date.now() - tBuild}ms)`);
 
