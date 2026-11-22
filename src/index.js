@@ -64,6 +64,13 @@ const {
   executeQualityTaskAutoFix,
   startQualityTaskAutoFixListener,
 } = require("./cron/qualityTaskAutoFixCron");
+const {
+  startRouteInspectionResetCron,
+  startDriverInspectionResetCron,
+  executeRouteInspectionReset,
+  executeDriverInspectionReset,
+  initStartupRouteInspectionCatchup,
+} = require("./cron/resetDriverInspectionCron");
 
 // Start real-time Phone Order auto-fix listener (automatically fixes stuck/reassigned orders in real-time)
 startPhoneOrderAutoFixListener();
@@ -71,6 +78,12 @@ startPhoneOrderAutoFixListener();
 // Start real-time Quality & Replacement task auto-fix listener (auto-approves tasks assigned to routes for existing APKs)
 startQualityTaskAutoFixListener();
 executeQualityTaskAutoFix("STARTUP");
+
+// Start daily route vehicle inspection reset cron (00:01 UAE Time)
+startRouteInspectionResetCron();
+
+// Run startup catch-up for daily route inspections (e.g. if Cloud Run cold-started after 00:01)
+initStartupRouteInspectionCatchup();
 
 // Run automated stale snapshot audit & catch-up for all 12 tables (low cost: only refreshes > 24h stale)
 initStartupMasterCatchup();
@@ -384,6 +397,21 @@ app.all("/api/cron/auto-fix-phone-orders", async (req, res) => {
     res.status(500).json({ success: false, error: error.message });
   }
 });
+
+// Endpoint to manually or via Cloud Scheduler trigger Daily Driver / Route Inspection Reset
+const handleRouteInspectionReset = async (req, res) => {
+  try {
+    const triggerType = req.query.trigger || req.body?.trigger || "HTTP_TRIGGER";
+    console.log(`📡 [HTTP CRON TRIGGER] Triggering Daily Driver / Route Inspection Reset (${triggerType})...`);
+    const result = await executeRouteInspectionReset(triggerType);
+    res.status(result.success ? 200 : 500).json(result);
+  } catch (error) {
+    console.error("❌ [HTTP CRON TRIGGER] Route inspection reset failed:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+};
+app.all("/api/cron/reset-driver-inspections", handleRouteInspectionReset);
+app.all("/api/cron/reset-route-inspections", handleRouteInspectionReset);
 
 // Master Cron Endpoint to trigger all snapshots sequentially (For Cloud Scheduler / Manual Trigger)
 app.all("/api/cron/refresh-all-snapshots", async (req, res) => {
