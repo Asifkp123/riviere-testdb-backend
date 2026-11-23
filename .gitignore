@@ -1,2 +1,8 @@
-node_modules
+node_modules/
 scratch/
+serviceAccountKey.json
+*serviceAccount*.json
+*credential*.json
+bq_res.json
+fs_res.json
+udf_test.json
