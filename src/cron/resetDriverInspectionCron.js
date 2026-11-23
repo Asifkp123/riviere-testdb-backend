@@ -29,6 +29,23 @@ function getUaeDateTimeDetails() {
 }
 
 /**
+ * Helper to get start and end of current day in UAE timezone
+ */
+function getUaeDayTimestamps() {
+  const now = new Date();
+  const uaeDateStr = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Dubai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+
+  const startOfDayUae = new Date(`${uaeDateStr}T00:00:00+04:00`);
+  const endOfDayUae = new Date(`${uaeDateStr}T23:59:59.999+04:00`);
+  return { startOfDayUae, endOfDayUae, uaeDateStr };
+}
+
+/**
  * Executes daily route inspection reset and pending inspection creation:
  * 1. Resets VEHICLE_INSPECTION = false and INSPECTION_DATE = null for all documents in ROUTES collection.
  * 2. Creates a daily pending inspection record in DAILY_ROUTE_INSPECTION for every route.
@@ -158,8 +175,36 @@ function startRouteInspectionResetCron() {
         timezone: "Asia/Dubai",
       }
     );
+    console.log("⏰ [Route Inspection Reset] Cron job scheduled for 00:01 UAE Time (Asia/Dubai).");
   }
   return scheduledTask;
+}
+
+/**
+ * Checks if daily route inspections have already been created for today (UAE timezone).
+ * If not, executes the reset immediately (catches up on server startup or container cold start).
+ */
+async function initStartupRouteInspectionCatchup() {
+  try {
+    const { startOfDayUae, endOfDayUae } = getUaeDayTimestamps();
+    const snap = await db
+      .collection("DAILY_ROUTE_INSPECTION")
+      .where("CREATED_AT", ">=", admin.firestore.Timestamp.fromDate(startOfDayUae))
+      .where("CREATED_AT", "<=", admin.firestore.Timestamp.fromDate(endOfDayUae))
+      .limit(1)
+      .get();
+
+    if (snap.empty) {
+      console.log("⏰ [Route Inspection Reset] (STARTUP_CATCHUP) No inspections found for today. Executing catch-up reset...");
+      return await executeRouteInspectionReset("STARTUP_CATCHUP");
+    } else {
+      console.log("✅ [Route Inspection Reset] (STARTUP_CATCHUP) Daily route inspections already exist for today. Skipping catch-up.");
+      return { success: true, message: "Already executed today" };
+    }
+  } catch (error) {
+    console.error("⚠️ [Route Inspection Reset] Startup catch-up check failed:", error.message);
+    return { success: false, error: error.message };
+  }
 }
 
 // Function name aliases for backward compatibility with existing imports
@@ -170,11 +215,12 @@ startRouteInspectionResetCron.startRouteInspectionResetCron = startRouteInspecti
 startRouteInspectionResetCron.executeRouteInspectionReset = executeRouteInspectionReset;
 startRouteInspectionResetCron.startDriverInspectionResetCron = startDriverInspectionResetCron;
 startRouteInspectionResetCron.executeDriverInspectionReset = executeDriverInspectionReset;
-startRouteInspectionResetCron.scheduledTask = scheduledTask;
+startRouteInspectionResetCron.initStartupRouteInspectionCatchup = initStartupRouteInspectionCatchup;
+startRouteInspectionResetCron.getUaeDateTimeDetails = getUaeDateTimeDetails;
+startRouteInspectionResetCron.getUaeDayTimestamps = getUaeDayTimestamps;
+Object.defineProperty(startRouteInspectionResetCron, "scheduledTask", {
+  get: () => scheduledTask,
+  configurable: true,
+});
 
 module.exports = startRouteInspectionResetCron;
-module.exports.startRouteInspectionResetCron = startRouteInspectionResetCron;
-module.exports.executeRouteInspectionReset = executeRouteInspectionReset;
-module.exports.startDriverInspectionResetCron = startDriverInspectionResetCron;
-module.exports.executeDriverInspectionReset = executeDriverInspectionReset;
-module.exports.scheduledTask = scheduledTask;
