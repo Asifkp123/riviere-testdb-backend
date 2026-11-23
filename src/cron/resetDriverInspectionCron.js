@@ -305,7 +305,7 @@ async function executeRouteInspectionReset(triggerType = "SCHEDULED_CRON", optio
             VEHICLE_NUMBER: "",
             PASSED_COUNT: 0,
             FAILED_COUNT: 0,
-            FLEET_CHECK_ITEMS: [],
+            FLEET_CHECKLIST_ITEMS: [],
             DRIVER_NOTE: "",
             CREATED_AT: admin.firestore.FieldValue.serverTimestamp(),
             UPDATED_AT: null,
