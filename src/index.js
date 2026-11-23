@@ -66,9 +66,7 @@ const {
 } = require("./cron/qualityTaskAutoFixCron");
 const {
   startRouteInspectionResetCron,
-  startDriverInspectionResetCron,
   executeRouteInspectionReset,
-  executeDriverInspectionReset,
   initStartupRouteInspectionCatchup,
 } = require("./cron/resetDriverInspectionCron");
 
