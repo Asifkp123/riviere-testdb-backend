@@ -5156,6 +5156,8 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       "Phone Number",
       "Service Day",
       "DSR Bottles",
+      "Deposit",
+      "Facility",
       "Foc",
       "M-Foc",
       "Location",
@@ -5167,7 +5169,6 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       "Joined Date",
       "Added By",
       "Status",
-      "Products",
     ];
 
     const totalCols = headers.length;
@@ -5417,6 +5418,43 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
         ? serviceDayRaw.join(", ")
         : (serviceDayRaw ? String(serviceDayRaw) : "-");
 
+      const parseIntSafe = (val) => {
+        if (val === null || val === undefined) return 0;
+        if (typeof val === "number") return Math.floor(val);
+        const parsed = parseInt(val, 10);
+        return isNaN(parsed) ? 0 : parsed;
+      };
+
+      let fgMap = c.FIVE_GALLON_BOTTLE || c.fiveGallonBottle;
+      if (typeof fgMap === "string") {
+        try { fgMap = JSON.parse(fgMap); } catch (e) {}
+      }
+
+      let deposit = 0;
+      let facility = 0;
+      let totalDsr = 0;
+
+      if (fgMap && typeof fgMap === "object") {
+        deposit = parseIntSafe(fgMap.DEPOSIT !== undefined ? fgMap.DEPOSIT : fgMap.deposit);
+        facility = parseIntSafe(fgMap.FACILITY !== undefined ? fgMap.FACILITY : fgMap.facility);
+        const rawTotal = fgMap.TOTAL_COUNT !== undefined ? fgMap.TOTAL_COUNT : fgMap.totalCount;
+        totalDsr = (rawTotal !== undefined && rawTotal !== null)
+          ? parseIntSafe(rawTotal)
+          : (deposit + facility);
+      } else {
+        const rawDsr = parseIntSafe(c.DSR_BOTTLES !== undefined ? c.DSR_BOTTLES : c.dsrBottles);
+        const depCount = parseIntSafe(c.DEPOSIT_COUNT !== undefined ? c.DEPOSIT_COUNT : (c.DEPOSIT || c.deposit));
+        const facCount = parseIntSafe(c.FACILITY_COUNT !== undefined ? c.FACILITY_COUNT : (c.FACILITY || c.facility));
+        deposit = depCount;
+        facility = facCount;
+        if (deposit === 0 && facility === 0 && rawDsr > 0) {
+          facility = rawDsr;
+          totalDsr = rawDsr;
+        } else {
+          totalDsr = rawDsr > 0 ? rawDsr : (deposit + facility);
+        }
+      }
+
       return [
         String(idx + 1),
         fmtDateVal(addedDateRaw),
@@ -5429,7 +5467,9 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
         pickStrVal(c, ["CUSTOMER_CODE", "customerCode"]) || pickStrVal(c, ["CUSTOMER_ID", "customerId"]) || "-",
         pickStrVal(c, ["CUSTOMER_PHONE", "customerPhone", "phoneNumber"]) || "-",
         serviceDayStr || "-",
-        pickStrVal(c, ["DSR_BOTTLES", "dsrBottles"]) || "0",
+        String(totalDsr),
+        String(deposit),
+        String(facility),
         pickStrVal(c, ["APPROVED_FOC_BOTTLES", "EXTRA_APPROVED_FOC_COUNT", "foc"]) || "0",
         pickStrVal(c, ["APPROVED_MARKETING_FOC_BOTTLES", "NUMBER_OF_MARKETING_FOC_BOTTLES", "mFoc"]) || "0",
         pickStrVal(c, ["LOCATION", "location", "STREET_NAME", "address"]) || "-",
@@ -5441,7 +5481,6 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
         fmtDateVal(c.CUSTOMER_JOINED_DATE || c.customerJoinedDate || c.JOINED_DATE || c.joinedDate),
         pickStrVal(c, ["ADDED_BY_NAME", "addedByName", "added_by_name"]) || "-",
         getCustomerStatus(c),
-        formatProducts(c),
       ];
     });
     console.log(`📝 [AC EXCEL] rows built: ${rows.length} (+${Date.now() - tBuild}ms)`);
@@ -5459,6 +5498,8 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       16, // Phone Number
       16, // Service Day
       12, // DSR Bottles
+      12, // Deposit
+      12, // Facility
       10, // Foc
       10, // M-Foc
       22, // Location
@@ -5470,7 +5511,6 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       14, // Joined Date
       20, // Added By
       14, // Status
-      25, // Products
     ];
 
     const colWidths = headers.map((label, colIdx) => {
