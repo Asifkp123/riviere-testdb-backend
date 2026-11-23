@@ -66,7 +66,9 @@ const {
 } = require("./cron/qualityTaskAutoFixCron");
 const {
   startRouteInspectionResetCron,
+  startDriverInspectionResetCron,
   executeRouteInspectionReset,
+  executeDriverInspectionReset,
   initStartupRouteInspectionCatchup,
 } = require("./cron/resetDriverInspectionCron");
 
@@ -400,8 +402,9 @@ app.all("/api/cron/auto-fix-phone-orders", async (req, res) => {
 const handleRouteInspectionReset = async (req, res) => {
   try {
     const triggerType = req.query.trigger || req.body?.trigger || "HTTP_TRIGGER";
-    console.log(`📡 [HTTP CRON TRIGGER] Triggering Daily Driver / Route Inspection Reset (${triggerType})...`);
-    const result = await executeRouteInspectionReset(triggerType);
+    const force = req.query.force === "true" || req.body?.force === true;
+    console.log(`📡 [HTTP CRON TRIGGER] Triggering Daily Driver / Route Inspection Reset (${triggerType}, force=${force})...`);
+    const result = await executeRouteInspectionReset(triggerType, { force });
     res.status(result.success ? 200 : 500).json(result);
   } catch (error) {
     console.error("❌ [HTTP CRON TRIGGER] Route inspection reset failed:", error);
