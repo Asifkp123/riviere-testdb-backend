@@ -4680,7 +4680,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       return name;
     }
 
-    // Fixed Headers (Five Gallon വരെയുള്ള സ്ഥിരമായ കോളങ്ങൾ)
+  
     const headers = [
       "Sl",
       "Date",
@@ -4706,6 +4706,8 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       "Location",
       "DSR Bottles",
       "Five Gallon",
+      "MFOC",
+      "FOC",
     ];
 
     // Helper to check if a product is already covered by fixed headers
@@ -4713,6 +4715,8 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       if (!rawName) return true;
       const clean = String(rawName).toLowerCase().replace(/[\s_-]+/g, "");
       if (clean === "fivegallon" || clean === "fivegallonbottle" || clean === "filledfivegallonbottle") return true;
+      if (clean === "mfoc" || clean === "mfocbottles" || clean === "m_foc") return true;
+      if (clean === "foc" || clean === "focbottles") return true;
       return false;
     };
 
@@ -4758,9 +4762,14 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
 
     // Data Rows
     const rows = excelDataList.map((c, idx) => {
-      const fiveGallonCount = pickNum(c, ["FIVE_GALLON_TOTAL_COUNT", "fiveGallonTotalCount"]);
-      const totalConsumption = pickNum(c, ["FILLED_FIVE_GALLON_BOTTLE", "totalConsumption"]);
-      const displayValue = fiveGallonCount > 0 ? fiveGallonCount : totalConsumption;
+      const rawTotal = (c && c.TOTAL_CONSUMPTION !== undefined && c.TOTAL_CONSUMPTION !== null) ? c.TOTAL_CONSUMPTION : (c ? c.totalConsumption : undefined);
+      const filledBottles = pickNum(c, ["FILLED_FIVE_GALLON_BOTTLE", "filledFiveGallonBottle", "FIVE_GALLON_TOTAL_COUNT", "fiveGallonTotalCount"]);
+      const focSold = pickNum(c, ["FOC_BOTTLES", "focBottles", "FOC", "foc"]);
+      const mfocSold = pickNum(c, ["M_FOC_BOTTLES", "mFocBottles", "MFOC_BOTTLES", "mfocBottles", "M_FOC", "MFOC", "mfoc"]);
+      const totalConsumption = (rawTotal !== undefined && rawTotal !== null && rawTotal !== "")
+        ? pickNum(c, ["TOTAL_CONSUMPTION", "totalConsumption"])
+        : (filledBottles + focSold + mfocSold);
+
       const activeDateRaw = pickStr(c, ["ADDED_BY_DATE", "activeDate"]) || c["ADDED_BY_DATE_MILLIS"] || (c["ADDED_BY_DATE"] && c["ADDED_BY_DATE"]["_seconds"] ? c["ADDED_BY_DATE"]["_seconds"] * 1000 : "");
       const customerJoinedDateRaw = c.JOINED_DATE || c.CUSTOMER_JOINED_DATE || c.CUSTOMER_CREATED_DATE || c.JOINED_DATE_MILLIS;
 
@@ -4798,9 +4807,10 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
         pickStr(c, ["ROOM_NUMBER", "roomNumber", "ROOM", "room"]),        // 21. Room
         pickStr(c, ["LOCATION", "location", "BUILDING_LOCATION", "buildingLocation", "STREET_NAME", "street", "ADDRESS", "address"]), // 22. Location
         String(pickNum(c, ["DSR_BOTTLES", "dsrBottles", "REQUIRED_BOTTLES"])), // 23. DSR Bottles
-        displayValue > 0 ? String(displayValue) : "",                     // 24. Five Gallon
+        filledBottles > 0 ? String(filledBottles) : "",                   // 24. Five Gallon
+        String(mfocSold),                                                 // 25. MFOC
+        String(focSold),                                                  // 26. FOC
       ];
-
       // Map dynamic product quantities
       const productQtyMap = {};
       const prods = pickProductList(c);
