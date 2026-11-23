@@ -207,14 +207,8 @@ async function initStartupRouteInspectionCatchup() {
   }
 }
 
-// Function name aliases for backward compatibility with existing imports
-const startDriverInspectionResetCron = startRouteInspectionResetCron;
-const executeDriverInspectionReset = executeRouteInspectionReset;
-
 startRouteInspectionResetCron.startRouteInspectionResetCron = startRouteInspectionResetCron;
 startRouteInspectionResetCron.executeRouteInspectionReset = executeRouteInspectionReset;
-startRouteInspectionResetCron.startDriverInspectionResetCron = startDriverInspectionResetCron;
-startRouteInspectionResetCron.executeDriverInspectionReset = executeDriverInspectionReset;
 startRouteInspectionResetCron.initStartupRouteInspectionCatchup = initStartupRouteInspectionCatchup;
 startRouteInspectionResetCron.getUaeDateTimeDetails = getUaeDateTimeDetails;
 startRouteInspectionResetCron.getUaeDayTimestamps = getUaeDayTimestamps;
