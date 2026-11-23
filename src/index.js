@@ -4959,7 +4959,6 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
     const result = await fetchAllCustomersBigQuery(params);
     const excelDataList = result.data || [];
     console.log(`📊 [AC EXCEL] data rows: ${excelDataList.length}`);
-<<<<<<< HEAD
 
     const extractFirstPositiveInt = (values) => {
       for (const v of values) {
@@ -5141,8 +5140,7 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
         console.error("⚠️ [AC EXCEL] Error enriching products/coupons from Firestore:", errEnrich.message);
       }
     }
-=======
->>>>>>> 7fbe2342e0214e6b51049d5a2a0ca3cf1b4bc650
+
     const tBuild = Date.now();
 
     const headers = [
@@ -5228,7 +5226,6 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
     };
 
     const formatProducts = (row) => {
-<<<<<<< HEAD
       const allItems = [];
       const productCounts = {};
 
@@ -5344,26 +5341,15 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
 
       // 2. Extract PRODUCTS (excluding Pet Bottle category and coupons)
       const rawProducts = row.PRODUCTS || row.products || row.PRODUCT || row.product;
-=======
-      const items = [];
-      const rawProducts = row.PRODUCTS || row.products;
->>>>>>> 7fbe2342e0214e6b51049d5a2a0ca3cf1b4bc650
       if (rawProducts) {
         let pObj = rawProducts;
         if (typeof rawProducts === "string") {
-          try { pObj = JSON.parse(rawProducts); } catch (e) { }
+          try { pObj = JSON.parse(rawProducts); } catch (e) {}
         }
-        if (typeof pObj === "object" && pObj !== null) {
-          Object.values(pObj).forEach((item) => {
-            if (item && typeof item === "object") {
-              const name = item.NAME || item.name || "";
-              const qty = item.QUANTITY || item.quantity || 0;
-              if (name && qty) items.push(name + "(" + qty + ")");
-            }
-          });
+        if (pObj && typeof pObj === "object") {
+          Object.values(pObj).forEach((item) => extractMapItem(item, false));
         }
       }
-<<<<<<< HEAD
 
       // Coupons are intentionally not displayed in Excel export
 
@@ -5373,25 +5359,6 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       }
 
       return allItems.length > 0 ? allItems.join(", ") : "-";
-=======
-      const rawCoupons = row.COUPON_DATA || row.couponData || row.COUPONS || row.coupons;
-      if (rawCoupons) {
-        let cObj = rawCoupons;
-        if (typeof rawCoupons === "string") {
-          try { cObj = JSON.parse(rawCoupons); } catch (e) { }
-        }
-        if (typeof cObj === "object" && cObj !== null) {
-          Object.values(cObj).forEach((item) => {
-            if (item && typeof item === "object") {
-              const name = item.NAME || item.name || "";
-              const qty = item.QUANTITY || item.quantity || 0;
-              if (name && qty) items.push(name + "(" + qty + ")");
-            }
-          });
-        }
-      }
-      return items.length > 0 ? items.join(", ") : "-";
->>>>>>> 7fbe2342e0214e6b51049d5a2a0ca3cf1b4bc650
     };
 
     const getCustomerStatus = (c) => {
