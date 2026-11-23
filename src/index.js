@@ -4570,26 +4570,36 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
         obj.PRODUCTS || obj.products,
         obj.PET_BOTTLE_PRODUCTS || obj.petBottleProducts,
       ];
-      for (const rawProds of sources) {
+      for (let rawProds of sources) {
         if (!rawProds) continue;
+        if (typeof rawProds === "string") {
+          try {
+            rawProds = JSON.parse(rawProds);
+          } catch (e) {}
+        }
         if (Array.isArray(rawProds)) {
           for (const p of rawProds) {
             if (!p) continue;
             result.push({
               name: String(p.NAME || p.name || p.PRODUCT_NAME || "").trim(),
-              quantity: Number(p.QUANTITY || p.quantity || p.COUNT || 0),
-              foc: Number(p.FOC || p.foc || p.FOC_COUNT || p.FOC_QUANTITY || 0),
+              quantity: Number(p.QUANTITY ?? p.quantity ?? p.COUNT ?? p.count ?? 0),
+              foc: Number(p.FOC ?? p.foc ?? p.FOC_COUNT ?? p.FOC_QUANTITY ?? 0),
             });
           }
         } else if (typeof rawProds === "object") {
           for (const key of Object.keys(rawProds)) {
             const p = rawProds[key];
-            if (!p) continue;
-            result.push({
-              name: String(p.NAME || p.name || p.PRODUCT_NAME || key || "").trim(),
-              quantity: Number(p.QUANTITY || p.quantity || p.COUNT || 0),
-              foc: Number(p.FOC || p.foc || p.FOC_COUNT || p.FOC_QUANTITY || 0),
-            });
+            if (!p && p !== 0) continue;
+            const name = typeof p === "object"
+              ? String(p.NAME || p.name || p.PRODUCT_NAME || key || "").trim()
+              : String(key || "").trim();
+            const qty = typeof p === "object"
+              ? Number(p.QUANTITY ?? p.quantity ?? p.COUNT ?? p.count ?? 0)
+              : Number(p || 0);
+            const foc = typeof p === "object"
+              ? Number(p.FOC ?? p.foc ?? p.FOC_COUNT ?? p.FOC_QUANTITY ?? 0)
+              : 0;
+            result.push({ name, quantity: qty, foc });
           }
         }
       }
@@ -4601,22 +4611,31 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       const result = [];
       const rawCoupons = obj.COUPONS || obj.coupons || obj.COUPON_DATA || obj.couponData;
       if (rawCoupons) {
-        if (Array.isArray(rawCoupons)) {
-          for (const c of rawCoupons) {
+        let parsed = rawCoupons;
+        if (typeof parsed === "string") {
+          try {
+            parsed = JSON.parse(parsed);
+          } catch (e) {}
+        }
+        if (Array.isArray(parsed)) {
+          for (const c of parsed) {
             if (!c) continue;
             result.push({
               name: String(c.NAME || c.name || c.COUPON_NAME || "").trim(),
-              quantity: Number(c.QUANTITY || c.quantity || c.COUNT || 0),
+              quantity: Number(c.QUANTITY ?? c.quantity ?? c.COUNT ?? c.count ?? 0),
             });
           }
-        } else if (typeof rawCoupons === "object") {
-          for (const key of Object.keys(rawCoupons)) {
-            const c = rawCoupons[key];
-            if (!c) continue;
-            result.push({
-              name: String(c.NAME || c.name || c.COUPON_NAME || key || "").trim(),
-              quantity: Number(c.QUANTITY || c.quantity || c.COUNT || 0),
-            });
+        } else if (typeof parsed === "object") {
+          for (const key of Object.keys(parsed)) {
+            const c = parsed[key];
+            if (!c && c !== 0) continue;
+            const name = typeof c === "object"
+              ? String(c.NAME || c.name || c.COUPON_NAME || key || "").trim()
+              : String(key || "").trim();
+            const qty = typeof c === "object"
+              ? Number(c.QUANTITY ?? c.quantity ?? c.COUNT ?? c.count ?? 0)
+              : Number(c || 0);
+            result.push({ name, quantity: qty });
           }
         }
       }
@@ -4663,85 +4682,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       return name;
     }
 
-    // Helper to get coupon quantity by name
-    const getCouponQty = (c, targetName) => {
-      let qty = 0;
-      const targetClean = targetName.toLowerCase().replace(/[\s_-]+/g, "");
-
-      // 1. Direct keys on COUPON_DATA or COUPONS objects
-      const maps = [c.COUPON_DATA, c.couponData, c.COUPONS, c.coupons];
-      for (const m of maps) {
-        if (m && typeof m === "object" && !Array.isArray(m)) {
-          for (const k of Object.keys(m)) {
-            const kClean = k.toLowerCase().replace(/[\s_-]+/g, "");
-            if (kClean === targetClean) {
-              const item = m[k];
-              const q = Number(item?.QUANTITY ?? item?.quantity ?? item?.COUNT ?? item?.count ?? item ?? 0);
-              if (Number.isFinite(q) && q > 0) qty += q;
-            }
-          }
-        }
-      }
-
-      // 2. Extracted coupon list
-      if (qty === 0) {
-        const coupons = pickCouponList(c);
-        for (const cp of coupons) {
-          if (cp && cp.name) {
-            const cpClean = cp.name.toLowerCase().replace(/[\s_-]+/g, "");
-            if (cpClean === targetClean) {
-              const q = Number(cp.quantity || 0);
-              if (Number.isFinite(q) && q > 0) qty += q;
-            }
-          }
-        }
-      }
-
-      return qty > 0 ? String(qty) : "";
-    };
-
-    // Helper to get 500ml (12 Pcs) quantity
-    const get500ml12Qty = (c) => {
-      let qty = 0;
-      const isMatch = (name) => {
-        if (!name) return false;
-        const clean = String(name).toLowerCase().replace(/[\s_-]+/g, "");
-        return (clean.includes("500") && clean.includes("12")) || clean.includes("500ml(12pcs)") || clean.includes("500(12pcs)");
-      };
-
-      const maps = [
-        c.PET_BOTTLE_PRODUCTS,
-        c.petBottleProducts,
-        c.PRODUCTS,
-        c.products,
-      ];
-
-      for (const m of maps) {
-        if (m && typeof m === "object" && !Array.isArray(m)) {
-          for (const k of Object.keys(m)) {
-            if (isMatch(k) || (m[k] && isMatch(m[k].NAME || m[k].name || m[k].PRODUCT_NAME))) {
-              const item = m[k];
-              const q = Number(item?.QUANTITY ?? item?.quantity ?? item?.COUNT ?? item?.count ?? item?.FOC ?? item?.foc ?? item ?? 0);
-              if (Number.isFinite(q) && q > 0) qty += q;
-            }
-          }
-        }
-      }
-
-      if (qty === 0) {
-        const prods = pickProductList(c);
-        for (const p of prods) {
-          if (p && isMatch(p.name)) {
-            const q = Number(p.quantity || p.foc || 0);
-            if (Number.isFinite(q) && q > 0) qty += q;
-          }
-        }
-      }
-
-      return qty > 0 ? String(qty) : "";
-    };
-
-    // Exactly 27 requested columns
+    // Fixed Headers (Five Gallon വരെയുള്ള സ്ഥിരമായ കോളങ്ങൾ)
     const headers = [
       "Sl",
       "Date",
@@ -4767,12 +4708,49 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       "Location",
       "DSR Bottles",
       "Five Gallon",
-      "AA Coupon",
-      "AB Coupon",
-      "500ml (12 Pcs)",
     ];
 
-    const lastColumn = getExcelColName(headers.length);
+    // Helper to check if a product is already covered by fixed headers
+    const isCoveredByFixedHeaders = (rawName) => {
+      if (!rawName) return true;
+      const clean = String(rawName).toLowerCase().replace(/[\s_-]+/g, "");
+      if (clean === "fivegallon" || clean === "fivegallonbottle" || clean === "filledfivegallonbottle") return true;
+      return false;
+    };
+
+    // Collect Unique Sold Products & Coupons dynamically from the current dataset
+    const allProductNames = new Set();
+    for (const c of excelDataList) {
+      const prods = pickProductList(c);
+      for (const p of prods) {
+        if (!p || !p.name) continue;
+        const isFoc = Number(p.foc || 0) > 0;
+        const qty = Number(p.quantity || 0);
+        if (qty > 0 && !isCoveredByFixedHeaders(p.name)) {
+          allProductNames.add(p.name);
+        }
+        if (isFoc && !isCoveredByFixedHeaders(`${p.name} (FOC)`)) {
+          allProductNames.add(`${p.name} (FOC)`);
+        }
+      }
+
+      const coupons = pickCouponList(c);
+      for (const cp of coupons) {
+        if (!cp || !cp.name) continue;
+        const qty = Number(cp.quantity || 0);
+        if (qty > 0 && !isCoveredByFixedHeaders(cp.name)) {
+          allProductNames.add(cp.name);
+        }
+      }
+    }
+
+    // Sort dynamic product columns alphabetically
+    const productColumns = Array.from(allProductNames)
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+
+    const allHeaderLabels = [...headers, ...productColumns];
+    const lastColumn = getExcelColName(allHeaderLabels.length);
 
     const formatServiceDay = (day) => {
       if (!day || !String(day).trim()) return "-";
@@ -4798,7 +4776,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       const addedByStaffTypeVal = pickStr(c, ["REFERAL_BY_STAFF_TYPE", "referalByStaffType", "REFERRAL_BY_STAFF_TYPE", "referralByStaffType"]) || "-";
       const addedByStaffNameVal = pickStr(c, ["REFERAL_BY_NAME", "referalByName", "REFERRAL_BY_NAME", "referralByName"]) || "-";
 
-      return [
+      const fixedRowData = [
         String(idx + 1),                                                   // 1. Sl
         fmtDate(activeDateRaw),                                           // 2. Date
         pickStr(c, ["REGION", "region"]),                                 // 3. Region
@@ -4814,24 +4792,53 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
         pickStr(c, ["CUSTOMER_NAME", "customerName", "name"]),           // 13. Customer Name
         displayCustomerCode,                                              // 14. Customer Code/ID
         pickStr(c, ["CUSTOMER_PHONE", "customerPhone", "PHONE_NUMBER", "phoneNumber"]), // 15. Phone Number
-        formatServiceDay(pickStr(c, ["DELIVERY_DAY", "serviceDay", "deliveryDay"])), // 15. Service Day
-        pickNum(c, ["CUSTOMER_PRICE", "customerPrice"]).toFixed(2),       // 16. Customer Price
-        pickStr(c, ["BUILDING_NAME", "buildingName"]),                    // 17. Building Name
-        pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]),                // 18. Building Number
-        pickStr(c, ["FLOOR", "floor"]),                                   // 19. Floor
-        pickStr(c, ["ROOM_NUMBER", "roomNumber", "ROOM", "room"]),        // 20. Room
-        pickStr(c, ["LOCATION", "location", "BUILDING_LOCATION", "buildingLocation", "STREET_NAME", "street", "ADDRESS", "address"]), // 21. Location
-        String(pickNum(c, ["DSR_BOTTLES", "dsrBottles", "REQUIRED_BOTTLES"])), // 22. DSR Bottles
-        displayValue > 0 ? String(displayValue) : "",                     // 23. Five Gallon
-        getCouponQty(c, "AA Coupon"),                                     // 24. AA Coupon
-        getCouponQty(c, "AB Coupon"),                                     // 25. AB Coupon
-        get500ml12Qty(c),                                                 // 26. 500ml (12 Pcs)
+        formatServiceDay(pickStr(c, ["DELIVERY_DAY", "serviceDay", "deliveryDay"])), // 16. Service Day
+        pickNum(c, ["CUSTOMER_PRICE", "customerPrice"]).toFixed(2),       // 17. Customer Price
+        pickStr(c, ["BUILDING_NAME", "buildingName"]),                    // 18. Building Name
+        pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]),                // 19. Building Number
+        pickStr(c, ["FLOOR", "floor"]),                                   // 20. Floor
+        pickStr(c, ["ROOM_NUMBER", "roomNumber", "ROOM", "room"]),        // 21. Room
+        pickStr(c, ["LOCATION", "location", "BUILDING_LOCATION", "buildingLocation", "STREET_NAME", "street", "ADDRESS", "address"]), // 22. Location
+        String(pickNum(c, ["DSR_BOTTLES", "dsrBottles", "REQUIRED_BOTTLES"])), // 23. DSR Bottles
+        displayValue > 0 ? String(displayValue) : "",                     // 24. Five Gallon
       ];
+
+      // Map dynamic product quantities
+      const productQtyMap = {};
+      const prods = pickProductList(c);
+      for (const p of prods) {
+        if (!p) continue;
+        const name = String(p.name || "").trim();
+        if (!name) continue;
+        const qty = Number(p.quantity || 0);
+        const foc = Number(p.foc || 0);
+        if (qty > 0) {
+          productQtyMap[name] = String(qty);
+        }
+        if (foc > 0) {
+          productQtyMap[`${name} (FOC)`] = String(foc);
+        }
+      }
+
+      const cps = pickCouponList(c);
+      for (const cp of cps) {
+        if (!cp) continue;
+        const name = String(cp.name || "").trim();
+        if (!name) continue;
+        const qty = Number(cp.quantity || 0);
+        if (qty > 0) {
+          productQtyMap[name] = String(qty);
+        }
+      }
+
+      const productCells = productColumns.map((name) => productQtyMap[name] ?? "");
+
+      return [...fixedRowData, ...productCells];
     });
     console.log(`📝 [EXCEL] rows built: ${rows.length} (+${Date.now() - tBuild}ms)`);
 
     // Column widths
-    const colWidths = headers.map((label, colIdx) => {
+    const colWidths = allHeaderLabels.map((label, colIdx) => {
       let maxLen = String(label || "").length;
       for (const row of rows) {
         const val = row[colIdx];
@@ -4856,11 +4863,11 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
     });
     const sheet = workbook.addWorksheet("Customer Consumption Report");
 
-    sheet.columns = headers.map((_, i) => ({ width: colWidths[i] }));
+    sheet.columns = allHeaderLabels.map((_, i) => ({ width: colWidths[i] }));
 
     // Header row (row 1): dark blue fill (#2C3F9D), white bold Arial 11
     const headerRow = sheet.getRow(1);
-    headers.forEach((h, i) => {
+    allHeaderLabels.forEach((h, i) => {
       const cell = headerRow.getCell(i + 1);
       cell.value = h;
       cell.font = { name: "Arial", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
@@ -4877,7 +4884,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       const isStriped = i % 2 === 1;
       const rowBgColor = isStriped ? "FFF9FAFB" : "FFFFFFFF";
 
-      for (let c = 1; c <= headers.length; c++) {
+      for (let c = 1; c <= allHeaderLabels.length; c++) {
         const cell = row.getCell(c);
         cell.font = { name: "Arial", size: 10, color: { argb: "FF333333" } };
         cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: rowBgColor } };
