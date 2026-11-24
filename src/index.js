@@ -78,6 +78,7 @@ initStartupMasterCatchup();
 const todayDeliveryOverview = require("./today_delivery_overview");
 const todayDeliveryOverviewBigQuery = require("./today_delivery_overview_bigquery");
 const todayDeliveryOverviewGM = require("./today_delivery_overview_gm");
+const todayDeliveryOverviewGMBigQuery = require("./today_delivery_overview_gm_bigquery");
 const updateFiveGallonStock = require("./stock-update");
 
 const decrementInStocks = require("./decrementInStock.js");
@@ -358,6 +359,30 @@ app.get("/api/today-delivery-overview-gm", async (req, res) => {
     });
   } catch (error) {
     console.error("Error:", error.message);
+
+    res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/today-delivery-overview-gm-bigquery", async (req, res) => {
+  try {
+    const { regionId, startDate, endDate } = req.query;
+
+    const data = await todayDeliveryOverviewGMBigQuery(
+      regionId,
+      startDate,
+      endDate
+    );
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/today-delivery-overview-gm-bigquery:", error.message);
 
     res.status(400).json({
       success: false,
