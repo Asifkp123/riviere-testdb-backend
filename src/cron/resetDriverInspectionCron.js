@@ -132,7 +132,7 @@ async function releaseDailyLock(uaeDateStr, status, summary = {}) {
  * 1. Acquires a Firestore distributed lock using a transaction for the UAE day (Asia/Dubai).
  * 2. Pre-fetches today's DAILY_ROUTE_INSPECTION records to preserve existing driver progress.
  * 3. Resets VEHICLE_INSPECTION = false and INSPECTION_DATE = null for routes not yet inspected today.
- * 4. Creates a daily pending inspection record in DAILY_ROUTE_INSPECTION using deterministic doc IDs (`${safeRoute}_${uaeDateStr}`).
+ * 4. Creates a daily pending inspection record in DAILY_ROUTE_INSPECTION using doc IDs (`${safeRoute}_${Date.now()}`).
  * 5. Safe against server restarts, Cloud Run cold starts, and concurrent multi-instance triggers.
  */
 async function executeRouteInspectionReset(triggerType = "SCHEDULED_CRON", options = {}) {
@@ -248,8 +248,8 @@ async function executeRouteInspectionReset(triggerType = "SCHEDULED_CRON", optio
         const regionId = String(data.REGION_ID ?? data.REGIONS_ID ?? "").trim();
 
         const safeRoute = (routeNumber || routeDocId).replace(/[\/\s]+/g, "-");
-        // Deterministic document ID: route + UAE calendar date (prevents duplicate documents)
-        const uniqueId = `${safeRoute}_${uaeDateStr}`;
+        // Document ID: route + milliseconds timestamp
+        const uniqueId = `${safeRoute}_${Date.now()}`;
 
         // Check if an inspection record already exists for this route today
         const existingInspection =
@@ -307,7 +307,12 @@ async function executeRouteInspectionReset(triggerType = "SCHEDULED_CRON", optio
             FAILED_COUNT: 0,
             FLEET_CHECKLIST_ITEMS: [],
             DRIVER_NOTE: "",
-            CREATED_AT: admin.firestore.FieldValue.serverTimestamp(),
+            // Stored in UAE timezone (UTC+4)
+            CREATED_AT: admin.firestore.Timestamp.fromDate(
+              dateOverride
+                ? new Date(`${dateOverride}T00:01:00+04:00`)
+                : new Date(Date.now() + 4 * 60 * 60 * 1000)
+            ),
             UPDATED_AT: null,
           };
 
