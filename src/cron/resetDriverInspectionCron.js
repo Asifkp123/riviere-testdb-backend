@@ -306,6 +306,7 @@ async function executeRouteInspectionReset(triggerType = "SCHEDULED_CRON", optio
             PASSED_COUNT: 0,
             FAILED_COUNT: 0,
             FLEET_CHECKLIST_ITEMS: [],
+            EXTRA_COMMENTS: "",
             DRIVER_NOTE: "",
             // Stored in UAE timezone (UTC+4)
             CREATED_AT: admin.firestore.Timestamp.fromDate(
