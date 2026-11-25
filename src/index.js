@@ -90,6 +90,7 @@ initStartupMasterCatchup();
 
 const todayDeliveryOverview = require("./today_delivery_overview");
 const todayDeliveryOverviewGM = require("./today_delivery_overview_gm");
+const todayDeliveryOverviewGMBigQuery = require("./today_delivery_overview_gm_bigquery");
 const updateFiveGallonStock = require("./stock-update");
 
 const decrementInStocks = require("./decrementInStock.js");
@@ -208,6 +209,7 @@ const { fetchActivitiesBigQuery } = require("./admin/fetchActivitiesBigQuery");
 const { fetchPendingTasksBigQuery } = require("./admin/fetchPendingTasksBigQuery");
 const { fetchTicketCountsBigQuery } = require("./admin/fetchTicketCountsBigQuery");
 const fetchServiceAgreementsBigQuery = require("./admin/fetchServiceAgreementsBigQuery");
+const fetchServiceAgreementSummaryBigQuery = require("./admin/fetchServiceAgreementSummaryBigQuery");
 const fetchServiceAgreementsBigQueryBM = require("./branch_manager/fetchServiceAgreementsBigQueryBM");
 const fetchServiceReportBigQuery = require("./admin/fetchServiceReportBigQuery");
 const fetchAdminRoutesBigQuery = require("./admin/fetchAdminRoutesBigQuery");
@@ -344,6 +346,30 @@ app.get("/api/today-delivery-overview-gm", async (req, res) => {
     });
   } catch (error) {
     console.error("Error:", error.message);
+
+    res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/today-delivery-overview-gm-bigquery", async (req, res) => {
+  try {
+    const { regionId, startDate, endDate } = req.query;
+
+    const data = await todayDeliveryOverviewGMBigQuery(
+      regionId,
+      startDate,
+      endDate
+    );
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/today-delivery-overview-gm-bigquery:", error.message);
 
     res.status(400).json({
       success: false,
@@ -3465,6 +3491,189 @@ app.get("/api/admin/service-agreements-report-bigquery", async (req, res) => {
   }
 });
 
+app.get("/api/admin/service-agreements-summary-bigquery", async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      regionQuery,
+      addedByStaffType,
+      addedByStaff,
+      page,
+      pageSize,
+    } = req.query;
+
+    const result = await fetchServiceAgreementSummaryBigQuery({
+      startDate,
+      endDate,
+      regionQuery,
+      addedByStaffType,
+      addedByStaff,
+      page,
+      pageSize,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: result.data,
+      totalCount: result.totalCount,
+      totalPages: result.totalPages,
+      currentPage: result.currentPage,
+      pageSize: result.pageSize,
+      durationMs: result.durationMs,
+    });
+  } catch (error) {
+    console.error("Error in service agreements summary BigQuery:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+});
+
+// =========================================================================
+// SERVICE AGREEMENTS SUMMARY BIGQUERY EXCEL EXPORT (Streaming)
+// =========================================================================
+async function generateServiceAgreementsSummaryExcel(req, res) {
+  console.log("📥 [SA SUMMARY EXCEL ROUTE HIT]", JSON.stringify(req.query));
+  req.setTimeout(0);
+  res.setTimeout(0);
+  const hb = setInterval(() => {
+    console.log(`⏳ [SA SUMMARY EXCEL] working... heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+  }, 5000);
+
+  try {
+    const {
+      startDate,
+      endDate,
+      regionQuery,
+      addedByStaffType,
+      addedByStaff,
+    } = req.query;
+
+    const result = await fetchServiceAgreementSummaryBigQuery({
+      startDate,
+      endDate,
+      regionQuery,
+      addedByStaffType,
+      addedByStaff,
+      isExport: true,
+    });
+
+    const exportData = result.data || [];
+    console.log(`📊 [SA SUMMARY EXCEL] data rows: ${exportData.length}`);
+    const tBuild = Date.now();
+
+    const headers = [
+      "SL",
+      "Region",
+      "Added By Staff Type",
+      "Added By Staff Name",
+      "New Count",
+      "Cancel Count",
+      "New Register Cancel",
+    ];
+
+    const getColName = (idx) => {
+      let name = "";
+      let n = idx;
+      while (n > 0) {
+        const rem = (n - 1) % 26;
+        name = String.fromCharCode(65 + rem) + name;
+        n = Math.floor((n - 1) / 26);
+      }
+      return name;
+    };
+    const lastColumn = getColName(headers.length);
+
+    const rows = exportData.map((item, idx) => [
+      idx + 1,
+      item.region || "-",
+      item.addedByStaffType || "-",
+      item.addedByStaffName || "-",
+      Number(item.newCount) || 0,
+      Number(item.cancelCount) || 0,
+      Number(item.newRegisterCancel) || 0,
+    ]);
+
+    const colWidths = headers.map((label, colIdx) => {
+      let maxLen = String(label || "").length;
+      for (const row of rows) {
+        const val = row[colIdx];
+        const len = val !== undefined && val !== null ? String(val).length : 0;
+        if (len > maxLen) maxLen = len;
+      }
+      return Math.max(maxLen + 4, 12);
+    });
+
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, "0");
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const yyyy = now.getFullYear();
+    const todayStr = `${dd}-${mm}-${yyyy}`;
+    const fileName = `service_agreements_summary_report_${todayStr}.xlsx`;
+
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream: res,
+      useStyles: true,
+      useSharedStrings: false,
+    });
+    const sheet = workbook.addWorksheet("Service Agreements Summary");
+    sheet.columns = headers.map((_, i) => ({ width: colWidths[i] }));
+
+    // Title (row 1)
+    sheet.mergeCells(`A1:${lastColumn}1`);
+    const titleRow = sheet.getRow(1);
+    titleRow.getCell(1).value = "Service Agreements Summary Report";
+    titleRow.getCell(1).font = { bold: true, size: 14 };
+    titleRow.commit();
+
+    // Empty row 2
+    sheet.getRow(2).commit();
+
+    // Header row (row 3)
+    const headerRow = sheet.getRow(3);
+    headers.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { bold: true };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
+    });
+    headerRow.commit();
+
+    // Data rows (start row 4)
+    for (let i = 0; i < rows.length; i++) {
+      const row = sheet.getRow(4 + i);
+      row.values = rows[i];
+      row.commit();
+
+      if (i > 0 && i % 5000 === 0) {
+        console.log(`✍️ [SA SUMMARY EXCEL] written ${i}/${rows.length} heapMB=${Math.round(process.memoryUsage().heapUsed / 1048576)}`);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+
+    sheet.commit();
+    await workbook.commit();
+    console.log(`✅ [SA SUMMARY EXCEL] DONE rows=${rows.length} total=${Date.now() - tBuild}ms`);
+  } catch (error) {
+    console.error("❌ [SA SUMMARY EXCEL ERROR] service agreements BigQuery Summary Excel export:", error.message, error.stack);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: error.message });
+    } else {
+      res.destroy(error);
+    }
+  } finally {
+    clearInterval(hb);
+  }
+}
+
+app.get("/api/admin/service-agreements-summary-bigquery/excel", async (req, res) => {
+  return generateServiceAgreementsSummaryExcel(req, res);
+});
+
 const PORT = process.env.PORT || 8080;
 
 const server =
@@ -3473,6 +3682,9 @@ const server =
   // =========================================================================
   app.get("/api/admin/service-agreements-report-bigquery/excel", async (req, res) => {
     console.log("📥 [SA EXCEL ROUTE HIT]", JSON.stringify(req.query));
+    if (String(req.query.serviceAgreementType || "").trim().toUpperCase() === "SUMMARY") {
+      return generateServiceAgreementsSummaryExcel(req, res);
+    }
     req.setTimeout(0);
     res.setTimeout(0);
     const hb = setInterval(() => {
@@ -3693,8 +3905,8 @@ const server =
           const entries = Array.isArray(rawProds)
             ? rawProds.map((p) => [null, p])
             : typeof rawProds === "object"
-            ? Object.entries(rawProds)
-            : [];
+              ? Object.entries(rawProds)
+              : [];
           for (const [key, p] of entries) {
             if (!p) continue;
             const name = String(p.NAME || p.name || p.PRODUCT_NAME || key || "").trim();
@@ -4129,7 +4341,7 @@ app.get("/api/admin/existing-customers-bigquery", async (req, res) => {
       regionQuery,
       routeQuery,
       customerCategoryQuery,
-        customerTypeQuery,
+      customerTypeQuery,
       serviceDay,
       staffType,
       staffName,
@@ -4159,7 +4371,7 @@ app.get("/api/admin/existing-customers-bigquery", async (req, res) => {
       regionQuery,
       routeQuery,
       customerCategoryQuery,
-        customerTypeQuery,
+      customerTypeQuery,
       serviceDay,
       staffType,
       staffName,
@@ -4202,7 +4414,7 @@ app.get("/api/admin/customer-consumption-report-bigquery", async (req, res) => {
       purchaseEndDate,
       regionQuery,
       routeQuery,
-        customerCategoryQuery,
+      customerCategoryQuery,
       customerTypeQuery,
       serviceDay,
       staffType,
@@ -4242,7 +4454,7 @@ app.get("/api/admin/customer-consumption-report-bigquery", async (req, res) => {
       purchaseEndDate,
       regionQuery,
       routeQuery,
-        customerCategoryQuery,
+      customerCategoryQuery,
       customerTypeQuery,
       serviceDay,
       staffType,
@@ -4576,7 +4788,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
         if (typeof rawProds === "string") {
           try {
             rawProds = JSON.parse(rawProds);
-          } catch (e) {}
+          } catch (e) { }
         }
         if (Array.isArray(rawProds)) {
           for (const p of rawProds) {
@@ -4616,7 +4828,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
         if (typeof parsed === "string") {
           try {
             parsed = JSON.parse(parsed);
-          } catch (e) {}
+          } catch (e) { }
         }
         if (Array.isArray(parsed)) {
           for (const c of parsed) {
@@ -4683,7 +4895,7 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       return name;
     }
 
-  
+
     const headers = [
       "Sl",
       "Date",
@@ -5029,7 +5241,7 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       let nested = 0;
       let fg = obj.FIVE_GALLON_BOTTLE || obj.fiveGallonBottle;
       if (typeof fg === "string") {
-        try { fg = JSON.parse(fg); } catch (e) {}
+        try { fg = JSON.parse(fg); } catch (e) { }
       }
       if (fg && typeof fg === "object") {
         nested = extractFirstPositiveInt([
@@ -5092,7 +5304,7 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       let nested = 0;
       let fg = obj.FIVE_GALLON_BOTTLE || obj.fiveGallonBottle;
       if (typeof fg === "string") {
-        try { fg = JSON.parse(fg); } catch (e) {}
+        try { fg = JSON.parse(fg); } catch (e) { }
       }
       if (fg && typeof fg === "object") {
         nested = extractFirstPositiveInt([
@@ -5137,8 +5349,8 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
                 const data = snap.data();
                 const matched = excelDataList.find(
                   (c) => (c.CUSTOMER_ID || c.customerId) === snap.id ||
-                         (c.CUSTOMER_CODE || c.customerCode) === snap.id ||
-                         (c.ENQUIRY_ID || c.enquiryId) === snap.id
+                    (c.CUSTOMER_CODE || c.customerCode) === snap.id ||
+                    (c.ENQUIRY_ID || c.enquiryId) === snap.id
                 );
                 if (matched && data) {
                   if (data.PRODUCTS || data.products || data.PRODUCT || data.product) matched.PRODUCTS = data.PRODUCTS || data.products || data.PRODUCT || data.product;
@@ -5258,7 +5470,7 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       // 1. FIVE_GALLON_BOTTLE as DSR
       let fgMap = row.FIVE_GALLON_BOTTLE || row.fiveGallonBottle;
       if (typeof fgMap === "string") {
-        try { fgMap = JSON.parse(fgMap); } catch (e) {}
+        try { fgMap = JSON.parse(fgMap); } catch (e) { }
       }
 
       let deposit = 0;
@@ -5308,7 +5520,7 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
         if (!value || isCoupon) return;
         let mapVal = value;
         if (typeof value === "string") {
-          try { mapVal = JSON.parse(value); } catch (e) {}
+          try { mapVal = JSON.parse(value); } catch (e) { }
         }
         if (!mapVal || typeof mapVal !== "object") return;
 
@@ -5348,9 +5560,9 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
         if (!name) return;
 
         const rawQty = (mapVal.QUANTITY !== undefined ? mapVal.QUANTITY :
-             (mapVal.quantity !== undefined ? mapVal.quantity :
-             (mapVal.QTY !== undefined ? mapVal.QTY :
-             (mapVal.qty !== undefined ? mapVal.qty : 0))));
+          (mapVal.quantity !== undefined ? mapVal.quantity :
+            (mapVal.QTY !== undefined ? mapVal.QTY :
+              (mapVal.qty !== undefined ? mapVal.qty : 0))));
 
         const qty = parseIntSafe(rawQty);
         if (qty > 0) {
@@ -5363,7 +5575,7 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
       if (rawProducts) {
         let pObj = rawProducts;
         if (typeof rawProducts === "string") {
-          try { pObj = JSON.parse(rawProducts); } catch (e) {}
+          try { pObj = JSON.parse(rawProducts); } catch (e) { }
         }
         if (pObj && typeof pObj === "object") {
           Object.values(pObj).forEach((item) => extractMapItem(item, false));
@@ -5445,7 +5657,7 @@ app.get("/api/admin/all-customers-report-bigquery/excel", async (req, res) => {
 
       let fgMap = c.FIVE_GALLON_BOTTLE || c.fiveGallonBottle;
       if (typeof fgMap === "string") {
-        try { fgMap = JSON.parse(fgMap); } catch (e) {}
+        try { fgMap = JSON.parse(fgMap); } catch (e) { }
       }
 
       let deposit = 0;
