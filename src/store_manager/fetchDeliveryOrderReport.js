@@ -185,12 +185,62 @@ async function fetchDeliveryOrderReport({ regionId, startDate, endDate, selected
   }
 
   // ---- STOCK_TRANSFER - LOADED (totalLoad, empty) ----
-  loadedSnapshot.docs.forEach((doc) => {
-    const data = doc.data();
+  const loadedDocs = loadedSnapshot.docs.map((doc) => ({
+    id: doc.id,
+    data: doc.data(),
+    filledBottles: Number(doc.data().FILLED_FIVE_GALLON_BOTTLE) || 0,
+    emptyBottles: Number(doc.data().EMPTY_FIVE_GALLON_BOTTLE) || 0,
+  }));
+
+  // Apply deductions based on ROUTE_ID array and Sales Executive transfers
+  loadedDocs.forEach((docA) => {
+    const dataA = docA.data;
+    if (String(dataA.TRANSFER_STATUS || '').trim() !== 'Approved') return;
+
+    const deductQty = Number(dataA.FILLED_FIVE_GALLON_BOTTLE) || 0;
+    if (deductQty <= 0) return;
+
+    // 1. Route case: if fetched document has value in the array ROUTE_ID
+    if (Array.isArray(dataA.ROUTE_ID) && dataA.ROUTE_ID.length > 0) {
+      const routeIds = dataA.ROUTE_ID.map((id) => String(id || '').trim()).filter(Boolean);
+      if (routeIds.length > 0) {
+        for (const docB of loadedDocs) {
+          if (docB.id === docA.id) continue;
+          const dataB = docB.data;
+          if (String(dataB.TRANSFER_STATUS || '').trim() !== 'Approved') continue;
+          const transferToRouteId = String(dataB.TRANSFER_TO_ROUTE_ID || '').trim();
+          if (transferToRouteId && routeIds.includes(transferToRouteId)) {
+            docB.filledBottles -= deductQty;
+            break;
+          }
+        }
+      }
+    }
+
+    // 2. Executive case: if ADDED_BY_TYPE equal to "Sales Executive"
+    if (String(dataA.ADDED_BY_TYPE || '').trim() === 'Sales Executive') {
+      const addedBy = String(dataA.ADDED_BY || '').trim();
+      if (addedBy) {
+        for (const docB of loadedDocs) {
+          if (docB.id === docA.id) continue;
+          const dataB = docB.data;
+          if (String(dataB.TRANSFER_STATUS || '').trim() !== 'Approved') continue;
+          const transferToExecId = String(dataB.TRANSFER_TO_EXECUTIVE_ID || '').trim();
+          if (transferToExecId && transferToExecId === addedBy) {
+            docB.filledBottles -= deductQty;
+            break;
+          }
+        }
+      }
+    }
+  });
+
+  loadedDocs.forEach((doc) => {
+    const data = doc.data;
     const routeKey = String(data.TRANSFER_TO_ROUTE_NUMBER || '');
     const execKey = String(data.TRANSFER_TO_EXECUTIVE_ID || '');
-    const load = Number(data.FILLED_FIVE_GALLON_BOTTLE) || 0;
-    const empty = Number(data.EMPTY_FIVE_GALLON_BOTTLE) || 0;
+    const load = Number(doc.filledBottles) || 0;
+    const empty = Number(doc.emptyBottles) || 0;
 
     if (routeKey && routeMap[routeKey]) {
       routeMap[routeKey].totalLoad += load;
