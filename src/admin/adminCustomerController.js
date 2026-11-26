@@ -406,25 +406,65 @@ async function searchCustomersBigQuery(req, res) {
       params.email = String(rawEmail).trim();
     }
 
-    // Date Range (uses ADDED_DATE_MILLIS)
-    if (rawStart && rawEnd) {
-      let startMillis = 0;
-      let endMillis = 0;
-      try {
-        const s = new Date(rawStart);
-        const e = new Date(rawEnd);
-        startMillis = new Date(Date.UTC(s.getUTCFullYear(), s.getUTCMonth(), s.getUTCDate(), 0, 0, 0, 0)).getTime();
-        endMillis = new Date(Date.UTC(e.getUTCFullYear(), e.getUTCMonth(), e.getUTCDate(), 23, 59, 59, 999)).getTime();
-      } catch (err) {
-        if (!isNaN(Number(rawStart))) {
-          startMillis = Number(rawStart);
-          endMillis = Number(rawEnd);
+    // Date Range (Filter based purely on CUSTOMER_JOINED_DATE, the BigQuery column for JOINED_DATE; do not use any other dates)
+    if (rawStart || rawEnd) {
+      const parseDateInput = (val) => {
+        if (val === undefined || val === null) return null;
+        const trimmed = String(val).trim();
+        if (!trimmed) return null;
+        let parsed = new Date(typeof val === "number" ? val : trimmed);
+        if (isNaN(parsed.getTime()) && !isNaN(Number(trimmed))) {
+          parsed = new Date(Number(trimmed));
         }
-      }
-      if (startMillis && endMillis) {
-        conditions.push(`COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) >= @startMillis AND COALESCE(NULLIF(ADDED_DATE_MILLIS, 0), NULLIF(ADDED_BY_DATE_MILLIS, 0), 0) <= @endMillis`);
-        params.startMillis = startMillis;
-        params.endMillis = endMillis;
+        return isNaN(parsed.getTime()) ? null : parsed;
+      };
+
+      const startObj = parseDateInput(rawStart);
+      const endObj = parseDateInput(rawEnd);
+
+      if (startObj || endObj) {
+        const joinedDateTimestampExpr = `COALESCE(
+          SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%E*S%Ez', CUSTOMER_JOINED_DATE),
+          SAFE.PARSE_TIMESTAMP('%Y-%m-%d %H:%M:%S', CUSTOMER_JOINED_DATE),
+          SAFE.TIMESTAMP(CUSTOMER_JOINED_DATE),
+          IF(
+            SAFE_CAST(CUSTOMER_JOINED_DATE AS INT64) IS NOT NULL AND SAFE_CAST(CUSTOMER_JOINED_DATE AS INT64) > 0,
+            TIMESTAMP_MILLIS(
+              IF(
+                SAFE_CAST(CUSTOMER_JOINED_DATE AS INT64) < 100000000000,
+                SAFE_CAST(CUSTOMER_JOINED_DATE AS INT64) * 1000,
+                SAFE_CAST(CUSTOMER_JOINED_DATE AS INT64)
+              )
+            ),
+            NULL
+          )
+        )`;
+
+        const rangeClauses = [
+          `CUSTOMER_JOINED_DATE IS NOT NULL`,
+          `CUSTOMER_JOINED_DATE != ''`,
+        ];
+
+        if (startObj) {
+          params.startUtc = startObj.toISOString();
+          rangeClauses.push(`${joinedDateTimestampExpr} >= TIMESTAMP(@startUtc)`);
+        }
+
+        if (endObj) {
+          let endMillis = endObj.getTime();
+          if (
+            endObj.getUTCHours() === 0 &&
+            endObj.getUTCMinutes() === 0 &&
+            endObj.getUTCSeconds() === 0 &&
+            endObj.getUTCMilliseconds() === 0
+          ) {
+            endMillis += (24 * 60 * 60 * 1000) - 1;
+          }
+          params.endUtc = new Date(endMillis).toISOString();
+          rangeClauses.push(`${joinedDateTimestampExpr} <= TIMESTAMP(@endUtc)`);
+        }
+
+        conditions.push(`(\n          ${rangeClauses.join("\n          AND ")}\n        )`);
       }
     }
 
@@ -471,13 +511,8 @@ async function searchCustomersBigQuery(req, res) {
         CREDIT_CUSTOMER,
         APPROVED_FOC_BOTTLES,
         APPROVED_MARKETING_FOC_BOTTLES,
-        COALESCE(
-          NULLIF(CUSTOMER_JOINED_DATE, ''),
-          NULLIF(ADDED_BY_DATE, ''),
-          NULLIF(CAST(NULLIF(ADDED_BY_DATE_MILLIS, 0) AS STRING), ''),
-          NULLIF(CAST(NULLIF(ADDED_DATE_MILLIS, 0) AS STRING), ''),
-          ''
-        ) AS CUSTOMER_JOINED_DATE,
+        COALESCE(CUSTOMER_JOINED_DATE, '') AS JOINED_DATE,
+        COALESCE(CUSTOMER_JOINED_DATE, '') AS CUSTOMER_JOINED_DATE,
         ADDED_BY_DATE,
         ADDED_BY_DATE_MILLIS,
         CUSTOMER_PHONE_NUMBERS,
