@@ -1,29 +1,11 @@
 const ExcelJS = require("exceljs");
 const { db } = require("../firebase");
 
-/**
- * The 18 standard checklist items in exact requested order.
- */
-const DEFAULT_18_CHECKLIST_TITLES = [
-  "Tires including Spare Tires",
-  "Hydraulic systems",
-  "Lights",
-  "Doors and windows / Mirrors",
-  "Vehicle Hygiene condition",
-  "Dashboard control panel",
-  "Horn",
-  "Vehicle reverse alarm",
-  "Seat belts for all passengers",
-  "Steering",
-  "Parking brake and Foot brake",
-  "Clutch and gearshift",
-  "Engine Oil level",
-  "Fluid level",
-  "Emergency tools",
-  "First aid kit",
-  "Contact Sticker",
-  "Fire Extinguisher",
-];
+function shortenChecklistTitle(title) {
+  const raw = String(title || "").trim();
+  if (raw.length <= 20) return raw;
+  return `${raw.slice(0, 18).trim()}…`;
+}
 
 const UAE_OFFSET_MS = 4 * 60 * 60 * 1000; // Asia/Dubai (UTC+4)
 const BATCH_SIZE = 500;
@@ -140,9 +122,14 @@ function resolveChecklistStatus(docStatus, checkItems, col) {
       for (const check of checkItems) {
         const itemId = String(check.ITEM_ID || check.itemId || "").trim();
         if (itemId && itemId === col.itemId) {
-          const st = String(check.STATUS || check.status || "").trim();
+          const rawStatus = check.STATUS ?? check.status;
+          const st =
+            rawStatus !== null && rawStatus !== undefined
+              ? String(rawStatus).trim()
+              : "";
           if (st) return formatStatusValue(st);
           if (check.IS_FIXED === true || check.is_fixed === true) return "Fixed";
+          return "Pending";
         }
       }
     }
@@ -151,9 +138,14 @@ function resolveChecklistStatus(docStatus, checkItems, col) {
     for (const check of checkItems) {
       const checkTitle = String(check.TITLE || check.title || "").trim();
       if (checkTitle && normalizeTitle(checkTitle) === normColTitle) {
-        const st = String(check.STATUS || check.status || "").trim();
+        const rawStatus = check.STATUS ?? check.status;
+        const st =
+          rawStatus !== null && rawStatus !== undefined
+            ? String(rawStatus).trim()
+            : "";
         if (st) return formatStatusValue(st);
         if (check.IS_FIXED === true || check.is_fixed === true) return "Fixed";
+        return "Pending";
       }
     }
   }
@@ -301,17 +293,23 @@ async function generateRouteChecklistExcel(req, res) {
     );
     const dateBounds = parseDateBoundsUae(selectedDate);
 
-    // 1. Fetch master checklist items from FLEET_CHECKLIST_ITEMS to resolve item IDs
-    const masterByNormalizedTitle = {};
+    // 1. Fetch master checklist items from FLEET_CHECKLIST_ITEMS (sorted by SORT_ORDER)
+    const masterItems = [];
     try {
       const masterSnap = await db.collection("FLEET_CHECKLIST_ITEMS").get();
       masterSnap.forEach((doc) => {
         const d = doc.data() || {};
         const title = String(d.TITLE || d.title || "").trim();
         const itemId = String(d.ITEM_ID || d.itemId || doc.id).trim();
-        if (title && itemId) {
-          masterByNormalizedTitle[normalizeTitle(title)] = itemId;
+        const sortOrder =
+          Number(d.SORT_ORDER ?? d.sortOrder ?? Number.MAX_SAFE_INTEGER) || 0;
+        if (title) {
+          masterItems.push({ title, itemId: itemId || null, sortOrder });
         }
+      });
+      masterItems.sort((a, b) => {
+        if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+        return a.title.localeCompare(b.title);
       });
     } catch (masterErr) {
       console.warn(
@@ -320,9 +318,9 @@ async function generateRouteChecklistExcel(req, res) {
       );
     }
 
-    const checklistColumns = DEFAULT_18_CHECKLIST_TITLES.map((title) => ({
+    const checklistColumns = masterItems.map(({ title, itemId }) => ({
       title,
-      itemId: masterByNormalizedTitle[normalizeTitle(title)] || null,
+      itemId,
     }));
 
     // 2. Prepare response headers & streaming WorkbookWriter
@@ -364,10 +362,13 @@ async function generateRouteChecklistExcel(req, res) {
 
     const allColumnDefs = [
       ...basicHeaders,
-      ...checklistColumns.map((c) => ({
-        header: c.title,
-        width: Math.max(c.title.length + 4, 16),
-      })),
+      ...checklistColumns.map((c) => {
+        const shortHeader = shortenChecklistTitle(c.title);
+        return {
+          header: shortHeader,
+          width: Math.max(shortHeader.length + 4, 12),
+        };
+      }),
     ];
 
     sheet.columns = allColumnDefs.map((col) => ({
