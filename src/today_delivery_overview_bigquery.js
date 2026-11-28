@@ -30,8 +30,9 @@ function setCachedOverview(key, data) {
   overviewCache.set(key, { data, timestamp: Date.now() });
 }
 
-// In-memory region cache to resolve regionId -> regionName
+// In-memory region cache to resolve regionId <-> regionName
 const regionCache = new Map();
+let allRegionsLoaded = false;
 
 async function resolveRegion(regionId) {
   if (!regionId || regionId === "All" || regionId === "all") {
@@ -39,17 +40,28 @@ async function resolveRegion(regionId) {
   }
   const cleanId = String(regionId).trim();
   if (regionCache.has(cleanId)) {
-    return { regionId: cleanId, regionName: regionCache.get(cleanId) };
+    return regionCache.get(cleanId);
   }
 
   try {
-    const doc = await db.collection("REGIONS").doc(cleanId).get();
-    if (doc.exists) {
-      const data = doc.data() || {};
-      const name = data.REGION_NAME || data.NAME || data.REGION || "";
-      if (name) {
-        regionCache.set(cleanId, name);
-        return { regionId: cleanId, regionName: name };
+    if (!allRegionsLoaded) {
+      const snap = await db.collection("REGIONS").get();
+      snap.docs.forEach((doc) => {
+        const data = doc.data() || {};
+        const name = (data.REGION_NAME || data.NAME || data.REGION || "").trim();
+        const entry = { regionId: doc.id, regionName: name || doc.id };
+        regionCache.set(doc.id, entry);
+        if (name) {
+          regionCache.set(name, entry);
+          regionCache.set(name.toLowerCase(), entry);
+        }
+      });
+      allRegionsLoaded = true;
+      if (regionCache.has(cleanId)) {
+        return regionCache.get(cleanId);
+      }
+      if (regionCache.has(cleanId.toLowerCase())) {
+        return regionCache.get(cleanId.toLowerCase());
       }
     }
   } catch (err) {
@@ -203,8 +215,9 @@ async function todayDeliveryOverviewBigQuery(regionId, startDate, endDate) {
     return cachedData;
   }
 
-  // Resolve region name
-  const { regionName: resolvedRegionName } = await resolveRegion(regionId);
+  // Resolve region ID and name (works whether caller passes ID or Name)
+  const { regionId: resolvedRegionId, regionName: resolvedRegionName } = await resolveRegion(regionId);
+  const effectiveRegionId = resolvedRegionId || regionId;
 
   // BigQuery Unified Query for Bills and Phone Orders
   const bqQuery = `
@@ -307,15 +320,32 @@ async function todayDeliveryOverviewBigQuery(regionId, startDate, endDate) {
       endOfDay,
       startMillis,
       endMillis,
-      regionId,
-      resolvedRegionName: resolvedRegionName || regionId,
+      regionId: effectiveRegionId,
+      resolvedRegionName: resolvedRegionName || effectiveRegionId,
     },
   };
+
+  const custSelectFields = [
+    "DELIVERY_DAY",
+    "CUSTOMER_STATUS",
+    "REGION_ID",
+    "BUILDING_ID",
+    "CUSTOMER_ID",
+    "DSR_BOTTLES",
+    "PRODUCTS",
+    "IS_SHIFTED",
+    "IS_SHIFT_LOCATION",
+    "SHIFT_LOCATION",
+    "IS_LOCATION_SHIFTED",
+    "WAS_SHIFTED",
+    "FROM_SHIFT_LOCATION",
+    "CALL_TYPE",
+  ];
 
   try {
     const bqStartTime = Date.now();
 
-    // Execute BigQuery and Firestore Customer fetch concurrently
+    // Execute BigQuery and Firestore Customer fetch concurrently (with field projection)
     const [bqResult, customersSnap] = await Promise.all([
       (async () => {
         const [dataJob] = await bigquery.createQueryJob(bqOptions);
@@ -325,7 +355,8 @@ async function todayDeliveryOverviewBigQuery(regionId, startDate, endDate) {
       })(),
       db
         .collection("CUSTOMERS")
-        .where("REGION_ID", "==", regionId)
+        .select(...custSelectFields)
+        .where("REGION_ID", "==", effectiveRegionId)
         .where("DELIVERY_DAY", "array-contains", today)
         .where("CUSTOMER_STATUS", "==", "ACTIVE")
         .get(),
@@ -469,6 +500,33 @@ async function todayDeliveryOverviewBigQuery(regionId, startDate, endDate) {
     const totalCancelledBottlesCount =
       totalWithdrewBottlesCount + totalUnavailableBottlesCount;
 
+    // Pre-index shifted customer bills: O(M) once instead of O(N * M) nested loop
+    const shiftedCompletedCustIds = new Set();
+    completedBills.forEach((b) => {
+      const data = b.data ? b.data() : b;
+      if (!data) return;
+      const cid = String(data.CUSTOMER_ID || "");
+      if (!cid) return;
+      const callType = String(data.CALL_TYPE || data.callType || data.TICKET_CALL_TYPE || "").toUpperCase();
+      const fromWhere = String(data.FROM_WHERE || data.fromWhere || "").toUpperCase();
+      const orderType = String(data.ORDER_TYPE || data.orderType || data.TYPE || "").toUpperCase();
+      const fromShiftLocation = String(data.FROM_SHIFT_LOCATION || data.fromShiftLocation || "").toUpperCase();
+      const isShiftLocation = data.IS_SHIFT_LOCATION ?? data.isShiftLocation ?? data.is_shift_location;
+      const isShifted = data.IS_SHIFTED ?? data.isShifted ?? data.is_shifted;
+
+      if (
+        callType.includes("SHIFT") ||
+        fromWhere.includes("SHIFT") ||
+        orderType.includes("SHIFT") ||
+        fromShiftLocation === "YES" ||
+        fromShiftLocation === "TRUE" ||
+        isShiftLocation === true ||
+        isShifted === true
+      ) {
+        shiftedCompletedCustIds.add(cid);
+      }
+    });
+
     // Calculate pending bottles per customer
     const customerDeliveredBottles = {};
     completedBills.forEach((b) => {
@@ -486,7 +544,20 @@ async function todayDeliveryOverviewBigQuery(regionId, startDate, endDate) {
       if (!custId) return;
       const dsrBottles = Number(e.DSR_BOTTLES) || 0;
 
-      const isShifted = isShiftedCustomerOrSale(e, custId, completedBills);
+      const isShiftedCust =
+        e.IS_SHIFTED === true ||
+        String(e.IS_SHIFTED || "").toUpperCase() === "YES" ||
+        e.IS_SHIFT_LOCATION === true ||
+        String(e.IS_SHIFT_LOCATION || "").toUpperCase() === "YES" ||
+        String(e.SHIFT_LOCATION || "").toUpperCase() === "YES" ||
+        e.IS_LOCATION_SHIFTED === true ||
+        String(e.IS_LOCATION_SHIFTED || "").toUpperCase() === "YES" ||
+        String(e.WAS_SHIFTED || "").toUpperCase() === "YES" ||
+        String(e.FROM_SHIFT_LOCATION || "").toUpperCase() === "YES" ||
+        String(e.CALL_TYPE || "").toUpperCase() === "SHIFT_LOCATION" ||
+        String(e.CALL_TYPE || "").toUpperCase() === "SHIFT LOCATION";
+
+      const isShifted = isShiftedCust || shiftedCompletedCustIds.has(custId);
 
       if (completedCustIds.has(custId)) {
         const delivered = customerDeliveredBottles[custId] || 0;
