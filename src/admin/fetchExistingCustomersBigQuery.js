@@ -133,8 +133,8 @@ async function fetchExistingCustomersBigQuery(params = {}) {
   const conditions = [];
   const queryParams = {};
 
-  // Base Condition: Only existing customers (EXISTING_CUSTOMER = 'YES' or CALL_TYPE = 'EXISTING CUSTOMER')
-  conditions.push("(UPPER(COALESCE(EXISTING_CUSTOMER, '')) = 'YES' OR UPPER(COALESCE(CALL_TYPE, '')) = 'EXISTING CUSTOMER')");
+  // Base Condition: Compulsory existing customer filter (EXISTING_CUSTOMER = 'YES')
+  conditions.push("UPPER(TRIM(COALESCE(EXISTING_CUSTOMER, ''))) = 'YES'");
   conditions.push("UPPER(COALESCE(CUSTOMER_STATUS, '')) NOT IN ('CANCEL', 'CANCELLED')");
 
   // 1. Text Search (Search Index + Substring fallback)

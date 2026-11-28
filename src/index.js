@@ -6342,6 +6342,246 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
 
     const excelDataList = result.data || [];
     console.log(`📊 [EC EXCEL] data rows: ${excelDataList.length}`);
+
+    // Enrich Inhand Products from CUSTOMERS + SERVICE_AGREEMENTS (mirrors Flutter _enrichCustomersInHandProductsFromAgreements)
+    const parseNumSafe = (val) => {
+      if (val === null || val === undefined) return 0;
+      if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+      const n = Number(val);
+      return Number.isFinite(n) ? n : 0;
+    };
+
+    const computeInHandFromCustomerAndAgreements = (custData, agreementDocs) => {
+      let approvedFoc = 0;
+      let approvedMfoc = 0;
+      let additionalFocMfoc = 0;
+
+      if (custData) {
+        if (
+          custData.DSR_STATUS === "DSR_CLEARED" ||
+          custData.DSR_CLEARED === "YES" ||
+          custData.DSR_CLEARED === true
+        ) {
+          return { fiveGallonTotal: 0, products: {} };
+        }
+        approvedFoc = parseNumSafe(
+          custData.APPROVED_FOC_BOTTLES ?? custData.NUMBER_OF_FOC_BOTTLES
+        );
+        approvedMfoc = parseNumSafe(
+          custData.APPROVED_MARKETING_FOC_BOTTLES ??
+            custData.NUMBER_OF_MARKETING_FOC_BOTTLES
+        );
+        additionalFocMfoc += approvedFoc + approvedMfoc;
+      }
+
+      if (!agreementDocs || agreementDocs.length === 0) {
+        return { fiveGallonTotal: additionalFocMfoc, products: {} };
+      }
+
+      let depositIssuedCount = 0;
+      let depositReturnCount = 0;
+      let facilityIssuedCount = 0;
+      let facilityReturnCount = 0;
+      const productsMap = {};
+
+      for (const map of agreementDocs) {
+        const agreementType = String(map.AGREEMENT_TYPE || "");
+        const existingCustomer = String(map.EXISTING_CUSTOMER || "");
+        const isNewOrExtra = agreementType === "NEW" || agreementType === "EXTRA";
+
+        if (map.FIVE_GALLON_BOTTLE && typeof map.FIVE_GALLON_BOTTLE === "object") {
+          const bottleData = map.FIVE_GALLON_BOTTLE;
+          const deposit = parseNumSafe(bottleData.DEPOSIT);
+          const facility = parseNumSafe(bottleData.FACILITY);
+
+          if (existingCustomer === "YES" && agreementType === "") {
+            depositIssuedCount += deposit;
+            facilityIssuedCount += facility;
+          } else if (isNewOrExtra) {
+            depositIssuedCount += deposit;
+            facilityIssuedCount += facility;
+          } else if (agreementType === "LOST") {
+            depositIssuedCount -= deposit;
+            facilityIssuedCount -= facility;
+          } else if (agreementType === "RETURN" || agreementType === "CANCEL") {
+            depositReturnCount += deposit;
+            facilityReturnCount += facility;
+          }
+        }
+
+        if (map.PRODUCTS && typeof map.PRODUCTS === "object") {
+          for (const productData of Object.values(map.PRODUCTS)) {
+            if (!productData || typeof productData !== "object") continue;
+
+            const prodAgreementType = String(productData.AGREEMENT_TYPE || "");
+            const inHandProductId = String(productData.INHAND_PRODUCT_ID || "");
+            const quantity = parseNumSafe(productData.QUANTITY);
+            const planType = String(productData.PLAN || "");
+
+            if (prodAgreementType === "RETURN" && inHandProductId !== "") {
+              let originalKey = "";
+              for (const [k, prod] of Object.entries(productsMap)) {
+                if ((prod.product_id || "") === inHandProductId) {
+                  originalKey = k;
+                  break;
+                }
+              }
+              if (originalKey === "") {
+                for (const [k, prod] of Object.entries(productsMap)) {
+                  const lowerName = String(prod.name || "").toLowerCase();
+                  if (
+                    lowerName.includes("fresh hot") ||
+                    lowerName.includes("cool dispenser")
+                  ) {
+                    originalKey = k;
+                    break;
+                  }
+                }
+              }
+              if (originalKey !== "") {
+                const orig = productsMap[originalKey];
+                if (orig.facility.issued > 0) {
+                  orig.facility.issued -= quantity;
+                  orig.facility.return += quantity;
+                  orig.facility_inhand += quantity;
+                } else if (orig.sale.issued > 0) {
+                  orig.sale.issued -= quantity;
+                  orig.sale.return += quantity;
+                  orig.sale_inhand += quantity;
+                }
+              }
+              continue;
+            }
+
+            const category = String(productData.CATEGORY || "");
+            const productName = String(productData.NAME || "");
+            if (
+              (category === "Accessories" ||
+                category === "Pet Bottles" ||
+                category === "PET BOTTLES") &&
+              productName !== "Tissue (5pcs)"
+            ) {
+              if (!productsMap[productName]) {
+                productsMap[productName] = {
+                  name: productName,
+                  product_id: String(productData.PRODUCT_ID || ""),
+                  facility: { issued: 0, return: 0 },
+                  sale: { issued: 0, return: 0 },
+                  facility_inhand: 0,
+                  sale_inhand: 0,
+                };
+              }
+              const product = productsMap[productName];
+              if (existingCustomer === "YES" && prodAgreementType === "") {
+                if (planType === "Facility") product.facility.issued += quantity;
+                else if (planType === "Sale") product.sale.issued += quantity;
+              } else {
+                if (planType === "Facility") {
+                  if (isNewOrExtra) product.facility.issued += quantity;
+                  else if (prodAgreementType === "LOST") product.facility.issued -= quantity;
+                  else if (prodAgreementType === "RETURN" || prodAgreementType === "CANCEL") product.facility.return += quantity;
+                } else if (planType === "Sale") {
+                  if (isNewOrExtra) product.sale.issued += quantity;
+                  else if (prodAgreementType === "LOST") product.sale.issued -= quantity;
+                  else if (prodAgreementType === "RETURN" || prodAgreementType === "CANCEL") product.sale.return += quantity;
+                }
+              }
+            }
+          }
+        }
+      }
+
+      const depositNet = depositIssuedCount - depositReturnCount;
+      const facilityNet = facilityIssuedCount - facilityReturnCount + additionalFocMfoc;
+      const fiveGallonTotal = Math.trunc(depositNet + facilityNet);
+
+      const formattedProducts = {};
+      for (const [key, product] of Object.entries(productsMap)) {
+        const facNet = product.facility.issued - (product.facility.return - product.facility_inhand);
+        const saleNet = product.sale.issued - (product.sale.return - product.sale_inhand);
+        const totalCount = Math.trunc(facNet + saleNet);
+        if (totalCount > 0) {
+          formattedProducts[key] = totalCount;
+        }
+      }
+
+      return { fiveGallonTotal, products: formattedProducts };
+    };
+
+    const inHandDisplayByCustomer = new Map();
+    if (excelDataList.length > 0) {
+      try {
+        const { db } = require("./firebase");
+        if (db) {
+          const customerDocsMap = {};
+          const agreementsByCustomer = {};
+
+          const lookupIds = Array.from(
+            new Set(
+              excelDataList
+                .map((c) => String(c.CUSTOMER_ID || c.customerId || c.CUSTOMER_CODE || c.customerCode || "").trim())
+                .filter(Boolean)
+            )
+          );
+
+          // 1. Batch fetch CUSTOMERS docs (chunks of 500)
+          for (let i = 0; i < lookupIds.length; i += 500) {
+            const refs = lookupIds.slice(i, i + 500).map((id) => db.collection("CUSTOMERS").doc(id));
+            const snaps = await db.getAll(...refs);
+            for (const snap of snaps) {
+              if (snap.exists) customerDocsMap[snap.id] = snap.data();
+            }
+          }
+
+          // 2. Batch fetch SERVICE_AGREEMENTS docs (chunks of 30, waves of 10)
+          const idChunks = [];
+          for (let i = 0; i < lookupIds.length; i += 30) {
+            idChunks.push(lookupIds.slice(i, i + 30));
+          }
+          for (let w = 0; w < idChunks.length; w += 10) {
+            const wave = idChunks.slice(w, w + 10);
+            await Promise.all(
+              wave.map(async (chunk) => {
+                const snap = await db
+                  .collection("SERVICE_AGREEMENTS")
+                  .where("CUSTOMER_ID", "in", chunk)
+                  .get();
+                snap.forEach((doc) => {
+                  const data = doc.data();
+                  const cid = String(data.CUSTOMER_ID || "").trim();
+                  if (cid) {
+                    if (!agreementsByCustomer[cid]) agreementsByCustomer[cid] = [];
+                    agreementsByCustomer[cid].push(data);
+                  }
+                });
+              })
+            );
+          }
+
+          // 3. Compute formatted inhand product string per customer
+          for (const c of excelDataList) {
+            const docId = String(c.CUSTOMER_ID || c.customerId || c.CUSTOMER_CODE || c.customerCode || "").trim();
+            if (!docId) continue;
+            const custData = customerDocsMap[docId] || null;
+            const agreements = agreementsByCustomer[docId] || agreementsByCustomer[String(c.CUSTOMER_ID || "").trim()] || [];
+            const computed = computeInHandFromCustomerAndAgreements(custData, agreements);
+            const parts = [];
+            if (computed.fiveGallonTotal > 0) {
+              parts.push(`Five Gallon (${computed.fiveGallonTotal})`);
+            }
+            for (const [pName, qty] of Object.entries(computed.products)) {
+              if (pName && qty > 0) {
+                parts.push(`${pName} (${qty})`);
+              }
+            }
+            inHandDisplayByCustomer.set(docId, parts.length > 0 ? parts.join(", ") : "-");
+          }
+        }
+      } catch (errEnrich) {
+        console.error("⚠️ [EC EXCEL] Error enriching inhand products from Firestore:", errEnrich.message);
+      }
+    }
+
     const tBuild = Date.now();
 
     // Defensive field helpers
@@ -6352,16 +6592,6 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
         }
       }
       return "";
-    };
-
-    const pickNum = (obj, keys) => {
-      for (const k of keys) {
-        if (obj && obj[k] !== undefined && obj[k] !== null) {
-          const n = Number(obj[k]);
-          if (Number.isFinite(n)) return n;
-        }
-      }
-      return 0;
     };
 
     const fmtDate = (dateLike) => {
@@ -6381,16 +6611,17 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
       const dd = String(d.getDate()).padStart(2, "0");
       const mm = String(d.getMonth() + 1).padStart(2, "0");
       const yyyy = d.getFullYear();
-      return `${dd}/${mm}/${yyyy}`;
+      return `${dd}-${mm}-${yyyy}`;
     };
 
     const formatServiceDay = (day) => {
       if (!day) return "-";
       if (Array.isArray(day)) {
-        return day.map(d => (d.length <= 3 ? d : d.substring(0, 3))).join(", ");
+        const cleaned = day.map(d => String(d).trim()).filter(Boolean);
+        return cleaned.length > 0 ? cleaned.map(d => (d.length <= 3 ? d : d.substring(0, 3))).join(", ") : "-";
       }
       const parts = String(day).split(",").map(e => e.trim()).filter(Boolean);
-      return parts.map(d => (d.length <= 3 ? d : d.substring(0, 3))).join(", ");
+      return parts.length > 0 ? parts.map(d => (d.length <= 3 ? d : d.substring(0, 3))).join(", ") : "-";
     };
 
     const getExcelColName = (index) => {
@@ -6406,26 +6637,21 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
 
     const headers = [
       "SL",
+      "Date",
       "Region",
       "Route",
-      "Customer Type",
+      "Customer Code",
       "Customer Name",
-      "Customer Code/ID",
       "Phone Number",
-      "Service Day",
-      "DSR Bottles",
-      "Foc",
-      "M-Foc",
-      "Address",
+      "Location",
       "Building Name",
       "Building Number",
       "Floor",
-      "Room Number",
-      "Active Date",
-      "Added By",
-      "Deposit Gallon Bottle",
-      "Facility Gallon Bottle",
-      "Facility Hot & Cool Dispenser",
+      "Room",
+      "Service Day",
+      "Added By Staff Name",
+      "Added By Staff Type",
+      "Inhand Products",
     ];
 
     const lastColumn = getExcelColName(headers.length);
@@ -6436,38 +6662,31 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
       const id = pickStr(c, ["CUSTOMER_ID", "customerId", "id", "objectID"]);
       const displayCode = code || id || "-";
 
-      const fiveGallon = c.FIVE_GALLON_BOTTLE || {};
-      const depositCount = pickNum(c, ["DEPOSIT_COUNT", "depositCount"]) || pickNum(fiveGallon, ["DEPOSIT", "deposit"]);
-      const facilityCount = pickNum(c, ["FACILITY_COUNT", "facilityCount"]) || pickNum(fiveGallon, ["FACILITY", "facility"]);
-      const hotCoolCount = pickNum(c, ["HOT_AND_COOL_DISPENSER_COUNT", "hotAndCoolDispenserCount"]) || pickNum(fiveGallon, ["HOT_AND_COOL_DISPENSOR", "HOT_AND_COOL_DISPENSER"]);
+      const dateRaw = c.ADDED_DATE || c.ADDED_BY_DATE || c.ADDED_DATE_MILLIS || c.ADDED_BY_DATE_MILLIS || c.CUSTOMER_JOINED_DATE;
+      const addedByName = pickStr(c, ["ADDED_BY_NAME", "addedByName", "ADDED_BY", "addedBy", "SALESMAN", "salesman", "SALES_MAN", "salesMan", "SALES_EXECUTIVE", "salesExecutive"]) || "-";
+      const addedByType = pickStr(c, ["ADDED_ADMIN_TYPE", "addedAdminType", "addedType"]) || "-";
+      const locationVal = pickStr(c, ["LOCATION", "location", "ADDRESS", "address", "STREET_NAME", "street"]) || "-";
 
-      const activeDateRaw = c.ADDED_DATE || c.ADDED_BY_DATE || c.ADDED_DATE_MILLIS || c.ADDED_BY_DATE_MILLIS;
-      const addedBy = pickStr(c, ["ADDED_BY_NAME", "addedByName", "ADDED_BY", "addedBy", "SALESMAN", "salesman", "SALES_MAN", "salesMan", "SALES_EXECUTIVE", "salesExecutive"]);
-
-      const address = pickStr(c, ["LOCATION", "location", "ADDRESS", "address", "STREET_NAME", "street"]);
+      const docKey = String(c.CUSTOMER_ID || c.customerId || c.CUSTOMER_CODE || c.customerCode || "").trim();
+      const inhandProducts = inHandDisplayByCustomer.get(docKey) || "-";
 
       return [
         String(idx + 1),
-        pickStr(c, ["REGION", "region"]),
-        pickStr(c, ["ROUTE_NUMBER", "ROUTE", "route", "routeNumber"]),
-        pickStr(c, ["CUSTOMER_CATEGORY", "customerType", "customerCategory"]),
-        pickStr(c, ["CUSTOMER_NAME", "customerName", "name"]),
+        fmtDate(dateRaw),
+        pickStr(c, ["REGION", "region"]) || "-",
+        pickStr(c, ["ROUTE_NUMBER", "ROUTE", "route", "routeNumber"]) || "-",
         displayCode,
-        pickStr(c, ["CUSTOMER_PHONE", "customerPhone", "phone", "PHONE_NUMBER"]),
+        pickStr(c, ["CUSTOMER_NAME", "customerName", "name"]) || "-",
+        pickStr(c, ["CUSTOMER_PHONE", "customerPhone", "phone", "PHONE_NUMBER"]) || "-",
+        locationVal,
+        pickStr(c, ["BUILDING_NAME", "buildingName"]) || "-",
+        pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]) || "-",
+        pickStr(c, ["FLOOR", "floor"]) || "-",
+        pickStr(c, ["ROOM_NUMBER", "roomNumber", "room"]) || "-",
         formatServiceDay(c.DELIVERY_DAY || c.serviceDay || c.deliveryDay),
-        String(pickNum(c, ["DSR_BOTTLES", "dsrBottles", "REQUIRED_BOTTLES"])),
-        String(pickNum(c, ["FOC_BOTTLES", "EXTRA_APPROVED_FOC_COUNT", "FOC", "foc"])),
-        String(pickNum(c, ["M_FOC_BOTTLES", "NUMBER_OF_MARKETING_FOC_BOTTLES", "M_FOC", "mFoc"])),
-        address,
-        pickStr(c, ["BUILDING_NAME", "buildingName"]),
-        pickStr(c, ["BUILDING_NUMBER", "buildingNumber"]),
-        pickStr(c, ["FLOOR", "floor"]),
-        pickStr(c, ["ROOM_NUMBER", "roomNumber", "room"]),
-        fmtDate(activeDateRaw),
-        addedBy,
-        String(depositCount),
-        String(facilityCount),
-        String(hotCoolCount),
+        addedByName,
+        addedByType,
+        inhandProducts,
       ];
     });
     console.log(`📝 [EC EXCEL] rows built: ${rows.length} (+${Date.now() - tBuild}ms)`);
