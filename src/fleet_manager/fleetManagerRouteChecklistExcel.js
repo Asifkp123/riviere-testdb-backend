@@ -198,31 +198,6 @@ function extractChecklistItems(data) {
   return Array.isArray(raw) ? raw : [];
 }
 
-function extractDriverNote(data, checkItems) {
-  const direct = String(
-    data.DRIVER_NOTE ||
-      data.DRIVER_NOTES ||
-      data.NOTE ||
-      data.NOTES ||
-      data.COMMENTS ||
-      ""
-  ).trim();
-  if (direct && direct !== "-") return direct;
-
-  if (Array.isArray(checkItems) && checkItems.length > 0) {
-    const notes = checkItems
-      .map((c) => {
-        const note = String(c.DRIVER_NOTE || c.driverNote || "").trim();
-        if (!note || note === "-") return "";
-        const title = String(c.TITLE || c.title || "").trim();
-        return title ? `${title}: ${note}` : note;
-      })
-      .filter(Boolean);
-    if (notes.length > 0) return notes.join("; ");
-  }
-  return "-";
-}
-
 function extractSubmittedTime(data, checkItems, isCompleted) {
   if (!isCompleted) return "-";
   let submitted = toDateObj(data.SUBMITTED_TIME || data.SUBMITTED_AT);
@@ -375,17 +350,16 @@ async function generateRouteChecklistExcel(req, res) {
 
     const basicHeaders = [
       { header: "Sl No", width: 8 },
+      { header: "Route", width: 14 },
+      { header: "Region", width: 16 },
       { header: "Inspection Date", width: 16 },
       { header: "Day", width: 14 },
-      { header: "Region", width: 16 },
-      { header: "Route", width: 14 },
+      { header: "Vehicle", width: 18 },
       { header: "Staff Name", width: 22 },
-      { header: "Inspection Status", width: 18 },
       { header: "Submitted Time", width: 16 },
-      { header: "Driver Note", width: 26 },
-      { header: "Extra Comments", width: 30 },
       { header: "Passed Count", width: 14 },
       { header: "Failed Count", width: 14 },
+      { header: "Inspection Status", width: 18 },
     ];
 
     const allColumnDefs = [
@@ -424,7 +398,7 @@ async function generateRouteChecklistExcel(req, res) {
     headerRow.commit();
 
     // 4. Batch-fetch DAILY_ROUTE_INSPECTION and stream rows
-    const centerBasicCols = new Set([1, 2, 3, 5, 8, 11, 12]);
+    const centerBasicCols = new Set([1, 2, 4, 5, 6, 8, 9, 10]);
     const seenIds = new Set();
     let rowIndex = 0;
     let lastDoc = null;
@@ -488,6 +462,7 @@ async function generateRouteChecklistExcel(req, res) {
           String(data.DAY || "").trim() || formatDayName(data.CREATED_AT);
         const routeVal =
           String(data.ROUTE || data.ROUTE_ID || "").trim() || "-";
+        const vehicleVal = String(data.VEHICLE_NUMBER || "").trim() || "-";
         const staffNameVal =
           String(
             data.STAFF_NAME || data.STAFFNAME || data.DRIVER_NAME || ""
@@ -497,10 +472,6 @@ async function generateRouteChecklistExcel(req, res) {
           checkItems,
           isCompleted
         );
-        const driverNoteVal = extractDriverNote(data, checkItems);
-        const extraCommentsRaw = String(data.EXTRA_COMMENTS || "").trim();
-        const extraCommentsVal =
-          extraCommentsRaw && extraCommentsRaw !== "-" ? extraCommentsRaw : "-";
         const passedCount = parseInt(data.PASSED_COUNT ?? 0, 10) || 0;
         const failedCount = parseInt(data.FAILED_COUNT ?? 0, 10) || 0;
 
@@ -510,17 +481,16 @@ async function generateRouteChecklistExcel(req, res) {
 
         const rowValues = [
           rowIndex + 1,
+          routeVal,
+          rowRegion || "-",
           dateVal,
           dayVal,
-          rowRegion || "-",
-          routeVal,
+          vehicleVal,
           staffNameVal,
-          statusRaw,
           submittedTimeVal,
-          driverNoteVal,
-          extraCommentsVal,
           passedCount,
           failedCount,
+          statusRaw,
           ...checklistValues,
         ];
 
@@ -530,7 +500,7 @@ async function generateRouteChecklistExcel(req, res) {
           const cell = excelRow.getCell(col);
 
           if (col <= basicHeaders.length) {
-            if (col === 7) {
+            if (col === 11) {
               // Inspection Status
               cell.font = {
                 name: "Arial",
@@ -540,7 +510,7 @@ async function generateRouteChecklistExcel(req, res) {
               };
               cell.alignment = { vertical: "middle", horizontal: "center" };
             } else if (centerBasicCols.has(col)) {
-              const isFailCount = col === 12 && failedCount > 0;
+              const isFailCount = col === 10 && failedCount > 0;
               cell.font = {
                 name: "Arial",
                 size: 10,
