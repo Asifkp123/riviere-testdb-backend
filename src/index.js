@@ -6378,10 +6378,9 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
       return Number.isFinite(n) ? n : 0;
     };
 
-    const computeInHandFromCustomerAndAgreements = (custData, agreementDocs) => {
+    const computeInHandFromCustomerAndAgreements = (custData, agreementDocs, fallbackRow = null) => {
       let approvedFoc = 0;
       let approvedMfoc = 0;
-      let additionalFocMfoc = 0;
 
       if (custData) {
         if (
@@ -6389,7 +6388,7 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
           custData.DSR_CLEARED === "YES" ||
           custData.DSR_CLEARED === true
         ) {
-          return { fiveGallonTotal: 0, products: {} };
+          return { fiveGallon: 0, mfoc: 0, foc: 0, accessories: {} };
         }
         approvedFoc = parseNumSafe(
           custData.APPROVED_FOC_BOTTLES ?? custData.NUMBER_OF_FOC_BOTTLES
@@ -6398,11 +6397,21 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
           custData.APPROVED_MARKETING_FOC_BOTTLES ??
             custData.NUMBER_OF_MARKETING_FOC_BOTTLES
         );
-        additionalFocMfoc += approvedFoc + approvedMfoc;
+      } else if (fallbackRow) {
+        approvedFoc = parseNumSafe(
+          fallbackRow.APPROVED_FOC_BOTTLES ?? fallbackRow.NUMBER_OF_FOC_BOTTLES
+        );
+        approvedMfoc = parseNumSafe(
+          fallbackRow.APPROVED_MARKETING_FOC_BOTTLES ??
+            fallbackRow.NUMBER_OF_MARKETING_FOC_BOTTLES
+        );
       }
 
+      const mfoc = Math.trunc(approvedMfoc);
+      const foc = Math.trunc(approvedFoc);
+
       if (!agreementDocs || agreementDocs.length === 0) {
-        return { fiveGallonTotal: additionalFocMfoc, products: {} };
+        return { fiveGallon: 0, mfoc, foc, accessories: {} };
       }
 
       let depositIssuedCount = 0;
@@ -6480,12 +6489,11 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
               continue;
             }
 
-            const category = String(productData.CATEGORY || "");
-            const productName = String(productData.NAME || "");
+            const category = String(productData.CATEGORY || "").trim();
+            const productName = String(productData.NAME || "").trim();
             if (
-              (category === "Accessories" ||
-                category === "Pet Bottles" ||
-                category === "PET BOTTLES") &&
+              category.toLowerCase() === "accessories" &&
+              productName !== "" &&
               productName !== "Tissue (5pcs)"
             ) {
               if (!productsMap[productName]) {
@@ -6519,27 +6527,41 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
       }
 
       const depositNet = depositIssuedCount - depositReturnCount;
-      const facilityNet = facilityIssuedCount - facilityReturnCount + additionalFocMfoc;
-      const fiveGallonTotal = Math.trunc(depositNet + facilityNet);
+      const facilityNet = facilityIssuedCount - facilityReturnCount;
+      const fiveGallon = Math.trunc(depositNet + facilityNet);
 
-      const formattedProducts = {};
+      const accessories = {};
       for (const [key, product] of Object.entries(productsMap)) {
         const facNet = product.facility.issued - (product.facility.return - product.facility_inhand);
         const saleNet = product.sale.issued - (product.sale.return - product.sale_inhand);
         const totalCount = Math.trunc(facNet + saleNet);
         if (totalCount > 0) {
-          formattedProducts[key] = totalCount;
+          accessories[key] = totalCount;
         }
       }
 
-      return { fiveGallonTotal, products: formattedProducts };
+      return { fiveGallon, mfoc, foc, accessories };
     };
 
-    const inHandDisplayByCustomer = new Map();
-    if (excelDataList.length > 0) {
-      try {
-        const { db } = require("./firebase");
-        if (db) {
+    const inHandByCustomer = new Map();
+    const accessoryNamesSet = new Set();
+    try {
+      const { db } = require("./firebase");
+      if (db) {
+        // 0. Fetch master Accessories list from PRODUCTS
+        const productsSnap = await db
+          .collection("PRODUCTS")
+          .where("PRODUCT_CATEGORY_NAME", "==", "Accessories")
+          .get();
+        productsSnap.forEach((doc) => {
+          const pData = doc.data();
+          const pName = String(pData.PRODUCT_NAME || pData.NAME || "").trim();
+          if (pName && pName !== "Tissue (5pcs)") {
+            accessoryNamesSet.add(pName);
+          }
+        });
+
+        if (excelDataList.length > 0) {
           const customerDocsMap = {};
           const agreementsByCustomer = {};
 
@@ -6585,29 +6607,27 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
             );
           }
 
-          // 3. Compute formatted inhand product string per customer
+          // 3. Compute Five Gallon, MFOC, FOC, and Accessories per customer
           for (const c of excelDataList) {
             const docId = String(c.CUSTOMER_ID || c.customerId || c.CUSTOMER_CODE || c.customerCode || "").trim();
             if (!docId) continue;
             const custData = customerDocsMap[docId] || null;
             const agreements = agreementsByCustomer[docId] || agreementsByCustomer[String(c.CUSTOMER_ID || "").trim()] || [];
-            const computed = computeInHandFromCustomerAndAgreements(custData, agreements);
-            const parts = [];
-            if (computed.fiveGallonTotal > 0) {
-              parts.push(`Five Gallon (${computed.fiveGallonTotal})`);
-            }
-            for (const [pName, qty] of Object.entries(computed.products)) {
-              if (pName && qty > 0) {
-                parts.push(`${pName} (${qty})`);
+            const computed = computeInHandFromCustomerAndAgreements(custData, agreements, c);
+            for (const accName of Object.keys(computed.accessories)) {
+              if (accName && accName !== "Tissue (5pcs)") {
+                accessoryNamesSet.add(accName);
               }
             }
-            inHandDisplayByCustomer.set(docId, parts.length > 0 ? parts.join(", ") : "-");
+            inHandByCustomer.set(docId, computed);
           }
         }
-      } catch (errEnrich) {
-        console.error("⚠️ [EC EXCEL] Error enriching inhand products from Firestore:", errEnrich.message);
       }
+    } catch (errEnrich) {
+      console.error("⚠️ [EC EXCEL] Error enriching inhand products from Firestore:", errEnrich.message);
     }
+
+    const accessoryColumns = Array.from(accessoryNamesSet).sort((a, b) => a.localeCompare(b));
 
     const tBuild = Date.now();
 
@@ -6678,7 +6698,10 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
       "Service Day",
       "Added By Staff Name",
       "Added By Staff Type",
-      "Inhand Products",
+      "Five Gallon",
+      "MFOC",
+      "FOC",
+      ...accessoryColumns,
     ];
 
     const lastColumn = getExcelColName(headers.length);
@@ -6695,7 +6718,12 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
       const locationVal = pickStr(c, ["LOCATION", "location", "ADDRESS", "address", "STREET_NAME", "street"]) || "-";
 
       const docKey = String(c.CUSTOMER_ID || c.customerId || c.CUSTOMER_CODE || c.customerCode || "").trim();
-      const inhandProducts = inHandDisplayByCustomer.get(docKey) || "-";
+      const inHand = inHandByCustomer.get(docKey) || {
+        fiveGallon: 0,
+        mfoc: Math.trunc(parseNumSafe(c.APPROVED_MARKETING_FOC_BOTTLES)),
+        foc: Math.trunc(parseNumSafe(c.APPROVED_FOC_BOTTLES)),
+        accessories: {},
+      };
 
       return [
         String(idx + 1),
@@ -6713,7 +6741,10 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
         formatServiceDay(c.DELIVERY_DAY || c.serviceDay || c.deliveryDay),
         addedByName,
         addedByType,
-        inhandProducts,
+        String(inHand.fiveGallon || 0),
+        String(inHand.mfoc || 0),
+        String(inHand.foc || 0),
+        ...accessoryColumns.map((accName) => String((inHand.accessories && inHand.accessories[accName]) || 0)),
       ];
     });
     console.log(`📝 [EC EXCEL] rows built: ${rows.length} (+${Date.now() - tBuild}ms)`);
