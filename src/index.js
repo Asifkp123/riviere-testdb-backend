@@ -3829,6 +3829,7 @@ const server =
       const agrTypeUpper = String(serviceAgreementType || "").trim().toUpperCase();
       const isCancel = agrTypeUpper === "CANCEL" || agrTypeUpper === "CANCELLED";
       const isLost = agrTypeUpper === "LOST";
+      const isReturn = agrTypeUpper === "RETURN";
 
       const headers = [
         "Sl",
@@ -3849,6 +3850,7 @@ const server =
         "Email",
         "Service Day",
         "DSR Bottles",
+        ...(isReturn ? ["Return Amount"] : []),
         "Location",
         "Building Name",
         "Building Number",
@@ -3915,6 +3917,7 @@ const server =
           pickStr(item, ["EMAIL_ID", "customerEmail"]),
           Array.isArray(item["DELIVERY_DAY"]) ? item["DELIVERY_DAY"].join(", ") : pickStr(item, ["DELIVERY_DAY", "serviceDay"]),
           String(pickNum(item, ["DSR_BOTTLES", "dsrBottle", "dsrBottles"])),
+          ...(isReturn ? [pickNum(item, ["RETURN_AMOUNT", "returnAmount"]).toFixed(2)] : []),
           pickStr(item, ["ADDRESS", "streetName"]),
           pickStr(item, ["BUILDING_NAME", "buildingName"]),
           pickStr(item, ["BUILDING_NUMBER", "buildingNumber"]),
