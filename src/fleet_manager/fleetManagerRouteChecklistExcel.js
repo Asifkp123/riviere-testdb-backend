@@ -1,29 +1,11 @@
 const ExcelJS = require("exceljs");
 const { db } = require("../firebase");
 
-/**
- * The 18 standard checklist items in exact requested order.
- */
-const DEFAULT_18_CHECKLIST_TITLES = [
-  "Tires including Spare Tires",
-  "Hydraulic systems",
-  "Lights",
-  "Doors and windows / Mirrors",
-  "Vehicle Hygiene condition",
-  "Dashboard control panel",
-  "Horn",
-  "Vehicle reverse alarm",
-  "Seat belts for all passengers",
-  "Steering",
-  "Parking brake and Foot brake",
-  "Clutch and gearshift",
-  "Engine Oil level",
-  "Fluid level",
-  "Emergency tools",
-  "First aid kit",
-  "Contact Sticker",
-  "Fire Extinguisher",
-];
+function shortenChecklistTitle(title) {
+  const raw = String(title || "").trim();
+  if (raw.length <= 20) return raw;
+  return `${raw.slice(0, 18).trim()}…`;
+}
 
 const UAE_OFFSET_MS = 4 * 60 * 60 * 1000; // Asia/Dubai (UTC+4)
 const BATCH_SIZE = 500;
@@ -140,9 +122,14 @@ function resolveChecklistStatus(docStatus, checkItems, col) {
       for (const check of checkItems) {
         const itemId = String(check.ITEM_ID || check.itemId || "").trim();
         if (itemId && itemId === col.itemId) {
-          const st = String(check.STATUS || check.status || "").trim();
+          const rawStatus = check.STATUS ?? check.status;
+          const st =
+            rawStatus !== null && rawStatus !== undefined
+              ? String(rawStatus).trim()
+              : "";
           if (st) return formatStatusValue(st);
           if (check.IS_FIXED === true || check.is_fixed === true) return "Fixed";
+          return "Pending";
         }
       }
     }
@@ -151,9 +138,14 @@ function resolveChecklistStatus(docStatus, checkItems, col) {
     for (const check of checkItems) {
       const checkTitle = String(check.TITLE || check.title || "").trim();
       if (checkTitle && normalizeTitle(checkTitle) === normColTitle) {
-        const st = String(check.STATUS || check.status || "").trim();
+        const rawStatus = check.STATUS ?? check.status;
+        const st =
+          rawStatus !== null && rawStatus !== undefined
+            ? String(rawStatus).trim()
+            : "";
         if (st) return formatStatusValue(st);
         if (check.IS_FIXED === true || check.is_fixed === true) return "Fixed";
+        return "Pending";
       }
     }
   }
@@ -196,31 +188,6 @@ function parseDateBoundsUae(selectedDateStr) {
 function extractChecklistItems(data) {
   const raw = data.FLEET_CHECKLIST_ITEMS || data.FLEET_CHECK_ITEMS;
   return Array.isArray(raw) ? raw : [];
-}
-
-function extractDriverNote(data, checkItems) {
-  const direct = String(
-    data.DRIVER_NOTE ||
-      data.DRIVER_NOTES ||
-      data.NOTE ||
-      data.NOTES ||
-      data.COMMENTS ||
-      ""
-  ).trim();
-  if (direct && direct !== "-") return direct;
-
-  if (Array.isArray(checkItems) && checkItems.length > 0) {
-    const notes = checkItems
-      .map((c) => {
-        const note = String(c.DRIVER_NOTE || c.driverNote || "").trim();
-        if (!note || note === "-") return "";
-        const title = String(c.TITLE || c.title || "").trim();
-        return title ? `${title}: ${note}` : note;
-      })
-      .filter(Boolean);
-    if (notes.length > 0) return notes.join("; ");
-  }
-  return "-";
 }
 
 function extractSubmittedTime(data, checkItems, isCompleted) {
@@ -326,17 +293,23 @@ async function generateRouteChecklistExcel(req, res) {
     );
     const dateBounds = parseDateBoundsUae(selectedDate);
 
-    // 1. Fetch master checklist items from FLEET_CHECKLIST_ITEMS to resolve item IDs
-    const masterByNormalizedTitle = {};
+    // 1. Fetch master checklist items from FLEET_CHECKLIST_ITEMS (sorted by SORT_ORDER)
+    const masterItems = [];
     try {
       const masterSnap = await db.collection("FLEET_CHECKLIST_ITEMS").get();
       masterSnap.forEach((doc) => {
         const d = doc.data() || {};
         const title = String(d.TITLE || d.title || "").trim();
         const itemId = String(d.ITEM_ID || d.itemId || doc.id).trim();
-        if (title && itemId) {
-          masterByNormalizedTitle[normalizeTitle(title)] = itemId;
+        const sortOrder =
+          Number(d.SORT_ORDER ?? d.sortOrder ?? Number.MAX_SAFE_INTEGER) || 0;
+        if (title) {
+          masterItems.push({ title, itemId: itemId || null, sortOrder });
         }
+      });
+      masterItems.sort((a, b) => {
+        if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+        return a.title.localeCompare(b.title);
       });
     } catch (masterErr) {
       console.warn(
@@ -345,9 +318,9 @@ async function generateRouteChecklistExcel(req, res) {
       );
     }
 
-    const checklistColumns = DEFAULT_18_CHECKLIST_TITLES.map((title) => ({
+    const checklistColumns = masterItems.map(({ title, itemId }) => ({
       title,
-      itemId: masterByNormalizedTitle[normalizeTitle(title)] || null,
+      itemId,
     }));
 
     // 2. Prepare response headers & streaming WorkbookWriter
@@ -375,25 +348,27 @@ async function generateRouteChecklistExcel(req, res) {
 
     const basicHeaders = [
       { header: "Sl No", width: 8 },
+      { header: "Route", width: 14 },
+      { header: "Region", width: 16 },
       { header: "Inspection Date", width: 16 },
       { header: "Day", width: 14 },
-      { header: "Region", width: 16 },
-      { header: "Route", width: 14 },
+      { header: "Vehicle", width: 18 },
       { header: "Staff Name", width: 22 },
-      { header: "Inspection Status", width: 18 },
       { header: "Submitted Time", width: 16 },
-      { header: "Driver Note", width: 26 },
-      { header: "Extra Comments", width: 30 },
       { header: "Passed Count", width: 14 },
       { header: "Failed Count", width: 14 },
+      { header: "Inspection Status", width: 18 },
     ];
 
     const allColumnDefs = [
       ...basicHeaders,
-      ...checklistColumns.map((c) => ({
-        header: c.title,
-        width: Math.max(c.title.length + 4, 16),
-      })),
+      ...checklistColumns.map((c) => {
+        const shortHeader = shortenChecklistTitle(c.title);
+        return {
+          header: shortHeader,
+          width: Math.max(shortHeader.length + 4, 12),
+        };
+      }),
     ];
 
     sheet.columns = allColumnDefs.map((col) => ({
@@ -424,7 +399,7 @@ async function generateRouteChecklistExcel(req, res) {
     headerRow.commit();
 
     // 4. Batch-fetch DAILY_ROUTE_INSPECTION and stream rows
-    const centerBasicCols = new Set([1, 2, 3, 5, 8, 11, 12]);
+    const centerBasicCols = new Set([1, 2, 4, 5, 6, 8, 9, 10]);
     const seenIds = new Set();
     let rowIndex = 0;
     let lastDoc = null;
@@ -488,6 +463,7 @@ async function generateRouteChecklistExcel(req, res) {
           String(data.DAY || "").trim() || formatDayName(data.CREATED_AT);
         const routeVal =
           String(data.ROUTE || data.ROUTE_ID || "").trim() || "-";
+        const vehicleVal = String(data.VEHICLE_NUMBER || "").trim() || "-";
         const staffNameVal =
           String(
             data.STAFF_NAME || data.STAFFNAME || data.DRIVER_NAME || ""
@@ -497,10 +473,6 @@ async function generateRouteChecklistExcel(req, res) {
           checkItems,
           isCompleted
         );
-        const driverNoteVal = extractDriverNote(data, checkItems);
-        const extraCommentsRaw = String(data.EXTRA_COMMENTS || "").trim();
-        const extraCommentsVal =
-          extraCommentsRaw && extraCommentsRaw !== "-" ? extraCommentsRaw : "-";
         const passedCount = parseInt(data.PASSED_COUNT ?? 0, 10) || 0;
         const failedCount = parseInt(data.FAILED_COUNT ?? 0, 10) || 0;
 
@@ -510,17 +482,16 @@ async function generateRouteChecklistExcel(req, res) {
 
         const rowValues = [
           rowIndex + 1,
+          routeVal,
+          rowRegion || "-",
           dateVal,
           dayVal,
-          rowRegion || "-",
-          routeVal,
+          vehicleVal,
           staffNameVal,
-          statusRaw,
           submittedTimeVal,
-          driverNoteVal,
-          extraCommentsVal,
           passedCount,
           failedCount,
+          statusRaw,
           ...checklistValues,
         ];
 
@@ -530,7 +501,7 @@ async function generateRouteChecklistExcel(req, res) {
           const cell = excelRow.getCell(col);
 
           if (col <= basicHeaders.length) {
-            if (col === 7) {
+            if (col === 11) {
               // Inspection Status
               cell.font = {
                 name: "Arial",
@@ -540,7 +511,7 @@ async function generateRouteChecklistExcel(req, res) {
               };
               cell.alignment = { vertical: "middle", horizontal: "center" };
             } else if (centerBasicCols.has(col)) {
-              const isFailCount = col === 12 && failedCount > 0;
+              const isFailCount = col === 10 && failedCount > 0;
               cell.font = {
                 name: "Arial",
                 size: 10,
