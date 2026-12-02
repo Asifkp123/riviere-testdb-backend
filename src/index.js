@@ -4104,15 +4104,52 @@ const server =
 
       let inHandByCustomer = new Map();
       let accessoryColumns = [];
+      const resolveInHandForItem = (item) => {
+        const docKey = String(
+          item.CUSTOMER_ID || item.customerId || item.CUSTOMER_CODE || item.customerCode || ""
+        ).trim();
+        return (
+          inHandByCustomer.get(docKey) || {
+            fiveGallon: 0,
+            mfoc: Math.trunc(parseNumSafe(item.APPROVED_MARKETING_FOC_BOTTLES)),
+            foc: Math.trunc(parseNumSafe(item.APPROVED_FOC_BOTTLES)),
+            accessories: {},
+          }
+        );
+      };
+
+      let inHandHeaders = [];
+      let activeAccessoryColumns = [];
+      let hasFiveGallonCol = false;
+      let hasMfocCol = false;
+      let hasFocCol = false;
       if (includeInHandProducts) {
         ({ inHandByCustomer, accessoryColumns } = await enrichInHandProductsForExport(
           exportData,
           "SA EXCEL"
         ));
+        const activeAccessorySet = new Set();
+        for (const item of exportData) {
+          const inHand = resolveInHandForItem(item);
+          if (Number(inHand.fiveGallon || 0) > 0) hasFiveGallonCol = true;
+          if (Number(inHand.mfoc || 0) > 0) hasMfocCol = true;
+          if (Number(inHand.foc || 0) > 0) hasFocCol = true;
+          if (inHand.accessories) {
+            for (const [accName, qty] of Object.entries(inHand.accessories)) {
+              if (Number(qty || 0) > 0) activeAccessorySet.add(accName);
+            }
+          }
+        }
+        activeAccessoryColumns = accessoryColumns.filter((accName) =>
+          activeAccessorySet.has(accName)
+        );
+        inHandHeaders = [
+          ...(hasFiveGallonCol ? ["Five Gallon"] : []),
+          ...(hasMfocCol ? ["MFOC"] : []),
+          ...(hasFocCol ? ["FOC"] : []),
+          ...activeAccessoryColumns,
+        ];
       }
-      const inHandHeaders = includeInHandProducts
-        ? ["Five Gallon", "MFOC", "FOC", ...accessoryColumns]
-        : [];
 
       const headers = [
         "Sl",
@@ -4232,24 +4269,16 @@ const server =
         const productCells = dynamicProductColumns.map((name) => productQtyMap[name] ?? "");
         const inHandCells = includeInHandProducts
           ? (() => {
-              const docKey = String(
-                item.CUSTOMER_ID || item.customerId || item.CUSTOMER_CODE || item.customerCode || ""
-              ).trim();
-              const inHand = inHandByCustomer.get(docKey) || {
-                fiveGallon: 0,
-                mfoc: Math.trunc(parseNumSafe(item.APPROVED_MARKETING_FOC_BOTTLES)),
-                foc: Math.trunc(parseNumSafe(item.APPROVED_FOC_BOTTLES)),
-                accessories: {},
-              };
+              const inHand = resolveInHandForItem(item);
               const formatInHandQty = (val) => {
                 const n = Number(val || 0);
                 return n > 0 ? String(n) : "";
               };
               return [
-                formatInHandQty(inHand.fiveGallon),
-                formatInHandQty(inHand.mfoc),
-                formatInHandQty(inHand.foc),
-                ...accessoryColumns.map((accName) =>
+                ...(hasFiveGallonCol ? [formatInHandQty(inHand.fiveGallon)] : []),
+                ...(hasMfocCol ? [formatInHandQty(inHand.mfoc)] : []),
+                ...(hasFocCol ? [formatInHandQty(inHand.foc)] : []),
+                ...activeAccessoryColumns.map((accName) =>
                   formatInHandQty(inHand.accessories && inHand.accessories[accName])
                 ),
               ];
