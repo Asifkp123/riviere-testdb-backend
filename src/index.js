@@ -4241,12 +4241,16 @@ const server =
                 foc: Math.trunc(parseNumSafe(item.APPROVED_FOC_BOTTLES)),
                 accessories: {},
               };
+              const formatInHandQty = (val) => {
+                const n = Number(val || 0);
+                return n > 0 ? String(n) : "";
+              };
               return [
-                String(inHand.fiveGallon || 0),
-                String(inHand.mfoc || 0),
-                String(inHand.foc || 0),
+                formatInHandQty(inHand.fiveGallon),
+                formatInHandQty(inHand.mfoc),
+                formatInHandQty(inHand.foc),
                 ...accessoryColumns.map((accName) =>
-                  String((inHand.accessories && inHand.accessories[accName]) || 0)
+                  formatInHandQty(inHand.accessories && inHand.accessories[accName])
                 ),
               ];
             })()
@@ -4290,8 +4294,19 @@ const server =
       titleRow.getCell(1).font = { bold: true, size: 14 };
       titleRow.commit();
 
-      // Empty row 2
-      sheet.getRow(2).commit();
+      // Row 2: optional "Inhand Products" section header for EXTRA / LOST / RETURN
+      const sectionRow = sheet.getRow(2);
+      if (includeInHandProducts && inHandHeaders.length > 0) {
+        const inHandStartColIdx = headers.length + dynamicProductColumns.length + 1;
+        const inHandEndColIdx = inHandStartColIdx + inHandHeaders.length - 1;
+        sheet.mergeCells(`${getExcelColName(inHandStartColIdx)}2:${getExcelColName(inHandEndColIdx)}2`);
+        const sectionCell = sectionRow.getCell(inHandStartColIdx);
+        sectionCell.value = "Inhand Products";
+        sectionCell.font = { bold: true };
+        sectionCell.alignment = { horizontal: "center", vertical: "middle" };
+        sectionCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAD3" } };
+      }
+      sectionRow.commit();
 
       // Header row (row 3)
       const headerRow = sheet.getRow(3);
