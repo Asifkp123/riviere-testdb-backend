@@ -3703,6 +3703,275 @@ app.get("/api/admin/service-agreements-summary-bigquery/excel", async (req, res)
 
 const PORT = process.env.PORT || 8080;
 
+const parseNumSafe = (val) => {
+  if (val === null || val === undefined) return 0;
+  if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : 0;
+};
+
+/**
+ * Compute in-hand Five Gallon, MFOC, FOC, and Accessories quantities for one customer
+ * from their CUSTOMERS doc and SERVICE_AGREEMENTS history.
+ */
+function computeInHandFromCustomerAndAgreements(custData, agreementDocs, fallbackRow = null) {
+  let approvedFoc = 0;
+  let approvedMfoc = 0;
+
+  if (custData) {
+    if (
+      custData.DSR_STATUS === "DSR_CLEARED" ||
+      custData.DSR_CLEARED === "YES" ||
+      custData.DSR_CLEARED === true
+    ) {
+      return { fiveGallon: 0, mfoc: 0, foc: 0, accessories: {} };
+    }
+    approvedFoc = parseNumSafe(
+      custData.APPROVED_FOC_BOTTLES ?? custData.NUMBER_OF_FOC_BOTTLES
+    );
+    approvedMfoc = parseNumSafe(
+      custData.APPROVED_MARKETING_FOC_BOTTLES ??
+        custData.NUMBER_OF_MARKETING_FOC_BOTTLES
+    );
+  } else if (fallbackRow) {
+    approvedFoc = parseNumSafe(
+      fallbackRow.APPROVED_FOC_BOTTLES ?? fallbackRow.NUMBER_OF_FOC_BOTTLES
+    );
+    approvedMfoc = parseNumSafe(
+      fallbackRow.APPROVED_MARKETING_FOC_BOTTLES ??
+        fallbackRow.NUMBER_OF_MARKETING_FOC_BOTTLES
+    );
+  }
+
+  const mfoc = Math.trunc(approvedMfoc);
+  const foc = Math.trunc(approvedFoc);
+
+  if (!agreementDocs || agreementDocs.length === 0) {
+    return { fiveGallon: 0, mfoc, foc, accessories: {} };
+  }
+
+  let depositIssuedCount = 0;
+  let depositReturnCount = 0;
+  let facilityIssuedCount = 0;
+  let facilityReturnCount = 0;
+  const productsMap = {};
+
+  for (const map of agreementDocs) {
+    const agreementType = String(map.AGREEMENT_TYPE || "");
+    const existingCustomer = String(map.EXISTING_CUSTOMER || "");
+    const isNewOrExtra = agreementType === "NEW" || agreementType === "EXTRA";
+
+    if (map.FIVE_GALLON_BOTTLE && typeof map.FIVE_GALLON_BOTTLE === "object") {
+      const bottleData = map.FIVE_GALLON_BOTTLE;
+      const deposit = parseNumSafe(bottleData.DEPOSIT);
+      const facility = parseNumSafe(bottleData.FACILITY);
+
+      if (existingCustomer === "YES" && agreementType === "") {
+        depositIssuedCount += deposit;
+        facilityIssuedCount += facility;
+      } else if (isNewOrExtra) {
+        depositIssuedCount += deposit;
+        facilityIssuedCount += facility;
+      } else if (agreementType === "LOST") {
+        depositIssuedCount -= deposit;
+        facilityIssuedCount -= facility;
+      } else if (agreementType === "RETURN" || agreementType === "CANCEL") {
+        depositReturnCount += deposit;
+        facilityReturnCount += facility;
+      }
+    }
+
+    if (map.PRODUCTS && typeof map.PRODUCTS === "object") {
+      for (const productData of Object.values(map.PRODUCTS)) {
+        if (!productData || typeof productData !== "object") continue;
+
+        const prodAgreementType = String(productData.AGREEMENT_TYPE || "");
+        const inHandProductId = String(productData.INHAND_PRODUCT_ID || "");
+        const quantity = parseNumSafe(productData.QUANTITY);
+        const planType = String(productData.PLAN || "");
+
+        if (prodAgreementType === "RETURN" && inHandProductId !== "") {
+          let originalKey = "";
+          for (const [k, prod] of Object.entries(productsMap)) {
+            if ((prod.product_id || "") === inHandProductId) {
+              originalKey = k;
+              break;
+            }
+          }
+          if (originalKey === "") {
+            for (const [k, prod] of Object.entries(productsMap)) {
+              const lowerName = String(prod.name || "").toLowerCase();
+              if (
+                lowerName.includes("fresh hot") ||
+                lowerName.includes("cool dispenser")
+              ) {
+                originalKey = k;
+                break;
+              }
+            }
+          }
+          if (originalKey !== "") {
+            const orig = productsMap[originalKey];
+            if (orig.facility.issued > 0) {
+              orig.facility.issued -= quantity;
+              orig.facility.return += quantity;
+              orig.facility_inhand += quantity;
+            } else if (orig.sale.issued > 0) {
+              orig.sale.issued -= quantity;
+              orig.sale.return += quantity;
+              orig.sale_inhand += quantity;
+            }
+          }
+          continue;
+        }
+
+        const category = String(productData.CATEGORY || "").trim();
+        const productName = String(productData.NAME || "").trim();
+        if (
+          category.toLowerCase() === "accessories" &&
+          productName !== "" &&
+          productName !== "Tissue (5pcs)"
+        ) {
+          if (!productsMap[productName]) {
+            productsMap[productName] = {
+              name: productName,
+              product_id: String(productData.PRODUCT_ID || ""),
+              facility: { issued: 0, return: 0 },
+              sale: { issued: 0, return: 0 },
+              facility_inhand: 0,
+              sale_inhand: 0,
+            };
+          }
+          const product = productsMap[productName];
+          if (existingCustomer === "YES" && prodAgreementType === "") {
+            if (planType === "Facility") product.facility.issued += quantity;
+            else if (planType === "Sale") product.sale.issued += quantity;
+          } else {
+            if (planType === "Facility") {
+              if (isNewOrExtra) product.facility.issued += quantity;
+              else if (prodAgreementType === "LOST") product.facility.issued -= quantity;
+              else if (prodAgreementType === "RETURN" || prodAgreementType === "CANCEL") product.facility.return += quantity;
+            } else if (planType === "Sale") {
+              if (isNewOrExtra) product.sale.issued += quantity;
+              else if (prodAgreementType === "LOST") product.sale.issued -= quantity;
+              else if (prodAgreementType === "RETURN" || prodAgreementType === "CANCEL") product.sale.return += quantity;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const depositNet = depositIssuedCount - depositReturnCount;
+  const facilityNet = facilityIssuedCount - facilityReturnCount;
+  const fiveGallon = Math.trunc(depositNet + facilityNet);
+
+  const accessories = {};
+  for (const [key, product] of Object.entries(productsMap)) {
+    const facNet = product.facility.issued - (product.facility.return - product.facility_inhand);
+    const saleNet = product.sale.issued - (product.sale.return - product.sale_inhand);
+    const totalCount = Math.trunc(facNet + saleNet);
+    if (totalCount > 0) {
+      accessories[key] = totalCount;
+    }
+  }
+
+  return { fiveGallon, mfoc, foc, accessories };
+}
+
+/**
+ * Batch-enriches export rows with in-hand products from CUSTOMERS, PRODUCTS, and SERVICE_AGREEMENTS.
+ */
+async function enrichInHandProductsForExport(items, logTag = "EXCEL") {
+  const inHandByCustomer = new Map();
+  const accessoryNamesSet = new Set();
+
+  try {
+    const { db } = require("./firebase");
+    if (db) {
+      // 0. Fetch master Accessories list from PRODUCTS
+      const productsSnap = await db
+        .collection("PRODUCTS")
+        .where("PRODUCT_CATEGORY_NAME", "==", "Accessories")
+        .get();
+      productsSnap.forEach((doc) => {
+        const pData = doc.data();
+        const pName = String(pData.PRODUCT_NAME || pData.NAME || "").trim();
+        if (pName && pName !== "Tissue (5pcs)") {
+          accessoryNamesSet.add(pName);
+        }
+      });
+
+      if (items.length > 0) {
+        const customerDocsMap = {};
+        const agreementsByCustomer = {};
+
+        const lookupIds = Array.from(
+          new Set(
+            items
+              .map((c) => String(c.CUSTOMER_ID || c.customerId || c.CUSTOMER_CODE || c.customerCode || "").trim())
+              .filter(Boolean)
+          )
+        );
+
+        // 1. Batch fetch CUSTOMERS docs (chunks of 500)
+        for (let i = 0; i < lookupIds.length; i += 500) {
+          const refs = lookupIds.slice(i, i + 500).map((id) => db.collection("CUSTOMERS").doc(id));
+          const snaps = await db.getAll(...refs);
+          for (const snap of snaps) {
+            if (snap.exists) customerDocsMap[snap.id] = snap.data();
+          }
+        }
+
+        // 2. Batch fetch SERVICE_AGREEMENTS docs (chunks of 30, waves of 10)
+        const idChunks = [];
+        for (let i = 0; i < lookupIds.length; i += 30) {
+          idChunks.push(lookupIds.slice(i, i + 30));
+        }
+        for (let w = 0; w < idChunks.length; w += 10) {
+          const wave = idChunks.slice(w, w + 10);
+          await Promise.all(
+            wave.map(async (chunk) => {
+              const snap = await db
+                .collection("SERVICE_AGREEMENTS")
+                .where("CUSTOMER_ID", "in", chunk)
+                .get();
+              snap.forEach((doc) => {
+                const data = doc.data();
+                const cid = String(data.CUSTOMER_ID || "").trim();
+                if (cid) {
+                  if (!agreementsByCustomer[cid]) agreementsByCustomer[cid] = [];
+                  agreementsByCustomer[cid].push(data);
+                }
+              });
+            })
+          );
+        }
+
+        // 3. Compute Five Gallon, MFOC, FOC, and Accessories per customer
+        for (const c of items) {
+          const docId = String(c.CUSTOMER_ID || c.customerId || c.CUSTOMER_CODE || c.customerCode || "").trim();
+          if (!docId || inHandByCustomer.has(docId)) continue;
+          const custData = customerDocsMap[docId] || null;
+          const agreements = agreementsByCustomer[docId] || agreementsByCustomer[String(c.CUSTOMER_ID || "").trim()] || [];
+          const computed = computeInHandFromCustomerAndAgreements(custData, agreements, c);
+          for (const accName of Object.keys(computed.accessories)) {
+            if (accName && accName !== "Tissue (5pcs)") {
+              accessoryNamesSet.add(accName);
+            }
+          }
+          inHandByCustomer.set(docId, computed);
+        }
+      }
+    }
+  } catch (errEnrich) {
+    console.error(`⚠️ [${logTag}] Error enriching inhand products from Firestore:`, errEnrich.message);
+  }
+
+  const accessoryColumns = Array.from(accessoryNamesSet).sort((a, b) => a.localeCompare(b));
+  return { inHandByCustomer, accessoryColumns };
+}
+
 const server =
   // =========================================================================
   // SERVICE AGREEMENTS BIGQUERY EXCEL EXPORT (Streaming)
@@ -3827,9 +4096,23 @@ const server =
       console.log(`📝 [SA EXCEL] product columns collected (+${Date.now() - tBuild}ms)`);
 
       const agrTypeUpper = String(serviceAgreementType || "").trim().toUpperCase();
+      const isExtra = agrTypeUpper === "EXTRA";
       const isCancel = agrTypeUpper === "CANCEL" || agrTypeUpper === "CANCELLED";
       const isLost = agrTypeUpper === "LOST";
       const isReturn = agrTypeUpper === "RETURN";
+      const includeInHandProducts = isExtra || isLost || isReturn;
+
+      let inHandByCustomer = new Map();
+      let accessoryColumns = [];
+      if (includeInHandProducts) {
+        ({ inHandByCustomer, accessoryColumns } = await enrichInHandProductsForExport(
+          exportData,
+          "SA EXCEL"
+        ));
+      }
+      const inHandHeaders = includeInHandProducts
+        ? ["Five Gallon", "MFOC", "FOC", ...accessoryColumns]
+        : [];
 
       const headers = [
         "Sl",
@@ -3861,6 +4144,7 @@ const server =
       const allHeaderLabels = [
         ...headers,
         ...dynamicProductColumns,
+        ...inHandHeaders,
         ...(isCancel ? ["Remarks"] : []),
       ];
       const totalCols = allHeaderLabels.length;
@@ -3946,8 +4230,29 @@ const server =
         }
 
         const productCells = dynamicProductColumns.map((name) => productQtyMap[name] ?? "");
+        const inHandCells = includeInHandProducts
+          ? (() => {
+              const docKey = String(
+                item.CUSTOMER_ID || item.customerId || item.CUSTOMER_CODE || item.customerCode || ""
+              ).trim();
+              const inHand = inHandByCustomer.get(docKey) || {
+                fiveGallon: 0,
+                mfoc: Math.trunc(parseNumSafe(item.APPROVED_MARKETING_FOC_BOTTLES)),
+                foc: Math.trunc(parseNumSafe(item.APPROVED_FOC_BOTTLES)),
+                accessories: {},
+              };
+              return [
+                String(inHand.fiveGallon || 0),
+                String(inHand.mfoc || 0),
+                String(inHand.foc || 0),
+                ...accessoryColumns.map((accName) =>
+                  String((inHand.accessories && inHand.accessories[accName]) || 0)
+                ),
+              ];
+            })()
+          : [];
         const cancelRemarkCell = isCancel ? [pickStr(item, ["remark", "REMARKS", "remarks", "CANCELLED_REMARKS"])] : [];
-        return [...rowData, ...productCells, ...cancelRemarkCell];
+        return [...rowData, ...productCells, ...inHandCells, ...cancelRemarkCell];
       });
       console.log(`📝 [SA EXCEL] rows built: ${rows.length} (+${Date.now() - tBuild}ms)`);
 
@@ -6373,264 +6678,11 @@ app.get("/api/admin/existing-customers-bigquery/excel", async (req, res) => {
     const excelDataList = result.data || [];
     console.log(`📊 [EC EXCEL] data rows: ${excelDataList.length}`);
 
-    // Enrich Inhand Products from CUSTOMERS + SERVICE_AGREEMENTS (mirrors Flutter _enrichCustomersInHandProductsFromAgreements)
-    const parseNumSafe = (val) => {
-      if (val === null || val === undefined) return 0;
-      if (typeof val === "number") return Number.isFinite(val) ? val : 0;
-      const n = Number(val);
-      return Number.isFinite(n) ? n : 0;
-    };
-
-    const computeInHandFromCustomerAndAgreements = (custData, agreementDocs, fallbackRow = null) => {
-      let approvedFoc = 0;
-      let approvedMfoc = 0;
-
-      if (custData) {
-        if (
-          custData.DSR_STATUS === "DSR_CLEARED" ||
-          custData.DSR_CLEARED === "YES" ||
-          custData.DSR_CLEARED === true
-        ) {
-          return { fiveGallon: 0, mfoc: 0, foc: 0, accessories: {} };
-        }
-        approvedFoc = parseNumSafe(
-          custData.APPROVED_FOC_BOTTLES ?? custData.NUMBER_OF_FOC_BOTTLES
-        );
-        approvedMfoc = parseNumSafe(
-          custData.APPROVED_MARKETING_FOC_BOTTLES ??
-            custData.NUMBER_OF_MARKETING_FOC_BOTTLES
-        );
-      } else if (fallbackRow) {
-        approvedFoc = parseNumSafe(
-          fallbackRow.APPROVED_FOC_BOTTLES ?? fallbackRow.NUMBER_OF_FOC_BOTTLES
-        );
-        approvedMfoc = parseNumSafe(
-          fallbackRow.APPROVED_MARKETING_FOC_BOTTLES ??
-            fallbackRow.NUMBER_OF_MARKETING_FOC_BOTTLES
-        );
-      }
-
-      const mfoc = Math.trunc(approvedMfoc);
-      const foc = Math.trunc(approvedFoc);
-
-      if (!agreementDocs || agreementDocs.length === 0) {
-        return { fiveGallon: 0, mfoc, foc, accessories: {} };
-      }
-
-      let depositIssuedCount = 0;
-      let depositReturnCount = 0;
-      let facilityIssuedCount = 0;
-      let facilityReturnCount = 0;
-      const productsMap = {};
-
-      for (const map of agreementDocs) {
-        const agreementType = String(map.AGREEMENT_TYPE || "");
-        const existingCustomer = String(map.EXISTING_CUSTOMER || "");
-        const isNewOrExtra = agreementType === "NEW" || agreementType === "EXTRA";
-
-        if (map.FIVE_GALLON_BOTTLE && typeof map.FIVE_GALLON_BOTTLE === "object") {
-          const bottleData = map.FIVE_GALLON_BOTTLE;
-          const deposit = parseNumSafe(bottleData.DEPOSIT);
-          const facility = parseNumSafe(bottleData.FACILITY);
-
-          if (existingCustomer === "YES" && agreementType === "") {
-            depositIssuedCount += deposit;
-            facilityIssuedCount += facility;
-          } else if (isNewOrExtra) {
-            depositIssuedCount += deposit;
-            facilityIssuedCount += facility;
-          } else if (agreementType === "LOST") {
-            depositIssuedCount -= deposit;
-            facilityIssuedCount -= facility;
-          } else if (agreementType === "RETURN" || agreementType === "CANCEL") {
-            depositReturnCount += deposit;
-            facilityReturnCount += facility;
-          }
-        }
-
-        if (map.PRODUCTS && typeof map.PRODUCTS === "object") {
-          for (const productData of Object.values(map.PRODUCTS)) {
-            if (!productData || typeof productData !== "object") continue;
-
-            const prodAgreementType = String(productData.AGREEMENT_TYPE || "");
-            const inHandProductId = String(productData.INHAND_PRODUCT_ID || "");
-            const quantity = parseNumSafe(productData.QUANTITY);
-            const planType = String(productData.PLAN || "");
-
-            if (prodAgreementType === "RETURN" && inHandProductId !== "") {
-              let originalKey = "";
-              for (const [k, prod] of Object.entries(productsMap)) {
-                if ((prod.product_id || "") === inHandProductId) {
-                  originalKey = k;
-                  break;
-                }
-              }
-              if (originalKey === "") {
-                for (const [k, prod] of Object.entries(productsMap)) {
-                  const lowerName = String(prod.name || "").toLowerCase();
-                  if (
-                    lowerName.includes("fresh hot") ||
-                    lowerName.includes("cool dispenser")
-                  ) {
-                    originalKey = k;
-                    break;
-                  }
-                }
-              }
-              if (originalKey !== "") {
-                const orig = productsMap[originalKey];
-                if (orig.facility.issued > 0) {
-                  orig.facility.issued -= quantity;
-                  orig.facility.return += quantity;
-                  orig.facility_inhand += quantity;
-                } else if (orig.sale.issued > 0) {
-                  orig.sale.issued -= quantity;
-                  orig.sale.return += quantity;
-                  orig.sale_inhand += quantity;
-                }
-              }
-              continue;
-            }
-
-            const category = String(productData.CATEGORY || "").trim();
-            const productName = String(productData.NAME || "").trim();
-            if (
-              category.toLowerCase() === "accessories" &&
-              productName !== "" &&
-              productName !== "Tissue (5pcs)"
-            ) {
-              if (!productsMap[productName]) {
-                productsMap[productName] = {
-                  name: productName,
-                  product_id: String(productData.PRODUCT_ID || ""),
-                  facility: { issued: 0, return: 0 },
-                  sale: { issued: 0, return: 0 },
-                  facility_inhand: 0,
-                  sale_inhand: 0,
-                };
-              }
-              const product = productsMap[productName];
-              if (existingCustomer === "YES" && prodAgreementType === "") {
-                if (planType === "Facility") product.facility.issued += quantity;
-                else if (planType === "Sale") product.sale.issued += quantity;
-              } else {
-                if (planType === "Facility") {
-                  if (isNewOrExtra) product.facility.issued += quantity;
-                  else if (prodAgreementType === "LOST") product.facility.issued -= quantity;
-                  else if (prodAgreementType === "RETURN" || prodAgreementType === "CANCEL") product.facility.return += quantity;
-                } else if (planType === "Sale") {
-                  if (isNewOrExtra) product.sale.issued += quantity;
-                  else if (prodAgreementType === "LOST") product.sale.issued -= quantity;
-                  else if (prodAgreementType === "RETURN" || prodAgreementType === "CANCEL") product.sale.return += quantity;
-                }
-              }
-            }
-          }
-        }
-      }
-
-      const depositNet = depositIssuedCount - depositReturnCount;
-      const facilityNet = facilityIssuedCount - facilityReturnCount;
-      const fiveGallon = Math.trunc(depositNet + facilityNet);
-
-      const accessories = {};
-      for (const [key, product] of Object.entries(productsMap)) {
-        const facNet = product.facility.issued - (product.facility.return - product.facility_inhand);
-        const saleNet = product.sale.issued - (product.sale.return - product.sale_inhand);
-        const totalCount = Math.trunc(facNet + saleNet);
-        if (totalCount > 0) {
-          accessories[key] = totalCount;
-        }
-      }
-
-      return { fiveGallon, mfoc, foc, accessories };
-    };
-
-    const inHandByCustomer = new Map();
-    const accessoryNamesSet = new Set();
-    try {
-      const { db } = require("./firebase");
-      if (db) {
-        // 0. Fetch master Accessories list from PRODUCTS
-        const productsSnap = await db
-          .collection("PRODUCTS")
-          .where("PRODUCT_CATEGORY_NAME", "==", "Accessories")
-          .get();
-        productsSnap.forEach((doc) => {
-          const pData = doc.data();
-          const pName = String(pData.PRODUCT_NAME || pData.NAME || "").trim();
-          if (pName && pName !== "Tissue (5pcs)") {
-            accessoryNamesSet.add(pName);
-          }
-        });
-
-        if (excelDataList.length > 0) {
-          const customerDocsMap = {};
-          const agreementsByCustomer = {};
-
-          const lookupIds = Array.from(
-            new Set(
-              excelDataList
-                .map((c) => String(c.CUSTOMER_ID || c.customerId || c.CUSTOMER_CODE || c.customerCode || "").trim())
-                .filter(Boolean)
-            )
-          );
-
-          // 1. Batch fetch CUSTOMERS docs (chunks of 500)
-          for (let i = 0; i < lookupIds.length; i += 500) {
-            const refs = lookupIds.slice(i, i + 500).map((id) => db.collection("CUSTOMERS").doc(id));
-            const snaps = await db.getAll(...refs);
-            for (const snap of snaps) {
-              if (snap.exists) customerDocsMap[snap.id] = snap.data();
-            }
-          }
-
-          // 2. Batch fetch SERVICE_AGREEMENTS docs (chunks of 30, waves of 10)
-          const idChunks = [];
-          for (let i = 0; i < lookupIds.length; i += 30) {
-            idChunks.push(lookupIds.slice(i, i + 30));
-          }
-          for (let w = 0; w < idChunks.length; w += 10) {
-            const wave = idChunks.slice(w, w + 10);
-            await Promise.all(
-              wave.map(async (chunk) => {
-                const snap = await db
-                  .collection("SERVICE_AGREEMENTS")
-                  .where("CUSTOMER_ID", "in", chunk)
-                  .get();
-                snap.forEach((doc) => {
-                  const data = doc.data();
-                  const cid = String(data.CUSTOMER_ID || "").trim();
-                  if (cid) {
-                    if (!agreementsByCustomer[cid]) agreementsByCustomer[cid] = [];
-                    agreementsByCustomer[cid].push(data);
-                  }
-                });
-              })
-            );
-          }
-
-          // 3. Compute Five Gallon, MFOC, FOC, and Accessories per customer
-          for (const c of excelDataList) {
-            const docId = String(c.CUSTOMER_ID || c.customerId || c.CUSTOMER_CODE || c.customerCode || "").trim();
-            if (!docId) continue;
-            const custData = customerDocsMap[docId] || null;
-            const agreements = agreementsByCustomer[docId] || agreementsByCustomer[String(c.CUSTOMER_ID || "").trim()] || [];
-            const computed = computeInHandFromCustomerAndAgreements(custData, agreements, c);
-            for (const accName of Object.keys(computed.accessories)) {
-              if (accName && accName !== "Tissue (5pcs)") {
-                accessoryNamesSet.add(accName);
-              }
-            }
-            inHandByCustomer.set(docId, computed);
-          }
-        }
-      }
-    } catch (errEnrich) {
-      console.error("⚠️ [EC EXCEL] Error enriching inhand products from Firestore:", errEnrich.message);
-    }
-
-    const accessoryColumns = Array.from(accessoryNamesSet).sort((a, b) => a.localeCompare(b));
+    // Enrich Inhand Products from CUSTOMERS + SERVICE_AGREEMENTS
+    const { inHandByCustomer, accessoryColumns } = await enrichInHandProductsForExport(
+      excelDataList,
+      "EC EXCEL"
+    );
 
     const tBuild = Date.now();
 
