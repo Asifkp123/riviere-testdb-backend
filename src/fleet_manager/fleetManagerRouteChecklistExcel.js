@@ -283,6 +283,8 @@ async function generateRouteChecklistExcel(req, res) {
     const selectedDate = params.selectedDate || params.date || "";
     const selectedStatusTab = params.selectedStatusTab || params.statusTab || "All";
     const searchQuery = params.searchQuery || params.search || "";
+    const isExtraCommentsOnly =
+      String(selectedStatusTab || "").trim().toLowerCase() === "extra comments";
 
     const effectiveRegion =
       selectedRegion && selectedRegion.toLowerCase() !== "all"
@@ -294,28 +296,31 @@ async function generateRouteChecklistExcel(req, res) {
     const dateBounds = parseDateBoundsUae(selectedDate);
 
     // 1. Fetch master checklist items from FLEET_CHECKLIST_ITEMS (sorted by SORT_ORDER)
+    //    Skipped for "Extra Comments" tab since only the Extra Comments column is exported.
     const masterItems = [];
-    try {
-      const masterSnap = await db.collection("FLEET_CHECKLIST_ITEMS").get();
-      masterSnap.forEach((doc) => {
-        const d = doc.data() || {};
-        const title = String(d.TITLE || d.title || "").trim();
-        const itemId = String(d.ITEM_ID || d.itemId || doc.id).trim();
-        const sortOrder =
-          Number(d.SORT_ORDER ?? d.sortOrder ?? Number.MAX_SAFE_INTEGER) || 0;
-        if (title) {
-          masterItems.push({ title, itemId: itemId || null, sortOrder });
-        }
-      });
-      masterItems.sort((a, b) => {
-        if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
-        return a.title.localeCompare(b.title);
-      });
-    } catch (masterErr) {
-      console.warn(
-        "⚠️ [FLEET EXCEL] Could not query FLEET_CHECKLIST_ITEMS:",
-        masterErr.message
-      );
+    if (!isExtraCommentsOnly) {
+      try {
+        const masterSnap = await db.collection("FLEET_CHECKLIST_ITEMS").get();
+        masterSnap.forEach((doc) => {
+          const d = doc.data() || {};
+          const title = String(d.TITLE || d.title || "").trim();
+          const itemId = String(d.ITEM_ID || d.itemId || doc.id).trim();
+          const sortOrder =
+            Number(d.SORT_ORDER ?? d.sortOrder ?? Number.MAX_SAFE_INTEGER) || 0;
+          if (title) {
+            masterItems.push({ title, itemId: itemId || null, sortOrder });
+          }
+        });
+        masterItems.sort((a, b) => {
+          if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+          return a.title.localeCompare(b.title);
+        });
+      } catch (masterErr) {
+        console.warn(
+          "⚠️ [FLEET EXCEL] Could not query FLEET_CHECKLIST_ITEMS:",
+          masterErr.message
+        );
+      }
     }
 
     const checklistColumns = masterItems.map(({ title, itemId }) => ({
@@ -360,16 +365,21 @@ async function generateRouteChecklistExcel(req, res) {
       { header: "Inspection Status", width: 18 },
     ];
 
-    const allColumnDefs = [
-      ...basicHeaders,
-      ...checklistColumns.map((c) => {
-        const shortHeader = shortenChecklistTitle(c.title);
-        return {
-          header: shortHeader,
-          width: Math.max(shortHeader.length + 4, 12),
-        };
-      }),
-    ];
+    const allColumnDefs = isExtraCommentsOnly
+      ? [
+          ...basicHeaders,
+          { header: "Extra Comments", width: 40 },
+        ]
+      : [
+          ...basicHeaders,
+          ...checklistColumns.map((c) => {
+            const shortHeader = shortenChecklistTitle(c.title);
+            return {
+              header: shortHeader,
+              width: Math.max(shortHeader.length + 4, 12),
+            };
+          }),
+        ];
 
     sheet.columns = allColumnDefs.map((col) => ({
       width: col.width,
@@ -476,9 +486,11 @@ async function generateRouteChecklistExcel(req, res) {
         const passedCount = parseInt(data.PASSED_COUNT ?? 0, 10) || 0;
         const failedCount = parseInt(data.FAILED_COUNT ?? 0, 10) || 0;
 
-        const checklistValues = checklistColumns.map((col) =>
-          resolveChecklistStatus(statusRaw, checkItems, col)
-        );
+        const trailingValues = isExtraCommentsOnly
+          ? [String(data.EXTRA_COMMENTS || "").trim() || "-"]
+          : checklistColumns.map((col) =>
+              resolveChecklistStatus(statusRaw, checkItems, col)
+            );
 
         const rowValues = [
           rowIndex + 1,
@@ -492,7 +504,7 @@ async function generateRouteChecklistExcel(req, res) {
           passedCount,
           failedCount,
           statusRaw,
-          ...checklistValues,
+          ...trailingValues,
         ];
 
         const excelRow = sheet.addRow(rowValues);
@@ -527,6 +539,17 @@ async function generateRouteChecklistExcel(req, res) {
               };
               cell.alignment = { vertical: "middle", horizontal: "left" };
             }
+          } else if (isExtraCommentsOnly) {
+            cell.font = {
+              name: "Arial",
+              size: 10,
+              color: { argb: "FF333333" },
+            };
+            cell.alignment = {
+              vertical: "middle",
+              horizontal: "left",
+              wrapText: true,
+            };
           } else {
             const valStr = String(rowValues[col - 1] || "").trim();
             const lowerVal = valStr.toLowerCase();
