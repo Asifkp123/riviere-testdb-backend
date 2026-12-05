@@ -3907,8 +3907,8 @@ const server =
           ...(isLost ? [pickStr(item, ["remark", "REMARKS", "remarks", "CANCELLED_REMARKS"])] : []),
           pickStr(item, ["ADDED_BY_NAME", "addedByName", "salesManName"]),
           pickStr(item, ["ADDED_ADMIN_TYPE", "addedByType", "staffType"]),
-          pickStr(item, ["REFERAL_BY_NAME", "referalByName", "REFERRAL_BY_NAME", "referralByName"]),
-          pickStr(item, ["REFERAL_BY_STAFF_TYPE", "referalByStaffType", "REFERRAL_BY_STAFF_TYPE", "referralByStaffType"]),
+          pickStr(item, ["REFERAL_BY_NAME", "referalByName", "REFERRAL_BY_NAME", "referralByName","ADDED_BY_NAME"]),
+          pickStr(item, ["REFERAL_BY_STAFF_TYPE", "referalByStaffType", "REFERRAL_BY_STAFF_TYPE", "referralByStaffType", "ADDED_ADMIN_TYPE"]),
           pickStr(item, ["CUSTOMER_CATEGORY", "customerCategory", "customerType"]),
           determinedCustType,
           pickStr(item, ["CUSTOMER_NAME", "customerName"]),
@@ -5025,8 +5025,8 @@ app.get("/api/admin/customer-consumption-report-bigquery/excel", async (req, res
       const staffTypeVal = pickStr(c, ["ADDED_BY_DESIGNATION", "ADDED_ADMIN_TYPE", "addedByDesignation", "addedAdminType"]);
       const staffNameVal = pickStr(c, ["ADDED_BY_NAME", "addedByName"]);
 
-      const addedByStaffTypeVal = pickStr(c, ["REFERAL_BY_STAFF_TYPE", "referalByStaffType", "REFERRAL_BY_STAFF_TYPE", "referralByStaffType"]) || "-";
-      const addedByStaffNameVal = pickStr(c, ["REFERAL_BY_NAME", "referalByName", "REFERRAL_BY_NAME", "referralByName"]) || "-";
+      const addedByStaffTypeVal = pickStr(c, ["REFERAL_BY_STAFF_TYPE", "referalByStaffType", "REFERRAL_BY_STAFF_TYPE", "referralByStaffType", "ADDED_ADMIN_TYPE"]) || "-";
+      const addedByStaffNameVal = pickStr(c, ["REFERAL_BY_NAME", "referalByName", "REFERRAL_BY_NAME", "referralByName","ADDED_BY_NAME"]) || "-";
 
       const fixedRowData = [
         String(idx + 1),                                                   // 1. Sl
