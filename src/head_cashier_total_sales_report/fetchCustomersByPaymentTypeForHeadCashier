@@ -583,6 +583,15 @@ async function fetchCustomersByPaymentTypeForHeadCashier({
 
         if (!isValidService) continue;
 
+        const servicePaymentTypes = Array.isArray(data.PAYMENT_TYPE) ? data.PAYMENT_TYPE : [];
+        const isCancelAllowed =
+            agreementType === "CANCEL" &&
+            fromWhere !== "LOST" &&
+            fromWhere !== "ONLINE" &&
+            (fromWhere !== "CARD" ||
+                toDouble(data.CARD || 0) > 0 ||
+                servicePaymentTypes.includes("CARD"));
+
         const productsList = [];
 
         // FOC BOTTLES
@@ -643,7 +652,7 @@ async function fetchCustomersByPaymentTypeForHeadCashier({
                 }
             }
 
-            if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
+            if (isCancelAllowed) {
                 if (depositCount > 0) {
                     productsList.push({
                         productName: "Five Gallon Deposit(cancel)",
@@ -731,7 +740,7 @@ async function fetchCustomersByPaymentTypeForHeadCashier({
             timeVal = new Date().toISOString();
         }
 
-       if (agreementType === "CANCEL" && fromWhere !== "LOST" && fromWhere !== "ONLINE") {
+       if (isCancelAllowed) {
             customersByPaymentTypeList.push({
                 "customer name": data.CUSTOMER_NAME || "",
                 route: data.ROUTE_NUMBER || "",
