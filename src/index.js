@@ -243,6 +243,9 @@ const fetchServiceAgreementsForSalesMan = require("./salesMan/fetchServiceAgreem
 const decrementInStockBigquery = require("./decrementInStockBigquery");
 const couponSaleStockModule = require("./CouponNewLogic/couponSaleStock");
 const updateFiveGallonStockBigquery = require("./updateFiveGallonStockBigquery");
+const { fetchAllTabsCountBigQuery } = require("./sales_manager/fetchAllTabsCountBigQuery");
+const { fetchProductSalesReportBigQuery } = require("./sales_manager/fetchProductSalesReportBigQuery");
+const { fetchTotalProductSalesAmountBigQuery } = require("./sales_manager/fetchTotalProductSalesAmountBigQuery");
 console.log("couponSaleStock module keys:", Object.keys(couponSaleStockModule));
 const couponSaleStock =
   typeof couponSaleStockModule === "function"
@@ -334,12 +337,32 @@ app.get("/api/today-delivery-overview", async (req, res) => {
 
 app.get("/api/today-delivery-overview-bigquery", async (req, res) => {
   try {
-    const { regionId, startDate, endDate } = req.query;
+    const {
+      regionId,
+      startDate,
+      endDate,
+      startMillis,
+      endMillis,
+      startDateStr,
+      endDateStr,
+      startOfDay,
+      endOfDay,
+      today,
+    } = req.query;
 
     const data = await todayDeliveryOverviewBigQuery(
       regionId,
       startDate,
-      endDate
+      endDate,
+      {
+        startMillis,
+        endMillis,
+        startDateStr,
+        endDateStr,
+        startOfDay,
+        endOfDay,
+        today,
+      }
     );
 
     res.status(200).json({
@@ -401,6 +424,83 @@ app.get("/api/today-delivery-overview-gm-bigquery", async (req, res) => {
       success: false,
       message: error.message,
     });
+  }
+});
+
+app.get("/api/today-delivery-count-progress-bigquery", async (req, res) => {
+  try {
+    const {
+      regionId,
+      startDate,
+      endDate,
+      startMillis,
+      endMillis,
+      startDateStr,
+      endDateStr,
+      startOfDay,
+      endOfDay,
+      today,
+      forceRefresh,
+    } = req.query;
+
+    const data = await todayDeliveryOverviewBigQuery(
+      regionId,
+      startDate,
+      endDate,
+      {
+        startMillis,
+        endMillis,
+        startDateStr,
+        endDateStr,
+        startOfDay,
+        endOfDay,
+        today,
+        forceRefresh: forceRefresh === "true" || forceRefresh === true,
+        includeRouteProgress: true,
+      }
+    );
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Error in /api/today-delivery-count-progress-bigquery:", error.message);
+
+    res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  }
+});
+
+app.get("/api/sales-manager/all-tabs-count-bigquery", async (req, res) => {
+  try {
+    const data = await fetchAllTabsCountBigQuery(req.query);
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    console.error("Error in /api/sales-manager/all-tabs-count-bigquery:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+app.get("/api/sales-manager/product-sales-report-bigquery", async (req, res) => {
+  try {
+    const data = await fetchProductSalesReportBigQuery(req.query);
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    console.error("Error in /api/sales-manager/product-sales-report-bigquery:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+app.get("/api/sales-manager/total-product-sales-amount-bigquery", async (req, res) => {
+  try {
+    const data = await fetchTotalProductSalesAmountBigQuery(req.query);
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    console.error("Error in /api/sales-manager/total-product-sales-amount-bigquery:", error);
+    res.status(500).json({ success: false, message: error.message });
   }
 });
 
