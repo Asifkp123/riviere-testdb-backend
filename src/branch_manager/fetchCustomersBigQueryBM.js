@@ -1,8 +1,8 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 const { db } = require("../firebase");
 
 // Clean, fully-featured, 100% real-time hybrid search view:
-const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customers_search_live`";
+const VIEW_REF = bqTable("CUSTOMERS", "customers_search_live");
 
 // In-memory LRU cache for search results (TTL: 60 seconds)
 const searchCache = new Map();

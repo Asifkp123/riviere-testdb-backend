@@ -1,8 +1,7 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
-const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
 // Use the high-performance clustered hybrid live view
-const T_CUSTOMERS = `\`${BQ_PROJECT}.CUSTOMERS.reactive_customers_search_live\``;
+const T_CUSTOMERS = bqTable("CUSTOMERS", "reactive_customers_search_live");
 
 // In-memory LRU cache for Re-Active Customer Report results (TTL: 60 seconds)
 const reActiveCache = new Map();

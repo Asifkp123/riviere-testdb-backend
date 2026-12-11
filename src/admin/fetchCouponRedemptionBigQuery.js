@@ -1,4 +1,4 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 const ExcelJS = require("exceljs");
 
 function pad2(n) {
@@ -44,8 +44,7 @@ function formatDate(val) {
   return `${day}-${month}-${year}`;
 }
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_BILLS = `\`${BQ_PROJECT}.BILLS.bills_search_live\``;
+const T_BILLS = bqTable("BILLS", "bills_search_live");
 
 // In-memory LRU cache for Coupon Redemption Report (TTL: 60 seconds)
 const couponRedemptionCache = new Map();

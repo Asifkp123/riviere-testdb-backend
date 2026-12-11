@@ -1,4 +1,4 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 const { getStaffCount } = require("./fetchAllSalesCountAndAmountsBigQuery");
 
 function toDouble(v) {
@@ -28,12 +28,11 @@ function parseDateString(dateStr) {
  * E.g., if using Firebase extensions, dataset might be 'firestore_export'
  * and table might be 'BILLS_raw_latest' or 'BILLS_schema_latest'.
  */
-const BQ_PROJECT = "riviere-a1ff4";
 // Use the high-performance partitioned & clustered hybrid live views
-const T_BILLS = `\`${BQ_PROJECT}.BILLS.bills_search_live\``;
-const T_SERVICE = `\`${BQ_PROJECT}.SERVICE_AGREEMENTS.service_agreements_search_live\``;
-const T_SETTLEMENT = `\`${BQ_PROJECT}.CASHIER_SETTLEMENT.CASHIER_SETTLEMENT_raw_changelog\``;
-const T_SHORTAGE = `\`${BQ_PROJECT}.SHORTAGE_OR_EXCESS.SHORTAGE_OR_EXCESS_raw_changelog\``;
+const T_BILLS = bqTable("BILLS", "bills_search_live");
+const T_SERVICE = bqTable("SERVICE_AGREEMENTS", "service_agreements_search_live");
+const T_SETTLEMENT = bqTable("CASHIER_SETTLEMENT", "CASHIER_SETTLEMENT_raw_changelog");
+const T_SHORTAGE = bqTable("SHORTAGE_OR_EXCESS", "SHORTAGE_OR_EXCESS_raw_changelog");
 
 // In-memory LRU cache for Region-Wise Sales Count and Amounts (TTL: 60 seconds)
 const regionSalesCache = new Map();

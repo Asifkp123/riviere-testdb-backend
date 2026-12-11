@@ -55,11 +55,11 @@ const scheduledTask = cron.schedule(CRON_SCHEDULE, () => {
   timezone: TIMEZONE
 });
 
-const { bigquery } = require("../bigquery");
+const { bigquery, bqDataset } = require("../bigquery");
 
 async function checkAndCatchUpIfStale() {
   try {
-    const [view] = await bigquery.dataset("CUSTOMERS").table("customers_search_live").getMetadata();
+    const [view] = await bigquery.dataset(bqDataset("CUSTOMERS")).table("customers_search_live").getMetadata();
     const viewQuery = view.view?.query || "";
     const match = viewQuery.match(/timestamp\s*>=\s*TIMESTAMP\s*['"]([^'"]+)['"]/i);
     if (match && match[1]) {

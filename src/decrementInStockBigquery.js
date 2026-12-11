@@ -1,18 +1,14 @@
 const admin = require("./firebase");
 const db = admin.firestore();
 
-const { BigQuery } = require("@google-cloud/bigquery");
-const bigquery = new BigQuery();
-
-const BQ_PROJECT = "riviere-a1ff4";
-const T = (dataset, table) => `\`${BQ_PROJECT}.${dataset}.${table}\``;
-
+const { bigquery, bqTable } = require("./bigquery");
+const T = bqTable;
 // true  = only read + calculate + log. NO write to STOCKS_PRODUCTS / Firestore.
 // false = same writes as original code.
 const DRY_RUN = false;
 
 // !! Staff coupon-stock collection (Firestore -> BigQuery extension table: coupon_stocks_raw_changelog).
-// !! CHECK the dataset name in BigQuery Explorer: riviere-a1ff4.COUPON_STOCKS.coupon_stocks_raw_changelog
+// !! CHECK the dataset name in BigQuery Explorer: COUPON_STOCKS.coupon_stocks_raw_changelog
 const COUPON_DATASET = "COUPON_STOCKS";
 
 // REAL tables. STOCK_TRANSFER / BILLS / MARK_DAMAGE are partitioned by DATE(timestamp).

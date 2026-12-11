@@ -1,4 +1,4 @@
-const { bigquery } = require("../src/bigquery");
+const { bigquery, bqDataset, bqTable } = require("../src/bigquery");
 
 async function refreshPriceRequestSnapshot() {
   console.log("🚀 Starting Price Request (Water & Pet Bottle) Snapshot Refresh...");
@@ -11,7 +11,7 @@ async function refreshPriceRequestSnapshot() {
   // =========================================================================
   console.log("\n📦 Step 1: Baking latest deduplicated Water Price Approvals into `water_price_snapshot`...");
   const waterSnapshotSql = `
-    CREATE OR REPLACE TABLE \`riviere-a1ff4.WATER_PRICE_DISCOUNT_APPROVALS.water_price_snapshot\`
+    CREATE OR REPLACE TABLE ${bqTable("WATER_PRICE_DISCOUNT_APPROVALS", "water_price_snapshot")}
     PARTITION BY added_date
     CLUSTER BY REGION, ROUTE_NUMBER, APPROVAL_STATUS, STAFF_TYPE
     AS
@@ -72,7 +72,7 @@ async function refreshPriceRequestSnapshot() {
         ) AS added_millis,
 
         ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) AS rn
-      FROM \`riviere-a1ff4.WATER_PRICE_DISCOUNT_APPROVALS.WATER_PRICE_DISCOUNT_APPROVALS_raw_changelog\`
+      FROM ${bqTable("WATER_PRICE_DISCOUNT_APPROVALS", "WATER_PRICE_DISCOUNT_APPROVALS_raw_changelog")}
       WHERE timestamp <= TIMESTAMP('${currentUtcTimestamp}')
     )
     SELECT * EXCEPT(rn)
@@ -82,14 +82,14 @@ async function refreshPriceRequestSnapshot() {
 
   const [j1] = await bigquery.createQueryJob({ query: waterSnapshotSql });
   await j1.getQueryResults();
-  const [meta1] = await bigquery.dataset("WATER_PRICE_DISCOUNT_APPROVALS").table("water_price_snapshot").getMetadata();
+  const [meta1] = await bigquery.dataset(bqDataset("WATER_PRICE_DISCOUNT_APPROVALS")).table("water_price_snapshot").getMetadata();
   console.log(`✅ water_price_snapshot created with ${meta1.numRows} verified active records!`);
 
   // Search Index for Water Price
   console.log("\n🔍 Step 2: Applying Search Index `water_price_search_idx`...");
   const waterIdxSql = `
     CREATE SEARCH INDEX IF NOT EXISTS water_price_search_idx
-    ON \`riviere-a1ff4.WATER_PRICE_DISCOUNT_APPROVALS.water_price_snapshot\`(
+    ON ${bqTable("WATER_PRICE_DISCOUNT_APPROVALS", "water_price_snapshot")}(
       CUSTOMER_NAME,
       CUSTOMER_PHONE,
       CUSTOMER_ID,
@@ -111,7 +111,7 @@ async function refreshPriceRequestSnapshot() {
   // Live View for Water Price
   console.log("\n🌐 Step 3: Updating `water_price_search_live` view with new cutoff timestamp...");
   const waterViewSql = `
-    CREATE OR REPLACE VIEW \`riviere-a1ff4.WATER_PRICE_DISCOUNT_APPROVALS.water_price_search_live\` AS
+    CREATE OR REPLACE VIEW ${bqTable("WATER_PRICE_DISCOUNT_APPROVALS", "water_price_search_live")} AS
     WITH recent_changelog_latest AS (
       SELECT
         SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
@@ -169,7 +169,7 @@ async function refreshPriceRequestSnapshot() {
         ) AS added_millis,
         2 AS priority,
         ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) AS rn
-      FROM \`riviere-a1ff4.WATER_PRICE_DISCOUNT_APPROVALS.WATER_PRICE_DISCOUNT_APPROVALS_raw_changelog\`
+      FROM ${bqTable("WATER_PRICE_DISCOUNT_APPROVALS", "WATER_PRICE_DISCOUNT_APPROVALS_raw_changelog")}
       WHERE _PARTITIONTIME >= TIMESTAMP_SUB(TIMESTAMP '${currentUtcTimestamp}', INTERVAL 1 HOUR)
         AND timestamp >= TIMESTAMP '${currentUtcTimestamp}'
     ),
@@ -178,7 +178,7 @@ async function refreshPriceRequestSnapshot() {
     ),
     base AS (
       SELECT *, 1 AS priority
-      FROM \`riviere-a1ff4.WATER_PRICE_DISCOUNT_APPROVALS.water_price_snapshot\`
+      FROM ${bqTable("WATER_PRICE_DISCOUNT_APPROVALS", "water_price_snapshot")}
     ),
     combined AS (
       SELECT * FROM base
@@ -200,7 +200,7 @@ async function refreshPriceRequestSnapshot() {
   // =========================================================================
   console.log("\n📦 Step 4: Baking latest deduplicated Pet Bottle Price Approvals into `petbottle_price_snapshot`...");
   const petSnapshotSql = `
-    CREATE OR REPLACE TABLE \`riviere-a1ff4.PETBOTTLE_PRICE_DISCOUNT_APPROVALS.petbottle_price_snapshot\`
+    CREATE OR REPLACE TABLE ${bqTable("PETBOTTLE_PRICE_DISCOUNT_APPROVALS", "petbottle_price_snapshot")}
     PARTITION BY added_date
     CLUSTER BY REGION, ROUTE_NUMBER, STAFF_TYPE, STAFF_NAME
     AS
@@ -254,7 +254,7 @@ async function refreshPriceRequestSnapshot() {
         ) AS added_millis,
 
         ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) AS rn
-      FROM \`riviere-a1ff4.PETBOTTLE_PRICE_DISCOUNT_APPROVALS.PETBOTTLE_PRICE_DISCOUNT_APPROVALS_raw_changelog\`
+      FROM ${bqTable("PETBOTTLE_PRICE_DISCOUNT_APPROVALS", "PETBOTTLE_PRICE_DISCOUNT_APPROVALS_raw_changelog")}
       WHERE timestamp <= TIMESTAMP('${currentUtcTimestamp}')
     )
     SELECT * EXCEPT(rn)
@@ -264,14 +264,14 @@ async function refreshPriceRequestSnapshot() {
 
   const [j3] = await bigquery.createQueryJob({ query: petSnapshotSql });
   await j3.getQueryResults();
-  const [meta2] = await bigquery.dataset("PETBOTTLE_PRICE_DISCOUNT_APPROVALS").table("petbottle_price_snapshot").getMetadata();
+  const [meta2] = await bigquery.dataset(bqDataset("PETBOTTLE_PRICE_DISCOUNT_APPROVALS")).table("petbottle_price_snapshot").getMetadata();
   console.log(`✅ petbottle_price_snapshot created with ${meta2.numRows} verified active records!`);
 
   // Search Index for Pet Bottle
   console.log("\n🔍 Step 5: Applying Search Index `petbottle_price_search_idx`...");
   const petIdxSql = `
     CREATE SEARCH INDEX IF NOT EXISTS petbottle_price_search_idx
-    ON \`riviere-a1ff4.PETBOTTLE_PRICE_DISCOUNT_APPROVALS.petbottle_price_snapshot\`(
+    ON ${bqTable("PETBOTTLE_PRICE_DISCOUNT_APPROVALS", "petbottle_price_snapshot")}(
       CUSTOMER_NAME,
       CUSTOMER_PHONE,
       CUSTOMER_ID,
@@ -293,7 +293,7 @@ async function refreshPriceRequestSnapshot() {
   // Live View for Pet Bottle
   console.log("\n🌐 Step 6: Updating `petbottle_price_search_live` view with new cutoff timestamp...");
   const petViewSql = `
-    CREATE OR REPLACE VIEW \`riviere-a1ff4.PETBOTTLE_PRICE_DISCOUNT_APPROVALS.petbottle_price_search_live\` AS
+    CREATE OR REPLACE VIEW ${bqTable("PETBOTTLE_PRICE_DISCOUNT_APPROVALS", "petbottle_price_search_live")} AS
     WITH recent_changelog_latest AS (
       SELECT
         SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
@@ -344,7 +344,7 @@ async function refreshPriceRequestSnapshot() {
         ) AS added_millis,
         2 AS priority,
         ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) AS rn
-      FROM \`riviere-a1ff4.PETBOTTLE_PRICE_DISCOUNT_APPROVALS.PETBOTTLE_PRICE_DISCOUNT_APPROVALS_raw_changelog\`
+      FROM ${bqTable("PETBOTTLE_PRICE_DISCOUNT_APPROVALS", "PETBOTTLE_PRICE_DISCOUNT_APPROVALS_raw_changelog")}
       WHERE _PARTITIONTIME >= TIMESTAMP_SUB(TIMESTAMP '${currentUtcTimestamp}', INTERVAL 1 HOUR)
         AND timestamp >= TIMESTAMP '${currentUtcTimestamp}'
     ),
@@ -353,7 +353,7 @@ async function refreshPriceRequestSnapshot() {
     ),
     base AS (
       SELECT *, 1 AS priority
-      FROM \`riviere-a1ff4.PETBOTTLE_PRICE_DISCOUNT_APPROVALS.petbottle_price_snapshot\`
+      FROM ${bqTable("PETBOTTLE_PRICE_DISCOUNT_APPROVALS", "petbottle_price_snapshot")}
     ),
     combined AS (
       SELECT * FROM base

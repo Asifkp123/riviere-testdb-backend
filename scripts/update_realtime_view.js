@@ -1,7 +1,7 @@
-const { bigquery } = require("../src/bigquery");
+const { bigquery, bqTable } = require("../src/bigquery");
 
 const viewSql = `
-CREATE OR REPLACE VIEW \`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_latest\` AS
+CREATE OR REPLACE VIEW ${bqTable("CUSTOMERS", "customer_realtime_raw_latest")} AS
 SELECT
   document_name,
   document_id,
@@ -122,7 +122,7 @@ FROM (
     ADDED_DATE_MILLIS,
     FIRST_VALUE(operation) OVER (PARTITION BY document_name ORDER BY timestamp DESC) = "DELETE" AS is_deleted,
     ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) AS row_num
-  FROM \`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_changelog\`
+  FROM ${bqTable("CUSTOMERS", "customer_realtime_raw_changelog")}
 )
 WHERE NOT is_deleted AND row_num = 1
 `;

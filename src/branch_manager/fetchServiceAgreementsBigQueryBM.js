@@ -1,4 +1,4 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 const { db } = require("../firebase");
 
 function pad2(n) {
@@ -18,9 +18,8 @@ function toInt(v, defaultVal = 0) {
     return Number.isFinite(n) ? n : defaultVal;
 }
 
-const BQ_PROJECT = "riviere-a1ff4";
 // Use the high-performance partitioned & clustered hybrid live view
-const T_SERVICE = `\`${BQ_PROJECT}.SERVICE_AGREEMENTS.service_agreements_search_live\``;
+const T_SERVICE = bqTable("SERVICE_AGREEMENTS", "service_agreements_search_live");
 
 // In-memory LRU cache for Service Agreements report results (TTL: 60 seconds)
 const agreementCache = new Map();

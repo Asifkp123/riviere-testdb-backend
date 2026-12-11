@@ -1,8 +1,7 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
-const BQ_PROJECT = "riviere-a1ff4";
 // Use the high-performance partitioned & clustered hybrid live view
-const T_BILLS = `\`${BQ_PROJECT}.BILLS.bills_search_live\``;
+const T_BILLS = bqTable("BILLS", "bills_search_live");
 
 function toDouble(v) {
     const n = Number(v);

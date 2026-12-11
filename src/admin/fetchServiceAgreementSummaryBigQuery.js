@@ -1,4 +1,4 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
 function pad2(n) {
     return n.toString().padStart(2, "0");
@@ -17,9 +17,8 @@ function toInt(v, defaultVal = 0) {
     return Number.isFinite(n) ? n : defaultVal;
 }
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_SERVICE = `\`${BQ_PROJECT}.SERVICE_AGREEMENTS.service_agreements_search_live\``;
-const T_CUSTOMERS = `\`${BQ_PROJECT}.CUSTOMERS.customers_search_live\``;
+const T_SERVICE = bqTable("SERVICE_AGREEMENTS", "service_agreements_search_live");
+const T_CUSTOMERS = bqTable("CUSTOMERS", "customers_search_live");
 
 // In-memory LRU cache for Service Agreement Summary report (TTL: 60 seconds)
 const summaryCache = new Map();

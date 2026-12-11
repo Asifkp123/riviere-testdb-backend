@@ -1,23 +1,4 @@
-const { BigQuery } = require("@google-cloud/bigquery");
-const path = require("path");
-const fs = require("fs");
-
-let bigquery;
-try {
-  const keyFilePath = path.join(__dirname, "../../serviceAccountKey.json");
-  const options = {
-    projectId: process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4",
-  };
-  if (fs.existsSync(keyFilePath)) {
-    options.keyFilename = keyFilePath;
-  }
-  bigquery = new BigQuery(options);
-} catch (err) {
-  console.error("Error initializing BigQuery client in fetchLocationsByRegionBigQuery:", err);
-}
-
-const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
-
+const { bigquery, bqTable } = require("../bigquery");
 /**
  * Endpoint handler to fetch locations by region via BigQuery.
  * Avoids reading high volume of documents from Firestore LOCATIONS collection.
@@ -42,7 +23,7 @@ async function fetchLocationsByRegionBigQuery(req, res) {
       });
     }
 
-    const tableRef = `\`${BQ_PROJECT}.LOCATIONS.LOCATIONS_raw_changelog\``;
+    const tableRef = bqTable("LOCATIONS", "LOCATIONS_raw_changelog");
 
     const sqlQuery = `
       WITH latest_locations AS (

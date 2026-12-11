@@ -1,9 +1,9 @@
-const { bigquery } = require("../src/bigquery");
+const { bigquery, bqTable } = require("../src/bigquery");
 
 async function setupStaffOptimized() {
   console.log("🚀 Step 1: Creating `staff_optimized_raw_changelog` table...");
   const createTableSql = `
-    CREATE TABLE IF NOT EXISTS \`riviere-a1ff4.STAFF_DETAILS.staff_optimized_raw_changelog\` (
+    CREATE TABLE IF NOT EXISTS ${bqTable("STAFF_DETAILS", "staff_optimized_raw_changelog")} (
       timestamp TIMESTAMP,
       event_id STRING,
       document_name STRING,
@@ -20,7 +20,7 @@ async function setupStaffOptimized() {
 
   console.log("🚀 Step 2: Checking existing row count in `staff_optimized_raw_changelog`...");
   const [countRes] = await bigquery.query({
-    query: "SELECT COUNT(1) AS cnt FROM `riviere-a1ff4.STAFF_DETAILS.staff_optimized_raw_changelog`"
+    query: `SELECT COUNT(1) AS cnt FROM ${bqTable("STAFF_DETAILS", "staff_optimized_raw_changelog")}`
   });
   const currentCount = parseInt(countRes[0]?.cnt || 0, 10);
   console.log(`Current rows in changelog: ${currentCount}`);
@@ -28,7 +28,7 @@ async function setupStaffOptimized() {
   if (currentCount === 0) {
     console.log("🚀 Step 3: Seeding latest staff snapshot from `STAFF_DETAILS_raw_changelog`...");
     const seedSql = `
-      INSERT INTO \`riviere-a1ff4.STAFF_DETAILS.staff_optimized_raw_changelog\` (
+      INSERT INTO ${bqTable("STAFF_DETAILS", "staff_optimized_raw_changelog")} (
         timestamp,
         event_id,
         document_name,
@@ -47,7 +47,7 @@ async function setupStaffOptimized() {
           old_data,
           document_id,
           ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY timestamp DESC) as rn
-        FROM \`riviere-a1ff4.STAFF_DETAILS.STAFF_DETAILS_raw_changelog\`
+        FROM ${bqTable("STAFF_DETAILS", "STAFF_DETAILS_raw_changelog")}
       )
       SELECT
         timestamp,
@@ -69,14 +69,14 @@ async function setupStaffOptimized() {
 
   console.log("🚀 Step 4: Creating real-time deduplicating VIEW `staff_optimized`...");
   const createViewSql = `
-    CREATE OR REPLACE VIEW \`riviere-a1ff4.STAFF_DETAILS.staff_optimized\` AS
+    CREATE OR REPLACE VIEW ${bqTable("STAFF_DETAILS", "staff_optimized")} AS
     WITH LatestStaff AS (
       SELECT 
         document_id,
         data,
         operation,
         ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY timestamp DESC) AS rn
-      FROM \`riviere-a1ff4.STAFF_DETAILS.staff_optimized_raw_changelog\`
+      FROM ${bqTable("STAFF_DETAILS", "staff_optimized_raw_changelog")}
     )
     SELECT 
       document_id AS STAFF_ID,
@@ -122,7 +122,7 @@ async function setupStaffOptimized() {
 
   console.log("🚀 Step 5: Validating `staff_optimized` query...");
   const [testRows, , testResp] = await bigquery.query({
-    query: "SELECT STAFF_ID, STAFF_NAME, STAFF_JOB_ROLE, STAFF_REGION FROM `riviere-a1ff4.STAFF_DETAILS.staff_optimized` LIMIT 5"
+    query: `SELECT STAFF_ID, STAFF_NAME, STAFF_JOB_ROLE, STAFF_REGION FROM ${bqTable("STAFF_DETAILS", "staff_optimized")} LIMIT 5`
   });
   console.log("Sample rows returned from `staff_optimized`:", testRows);
   console.log("Bytes processed:", testResp?.totalBytesProcessed, "bytes (~" + (testResp?.totalBytesProcessed / 1024).toFixed(2) + " KB)");

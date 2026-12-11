@@ -1,7 +1,7 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
 // Clean, fully-featured, 100% real-time hybrid search view
-const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customers_search_live`";
+const VIEW_REF = bqTable("CUSTOMERS", "customers_search_live");
 
 // In-memory LRU cache for All Customers report results (TTL: 60 seconds)
 const reportCache = new Map();

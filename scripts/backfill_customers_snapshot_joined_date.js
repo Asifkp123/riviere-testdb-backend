@@ -1,15 +1,15 @@
-const { bigquery } = require("../src/bigquery");
+const { bigquery, bqTable } = require("../src/bigquery");
 
 async function backfillJoinedDates() {
   console.log("🚀 Starting backfill of CUSTOMER_JOINED_DATE, ADDED_BY_DATE, and INACTIVE_DATE in `customers_snapshot`...");
 
   // Ensure INACTIVE_DATE column exists in customers_snapshot before updating
   await bigquery.createQueryJob({
-    query: `ALTER TABLE \`riviere-a1ff4.CUSTOMERS.customers_snapshot\` ADD COLUMN IF NOT EXISTS INACTIVE_DATE STRING`,
+    query: `ALTER TABLE ${bqTable("CUSTOMERS", "customers_snapshot")} ADD COLUMN IF NOT EXISTS INACTIVE_DATE STRING`,
   }).then(([j]) => j.getQueryResults());
 
   const updateSql = `
-    UPDATE \`riviere-a1ff4.CUSTOMERS.customers_snapshot\` s
+    UPDATE ${bqTable("CUSTOMERS", "customers_snapshot")} s
     SET
       CUSTOMER_JOINED_DATE = COALESCE(
         IF(JSON_VALUE(r.data, "$.JOINED_DATE._seconds") IS NOT NULL,
@@ -60,7 +60,7 @@ async function backfillJoinedDates() {
         NULLIF(JSON_VALUE(r.data, "$.INACTIVE_DATE"), ""),
         ""
       )
-    FROM \`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_latest\` r
+    FROM ${bqTable("CUSTOMERS", "customer_realtime_raw_latest")} r
     WHERE s.CUSTOMER_ID = r.CUSTOMER_ID
       AND (
         s.CUSTOMER_JOINED_DATE IS NULL OR s.CUSTOMER_JOINED_DATE = ""

@@ -1,25 +1,5 @@
-const { BigQuery } = require("@google-cloud/bigquery");
-const path = require("path");
-const fs = require("fs");
-
-let bigquery;
-try {
-  const keyFilePath = path.join(__dirname, "../../serviceAccountKey.json");
-  const options = {
-    projectId: process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4",
-  };
-  if (fs.existsSync(keyFilePath)) {
-    options.keyFilename = keyFilePath;
-  }
-  bigquery = new BigQuery(options);
-} catch (err) {
-  console.error("Error initializing BigQuery client in fetchActivitiesBigQuery:", err);
-}
-
-const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
-const T_LOGS =
-  process.env.BIGQUERY_LOGS_TABLE ||
-  `${BQ_PROJECT}.CUSTOMER_CARE_LOGS.CUSTOMER_CARE_LOGS_raw_changelog`;
+const { bigquery, bqTable } = require("../bigquery");
+const T_LOGS = bqTable("CUSTOMER_CARE_LOGS", "CUSTOMER_CARE_LOGS_raw_changelog");
 
 function parseToIsoUtc(dateVal) {
   if (!dateVal) return null;

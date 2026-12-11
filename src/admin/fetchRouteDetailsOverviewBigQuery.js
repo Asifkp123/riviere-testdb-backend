@@ -2,8 +2,6 @@ const admin = require("../firebase");
 const db = admin.firestore();
 const { bigquery } = require("../bigquery");
 
-const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
-
 function parseDouble(val) {
   if (val === null || val === undefined) return 0.0;
   const n = Number(val);

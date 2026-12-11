@@ -3,6 +3,8 @@ scratch/
 serviceAccountKey.json
 *serviceAccount*.json
 *credential*.json
+.env
+.env*
 bq_res.json
 fs_res.json
 udf_test.json

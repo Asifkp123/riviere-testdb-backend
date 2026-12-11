@@ -1,8 +1,8 @@
-const { bigquery } = require("./bigquery");
+const { bigquery, bqTable } = require("./bigquery");
 const admin = require("./firebase");
 const db = admin.firestore();
 
-const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customers_search_live`";
+const VIEW_REF = bqTable("CUSTOMERS", "customers_search_live");
 
 // Region mapping cache (regionId -> regionName)
 const regionMap = new Map();

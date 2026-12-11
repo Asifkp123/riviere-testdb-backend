@@ -1,8 +1,8 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
-// const VIEW_REF = "`riviere-a1ff4.STAFF_DETAILS.STAFF_DETAILS_FLAT_VIEW`";
-// const VIEW_REF = "`riviere-a1ff4.STAFF_DETAILS.staff_optimized_test`";
-const VIEW_REF = "`riviere-a1ff4.STAFF_DETAILS.staff_optimized`";
+// const VIEW_REF = bqTable("STAFF_DETAILS", "STAFF_DETAILS_FLAT_VIEW");
+// const VIEW_REF = bqTable("STAFF_DETAILS", "staff_optimized_test");
+const VIEW_REF = bqTable("STAFF_DETAILS", "staff_optimized");
 
 
 /**

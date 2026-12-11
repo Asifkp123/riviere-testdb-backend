@@ -1,29 +1,10 @@
 const express = require('express');
 const ExcelJS = require('exceljs');
-const { BigQuery } = require('@google-cloud/bigquery');
-const path = require('path');
-const fs = require('fs');
+const { bigquery, bqTable } = require('./bigquery');
 
 const router = express.Router();
 
-let bigquery;
-try {
-  const keyFilePath = path.join(__dirname, '../serviceAccountKey.json');
-  const options = {
-    projectId: process.env.BIGQUERY_PROJECT_ID || 'riviere-a1ff4',
-  };
-  if (fs.existsSync(keyFilePath)) {
-    options.keyFilename = keyFilePath;
-  }
-  bigquery = new BigQuery(options);
-} catch (err) {
-  console.error('Error initializing BigQuery client in phone-order-report-excel:', err);
-}
-
-const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || 'riviere-a1ff4';
-const T_PHONE_ORDERS =
-  process.env.BIGQUERY_PHONE_ORDERS_TABLE ||
-  `${BQ_PROJECT}.PHONE_ORDERS.PHONE_ORDERS_raw_changelog`;
+const T_PHONE_ORDERS = bqTable("PHONE_ORDERS", "PHONE_ORDERS_raw_changelog");
 
 // ---------------- FREE-TEXT PARTIAL MATCH (queryText box) ----------------
 // Applied on the parsed JSON data locally

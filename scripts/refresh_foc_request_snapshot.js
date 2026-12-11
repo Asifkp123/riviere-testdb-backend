@@ -1,4 +1,4 @@
-const { bigquery } = require("../src/bigquery");
+const { bigquery, bqDataset, bqTable } = require("../src/bigquery");
 
 async function refreshFocRequestSnapshot() {
   console.log("🚀 Starting FOC Request (FOC, Marketing FOC, Pet Bottle FOC) Snapshot Refresh...");
@@ -9,7 +9,7 @@ async function refreshFocRequestSnapshot() {
   // Helper function to build snapshot SQL
   function buildSnapshotSql(dataset, rawTable, snapshotTable) {
     return `
-      CREATE OR REPLACE TABLE \`riviere-a1ff4.${dataset}.${snapshotTable}\`
+      CREATE OR REPLACE TABLE ${bqTable(dataset, snapshotTable)}
       PARTITION BY added_date
       CLUSTER BY REGION, ROUTE_NUMBER, STATUS, STAFF_TYPE
       AS
@@ -79,7 +79,7 @@ async function refreshFocRequestSnapshot() {
           ) AS added_millis,
 
           ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) AS rn
-        FROM \`riviere-a1ff4.${dataset}.${rawTable}\`
+        FROM ${bqTable(dataset, rawTable)}
         WHERE timestamp <= TIMESTAMP('${currentUtcTimestamp}')
       )
       SELECT * EXCEPT(rn)
@@ -91,7 +91,7 @@ async function refreshFocRequestSnapshot() {
   // Helper function to build live view SQL
   function buildLiveViewSql(dataset, rawTable, snapshotTable, liveView) {
     return `
-      CREATE OR REPLACE VIEW \`riviere-a1ff4.${dataset}.${liveView}\` AS
+      CREATE OR REPLACE VIEW ${bqTable(dataset, liveView)} AS
       WITH recent_changelog_latest AS (
         SELECT
           SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
@@ -158,7 +158,7 @@ async function refreshFocRequestSnapshot() {
           ) AS added_millis,
           2 AS priority,
           ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) AS rn
-        FROM \`riviere-a1ff4.${dataset}.${rawTable}\`
+        FROM ${bqTable(dataset, rawTable)}
         WHERE _PARTITIONTIME >= TIMESTAMP_SUB(TIMESTAMP '${currentUtcTimestamp}', INTERVAL 1 HOUR)
           AND timestamp >= TIMESTAMP '${currentUtcTimestamp}'
       ),
@@ -167,7 +167,7 @@ async function refreshFocRequestSnapshot() {
       ),
       base AS (
         SELECT *, 1 AS priority
-        FROM \`riviere-a1ff4.${dataset}.${snapshotTable}\`
+        FROM ${bqTable(dataset, snapshotTable)}
       ),
       combined AS (
         SELECT * FROM base
@@ -186,7 +186,7 @@ async function refreshFocRequestSnapshot() {
   const focSnapshotSql = buildSnapshotSql("FOC_REQUESTS", "FOC_REQUESTS_raw_changelog", "foc_request_snapshot");
   const [j1] = await bigquery.createQueryJob({ query: focSnapshotSql });
   await j1.getQueryResults();
-  const [meta1] = await bigquery.dataset("FOC_REQUESTS").table("foc_request_snapshot").getMetadata();
+  const [meta1] = await bigquery.dataset(bqDataset("FOC_REQUESTS")).table("foc_request_snapshot").getMetadata();
   console.log(`✅ foc_request_snapshot created with ${meta1.numRows} verified active records!`);
 
   // Search Index for Regular FOC
@@ -194,7 +194,7 @@ async function refreshFocRequestSnapshot() {
     console.log("🔍 Creating Search Index `foc_search_idx`...");
     const focIdxSql = `
       CREATE SEARCH INDEX IF NOT EXISTS foc_search_idx
-      ON \`riviere-a1ff4.FOC_REQUESTS.foc_request_snapshot\`(
+      ON ${bqTable("FOC_REQUESTS", "foc_request_snapshot")}(
         CUSTOMER_NAME,
         CUSTOMER_PHONE,
         CUSTOMER_ID,
@@ -224,7 +224,7 @@ async function refreshFocRequestSnapshot() {
   const mfocSnapshotSql = buildSnapshotSql("MARKETING_FOC_REQUESTS", "MARKETING_FOC_REQUESTS_raw_changelog", "marketing_foc_snapshot");
   const [j2] = await bigquery.createQueryJob({ query: mfocSnapshotSql });
   await j2.getQueryResults();
-  const [meta2] = await bigquery.dataset("MARKETING_FOC_REQUESTS").table("marketing_foc_snapshot").getMetadata();
+  const [meta2] = await bigquery.dataset(bqDataset("MARKETING_FOC_REQUESTS")).table("marketing_foc_snapshot").getMetadata();
   console.log(`✅ marketing_foc_snapshot created with ${meta2.numRows} verified active records!`);
 
   // Search Index for Marketing FOC
@@ -232,7 +232,7 @@ async function refreshFocRequestSnapshot() {
     console.log("🔍 Creating Search Index `mfoc_search_idx`...");
     const mfocIdxSql = `
       CREATE SEARCH INDEX IF NOT EXISTS mfoc_search_idx
-      ON \`riviere-a1ff4.MARKETING_FOC_REQUESTS.marketing_foc_snapshot\`(
+      ON ${bqTable("MARKETING_FOC_REQUESTS", "marketing_foc_snapshot")}(
         CUSTOMER_NAME,
         CUSTOMER_PHONE,
         CUSTOMER_ID,
@@ -262,7 +262,7 @@ async function refreshFocRequestSnapshot() {
   const petSnapshotSql = buildSnapshotSql("PETBOTTLE_FOC_REQUESTS", "PETBOTTLE_FOC_REQUESTS_raw_changelog", "petbottle_foc_snapshot");
   const [j3] = await bigquery.createQueryJob({ query: petSnapshotSql });
   await j3.getQueryResults();
-  const [meta3] = await bigquery.dataset("PETBOTTLE_FOC_REQUESTS").table("petbottle_foc_snapshot").getMetadata();
+  const [meta3] = await bigquery.dataset(bqDataset("PETBOTTLE_FOC_REQUESTS")).table("petbottle_foc_snapshot").getMetadata();
   console.log(`✅ petbottle_foc_snapshot created with ${meta3.numRows} verified active records!`);
 
   // Search Index for Pet Bottle FOC
@@ -270,7 +270,7 @@ async function refreshFocRequestSnapshot() {
     console.log("🔍 Creating Search Index `petbottle_foc_search_idx`...");
     const petIdxSql = `
       CREATE SEARCH INDEX IF NOT EXISTS petbottle_foc_search_idx
-      ON \`riviere-a1ff4.PETBOTTLE_FOC_REQUESTS.petbottle_foc_snapshot\`(
+      ON ${bqTable("PETBOTTLE_FOC_REQUESTS", "petbottle_foc_snapshot")}(
         CUSTOMER_NAME,
         CUSTOMER_PHONE,
         CUSTOMER_ID,

@@ -1,12 +1,12 @@
 const express = require('express');
 const ExcelJS = require('exceljs');
-const admin = require('firebase-admin');
+const admin = require('../firebase');
 
 const router = express.Router();
 const COLLECTION_NAME = 'CREDIT_SETTLEMENT';
 
 function getDb() {
-  return admin.apps.length ? admin.firestore() : admin.initializeApp().firestore();
+  return admin.db;
 }
 
 // ---------------- HELPER FUNCTIONS ----------------

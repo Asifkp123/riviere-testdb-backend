@@ -1,8 +1,7 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
-const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
-const T_WATER_PRICE = `\`${BQ_PROJECT}.WATER_PRICE_DISCOUNT_APPROVALS.water_price_search_live\``;
-const T_PETBOTTLE_PRICE = `\`${BQ_PROJECT}.PETBOTTLE_PRICE_DISCOUNT_APPROVALS.petbottle_price_search_live\``;
+const T_WATER_PRICE = bqTable("WATER_PRICE_DISCOUNT_APPROVALS", "water_price_search_live");
+const T_PETBOTTLE_PRICE = bqTable("PETBOTTLE_PRICE_DISCOUNT_APPROVALS", "petbottle_price_search_live");
 
 // In-memory LRU cache for Price Request Report results (TTL: 60 seconds)
 const priceRequestCache = new Map();
@@ -346,7 +345,7 @@ async function fetchPriceRequestReportBigQuery(params = {}) {
   const paginationClause = (isWater && isPaginated) ? "LIMIT @limit OFFSET @offset" : "";
 
   // Single-pass window query with COUNT(1) OVER() for Water Price
-  const staffTable = `\`${BQ_PROJECT}.STAFF_DETAILS.staff_optimized\``;
+  const staffTable = bqTable("STAFF_DETAILS", "staff_optimized");
   const query = `
     SELECT 
       f.document_id,

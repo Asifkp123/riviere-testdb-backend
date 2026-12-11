@@ -1,10 +1,5 @@
-const admin = require("firebase-admin");
-
-if (!admin.apps.length) {
-  admin.initializeApp();
-}
-
-const db = admin.firestore();
+const admin = require("./firebase");
+const db = admin.db;
 
 async function countStocksAndSubs() {
   console.log("");

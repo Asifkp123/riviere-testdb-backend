@@ -1,6 +1,6 @@
 const express = require('express');
 const ExcelJS = require('exceljs');
-const { bigquery } = require('../bigquery');
+const { bigquery, bqTable } = require('../bigquery');
 
 const router = express.Router();
 
@@ -148,7 +148,7 @@ async function fetchStaffDataForExcel(params = {}) {
         data,
         operation,
         ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY timestamp DESC) AS rn
-      FROM \`riviere-a1ff4.STAFF_DETAILS.STAFF_DETAILS_raw_changelog\`
+      FROM ${bqTable("STAFF_DETAILS", "STAFF_DETAILS_raw_changelog")}
     ),
     StaffRows AS (
       SELECT 

@@ -1,4 +1,4 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
 function toDouble(v) {
     const n = Number(v);
@@ -26,8 +26,7 @@ function toDateObj(input) {
     return isNaN(d.getTime()) ? null : d;
 }
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_SHORTAGE = `\`${BQ_PROJECT}.SHORTAGE_OR_EXCESS.SHORTAGE_OR_EXCESS_raw_changelog\``;
+const T_SHORTAGE = bqTable("SHORTAGE_OR_EXCESS", "SHORTAGE_OR_EXCESS_raw_changelog");
 
 /**
  * Optimized Global Shortage or Excess Fetch via BigQuery

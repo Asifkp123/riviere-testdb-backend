@@ -1,4 +1,4 @@
-const { bigquery } = require("../src/bigquery");
+const { bigquery, bqDataset, bqTable } = require("../src/bigquery");
 
 async function refreshShiftedCustomersSnapshot() {
   console.log("🚀 Starting Shifted Customers Snapshot Refresh...");
@@ -10,7 +10,7 @@ async function refreshShiftedCustomersSnapshot() {
   // 2. Create new partitioned snapshot from changelog up to cutoff
   console.log("\n📦 Step 1: Baking latest deduplicated shifted customers into `shifted_customers_snapshot`...");
   const createSql = `
-    CREATE OR REPLACE TABLE \`riviere-a1ff4.CUSTOMER_CARE_LOGS.shifted_customers_snapshot\`
+    CREATE OR REPLACE TABLE ${bqTable("CUSTOMER_CARE_LOGS", "shifted_customers_snapshot")}
     PARTITION BY shift_date
     CLUSTER BY REGION, SHIFTED_REGION, ROUTE, SHIFTED_ROUTE
     AS
@@ -57,7 +57,7 @@ async function refreshShiftedCustomersSnapshot() {
           DATE(timestamp)
         ) AS shift_date,
         ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) AS rn
-      FROM \`riviere-a1ff4.CUSTOMER_CARE_LOGS.CUSTOMER_CARE_LOGS_raw_changelog\`
+      FROM ${bqTable("CUSTOMER_CARE_LOGS", "CUSTOMER_CARE_LOGS_raw_changelog")}
       WHERE timestamp <= TIMESTAMP('${currentUtcTimestamp}')
         AND UPPER(TRIM(COALESCE(JSON_VALUE(data, '$.CALL_TYPE'), ''))) = 'SHIFT_LOCATION'
         AND UPPER(TRIM(COALESCE(JSON_VALUE(data, '$.CALLED_STATUS'), ''))) = 'COMPLETED'
@@ -70,14 +70,14 @@ async function refreshShiftedCustomersSnapshot() {
   const [j1] = await bigquery.createQueryJob({ query: createSql });
   await j1.getQueryResults();
 
-  const [meta] = await bigquery.dataset("CUSTOMER_CARE_LOGS").table("shifted_customers_snapshot").getMetadata();
+  const [meta] = await bigquery.dataset(bqDataset("CUSTOMER_CARE_LOGS")).table("shifted_customers_snapshot").getMetadata();
   console.log(`✅ shifted_customers_snapshot created with ${meta.numRows} verified completed shifted customer logs!`);
 
   // 3. Apply BigQuery Search Index
   console.log("\n🔍 Step 2: Applying Search Index `shifted_customers_search_idx`...");
   const indexSql = `
     CREATE SEARCH INDEX IF NOT EXISTS shifted_customers_search_idx
-    ON \`riviere-a1ff4.CUSTOMER_CARE_LOGS.shifted_customers_snapshot\`(
+    ON ${bqTable("CUSTOMER_CARE_LOGS", "shifted_customers_snapshot")}(
       CUSTOMER_NAME,
       CUSTOMER_PHONE,
       CUSTOMER_CODE,
@@ -99,7 +99,7 @@ async function refreshShiftedCustomersSnapshot() {
   // 4. Update `shifted_customers_search_live` view with new cutoff timestamp
   console.log("\n🌐 Step 3: Updating `shifted_customers_search_live` view with new cutoff timestamp...");
   const updateViewSql = `
-    CREATE OR REPLACE VIEW \`riviere-a1ff4.CUSTOMER_CARE_LOGS.shifted_customers_search_live\` AS
+    CREATE OR REPLACE VIEW ${bqTable("CUSTOMER_CARE_LOGS", "shifted_customers_search_live")} AS
     WITH recent_changelog_latest AS (
       SELECT
         SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
@@ -144,7 +144,7 @@ async function refreshShiftedCustomersSnapshot() {
         ) AS shift_date,
         2 AS priority,
         ROW_NUMBER() OVER(PARTITION BY document_name ORDER BY timestamp DESC) as rn
-      FROM \`riviere-a1ff4.CUSTOMER_CARE_LOGS.CUSTOMER_CARE_LOGS_raw_changelog\`
+      FROM ${bqTable("CUSTOMER_CARE_LOGS", "CUSTOMER_CARE_LOGS_raw_changelog")}
       WHERE _PARTITIONTIME >= TIMESTAMP_SUB(TIMESTAMP '${currentUtcTimestamp}', INTERVAL 1 HOUR)
         AND timestamp >= TIMESTAMP '${currentUtcTimestamp}'
         AND UPPER(TRIM(COALESCE(JSON_VALUE(data, '$.CALL_TYPE'), ''))) = 'SHIFT_LOCATION'
@@ -164,7 +164,7 @@ async function refreshShiftedCustomersSnapshot() {
         CUSTOMER_CATEGORY, ADDED_ADMIN_TYPE, ADDED_BY_NAME,
         CREATED_AT_MILLIS, shift_date,
         1 AS priority
-      FROM \`riviere-a1ff4.CUSTOMER_CARE_LOGS.shifted_customers_snapshot\`
+      FROM ${bqTable("CUSTOMER_CARE_LOGS", "shifted_customers_snapshot")}
       
       UNION ALL
       

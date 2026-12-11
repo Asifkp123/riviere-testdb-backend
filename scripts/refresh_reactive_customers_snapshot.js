@@ -1,6 +1,4 @@
-const { bigquery } = require("../src/bigquery");
-
-const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
+const { bigquery, bqDataset, bqTable } = require("../src/bigquery");
 
 async function refreshReactiveCustomersSnapshot() {
   console.log("🚀 Starting Re-Active Customers Snapshot Refresh...");
@@ -12,7 +10,7 @@ async function refreshReactiveCustomersSnapshot() {
   // 2. Create new clustered snapshot from changelog up to cutoff
   console.log("\n📦 Step 1: Baking latest deduplicated re-active customers into `reactive_customers_snapshot_refreshed`...");
   const createSql = `
-    CREATE OR REPLACE TABLE \`${BQ_PROJECT}.CUSTOMERS.reactive_customers_snapshot\`
+    CREATE OR REPLACE TABLE ${bqTable("CUSTOMERS", "reactive_customers_snapshot")}
     CLUSTER BY REGION, ROUTE_NUMBER
     AS
     WITH latest_docs AS (
@@ -63,7 +61,7 @@ async function refreshReactiveCustomersSnapshot() {
           0
         ) AS inactive_timestamp,
         ROW_NUMBER() OVER(PARTITION BY document_name ORDER BY timestamp DESC) as rn
-      FROM \`${BQ_PROJECT}.CUSTOMERS.CUSTOMERS_raw_changelog\`
+      FROM ${bqTable("CUSTOMERS", "CUSTOMERS_raw_changelog")}
       WHERE timestamp <= TIMESTAMP('${currentUtcTimestamp}')
         AND (
           (JSON_EXTRACT(data, '$.REACTIVE_DATE') IS NOT NULL AND JSON_EXTRACT(data, '$.REACTIVE_DATE') != 'null') OR 
@@ -80,14 +78,14 @@ async function refreshReactiveCustomersSnapshot() {
   const [j1] = await bigquery.createQueryJob({ query: createSql });
   await j1.getQueryResults();
 
-  const [meta] = await bigquery.dataset("CUSTOMERS").table("reactive_customers_snapshot").getMetadata();
+  const [meta] = await bigquery.dataset(bqDataset("CUSTOMERS")).table("reactive_customers_snapshot").getMetadata();
   console.log(`✅ reactive_customers_snapshot updated with ${meta.numRows} verified reactive customers!`);
 
   // 4. Create BigQuery Search Index
   console.log("\n🔍 Step 3: Re-applying Search Index `reactive_customers_search_idx`...");
   const indexSql = `
     CREATE SEARCH INDEX IF NOT EXISTS reactive_customers_search_idx
-    ON \`${BQ_PROJECT}.CUSTOMERS.reactive_customers_snapshot\`(
+    ON ${bqTable("CUSTOMERS", "reactive_customers_snapshot")}(
       CUSTOMER_NAME,
       CUSTOMER_CODE,
       CUSTOMER_PHONE,
@@ -109,7 +107,7 @@ async function refreshReactiveCustomersSnapshot() {
   // 5. Create / Update `reactive_customers_search_live` view
   console.log("\n🌐 Step 4: Updating `reactive_customers_search_live` hybrid view...");
   const updateViewSql = `
-    CREATE OR REPLACE VIEW \`${BQ_PROJECT}.CUSTOMERS.reactive_customers_search_live\` AS
+    CREATE OR REPLACE VIEW ${bqTable("CUSTOMERS", "reactive_customers_search_live")} AS
     WITH recent_changelog_latest AS (
       SELECT
         SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
@@ -156,7 +154,7 @@ async function refreshReactiveCustomersSnapshot() {
         ) AS inactive_timestamp,
         2 AS priority,
         ROW_NUMBER() OVER(PARTITION BY document_name ORDER BY timestamp DESC) as rn
-      FROM \`${BQ_PROJECT}.CUSTOMERS.CUSTOMERS_raw_changelog\`
+      FROM ${bqTable("CUSTOMERS", "CUSTOMERS_raw_changelog")}
       WHERE timestamp >= TIMESTAMP('${currentUtcTimestamp}')
         AND (
           (JSON_EXTRACT(data, '$.REACTIVE_DATE') IS NOT NULL AND JSON_EXTRACT(data, '$.REACTIVE_DATE') != 'null') OR 
@@ -175,7 +173,7 @@ async function refreshReactiveCustomersSnapshot() {
         REGION, REGION_LOWERCASE, ROUTE_NUMBER, LOCATION, BUILDING_NAME, BUILDING_NUMBER,
         FLOOR, ROOM_NUMBER, sort_timestamp, reactive_timestamp, inactive_timestamp,
         1 AS priority
-      FROM \`${BQ_PROJECT}.CUSTOMERS.reactive_customers_snapshot\`
+      FROM ${bqTable("CUSTOMERS", "reactive_customers_snapshot")}
       
       UNION ALL
       

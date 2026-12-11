@@ -1,8 +1,7 @@
-const { bigquery: defaultBigQuery } = require("../bigquery");
+const { bigquery: defaultBigQuery, bqTable } = require("../bigquery");
 
-const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
 // Use the ultra-fast partitioned & clustered hybrid live view
-const T_LOST_ADJUSTMENT = `\`${BQ_PROJECT}.CUSTOMER_CARE_LOGS.lost_adjustment_search_live\``;
+const T_LOST_ADJUSTMENT = bqTable("CUSTOMER_CARE_LOGS", "lost_adjustment_search_live");
 
 // In-memory LRU cache for Lost Adjustment Report results (TTL: 60 seconds)
 const lostAdjustmentCache = new Map();

@@ -1,4 +1,4 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 const { getStaffCount } = require("./fetchAllSalesCountAndAmountsBigQuery");
 const { processCashReceivedRows } = require("./processCashReceivedRecords");
 
@@ -23,9 +23,8 @@ function toDateObj(input) {
     return isNaN(d.getTime()) ? null : d;
 }
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_BILLS = `\`${BQ_PROJECT}.BILLS.bills_search_live\``;
-const T_SERVICE = `\`${BQ_PROJECT}.SERVICE_AGREEMENTS.service_agreements_search_live\``;
+const T_BILLS = bqTable("BILLS", "bills_search_live");
+const T_SERVICE = bqTable("SERVICE_AGREEMENTS", "service_agreements_search_live");
 
 /**
  * High-Performance Global Customers By Cash Received Fetch for Head Cashier / General Manager

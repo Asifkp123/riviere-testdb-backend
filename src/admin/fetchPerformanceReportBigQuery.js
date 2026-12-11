@@ -1,8 +1,7 @@
-const { bigquery: defaultBigQuery } = require("../bigquery");
+const { bigquery: defaultBigQuery, bqTable } = require("../bigquery");
 
-const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
 // Use the high-performance partitioned & clustered hybrid live view
-const T_SERVICE = `\`${BQ_PROJECT}.SERVICE_AGREEMENTS.service_agreements_search_live\``;
+const T_SERVICE = bqTable("SERVICE_AGREEMENTS", "service_agreements_search_live");
 
 // In-memory LRU cache for Performance Report results (TTL: 60 seconds)
 const performanceReportCache = new Map();

@@ -1,23 +1,4 @@
-﻿const { BigQuery } = require("@google-cloud/bigquery");
-const path = require("path");
-const fs = require("fs");
-
-let bigquery;
-try {
-  const keyFilePath = path.join(__dirname, "../../serviceAccountKey.json");
-  const options = {
-    projectId: process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4",
-  };
-  if (fs.existsSync(keyFilePath)) {
-    options.keyFilename = keyFilePath;
-  }
-  bigquery = new BigQuery(options);
-} catch (err) {
-  console.error("Error initializing BigQuery client in fetchBuildingNamesBigQuery:", err);
-}
-
-const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
-
+﻿const { bigquery, bqTable } = require("../bigquery");
 function parseDouble(value) {
   if (value === null || value === undefined) return 0.0;
   const n = Number(value);
@@ -57,7 +38,7 @@ async function fetchBuildingNamesBigQuery(req, res) {
       });
     }
 
-    const tableRef = `\`${BQ_PROJECT}.BUILDINGS.BUILDINGS_raw_changelog\``;
+    const tableRef = bqTable("BUILDINGS", "BUILDINGS_raw_changelog");
 
     const sqlQuery = `
       WITH latest_buildings AS (

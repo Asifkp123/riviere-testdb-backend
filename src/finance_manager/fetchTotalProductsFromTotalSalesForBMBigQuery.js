@@ -1,4 +1,4 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
 function toDouble(v) {
     const n = Number(v);
@@ -26,9 +26,8 @@ function parseDateString(dateStr) {
     return isNaN(d.getTime()) ? new Date() : d;
 }
 
-const BQ_PROJECT = "riviere-a1ff4";
 // Use the partitioned & clustered live view for massive query speedup and partition pruning
-const T_BILLS = `\`${BQ_PROJECT}.BILLS.bills_search_live\``;
+const T_BILLS = bqTable("BILLS", "bills_search_live");
 
 /**
  * Optimized Region-Wise Total Products Sales Fetch for Branch Manager / Cashier

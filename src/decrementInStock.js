@@ -599,8 +599,7 @@ module.exports = async function decrementInStocks(req, res) {
 // const bigquery = new BigQuery();
 
 // const BQ_PROJECT = "riviere-a1ff4";
-// const T = (dataset, table) => `\`${BQ_PROJECT}.${dataset}.${table}\``;
-
+// const T = bqTable;
 // // ============================================================================
 // // TEST_MODE TOGGLE
 // // ----------------------------------------------------------------------------

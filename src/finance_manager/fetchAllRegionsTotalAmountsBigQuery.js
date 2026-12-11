@@ -1,7 +1,6 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_BILLS = `\`${BQ_PROJECT}.BILLS.bills_search_live\``;
+const T_BILLS = bqTable("BILLS", "bills_search_live");
 
 function parseDateString(dateStr) {
     if (!dateStr) return new Date();

@@ -1,12 +1,11 @@
 const admin = require("../firebase");
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 const fetchSeOrRouteSalesReportForHeadCashierFirestore = require("./fetchSeOrRouteSalesReportForHeadCashier");
 
 const db = admin.db;
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_BILLS = `\`${BQ_PROJECT}.BILLS.bills_search_live\``;
-const T_SERVICE = `\`${BQ_PROJECT}.SERVICE_AGREEMENTS.service_agreements_search_live\``;
+const T_BILLS = bqTable("BILLS", "bills_search_live");
+const T_SERVICE = bqTable("SERVICE_AGREEMENTS", "service_agreements_search_live");
 
 // In-memory region cache to resolve regionId -> regionName
 const regionCache = new Map();

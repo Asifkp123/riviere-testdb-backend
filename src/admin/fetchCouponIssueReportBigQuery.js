@@ -1,7 +1,6 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_STOCK_TRANSFER = `\`${BQ_PROJECT}.STOCK_TRANSFER.STOCK_TRANSFER_raw_changelog\``;
+const T_STOCK_TRANSFER = bqTable("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog");
 
 /**
  * Fetch Coupon Issue Report from BigQuery using Day-partitioning on timestamp

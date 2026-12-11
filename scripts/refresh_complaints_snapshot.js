@@ -1,4 +1,4 @@
-const { bigquery } = require("../src/bigquery");
+const { bigquery, bqDataset, bqTable } = require("../src/bigquery");
 
 async function refreshComplaintsSnapshot() {
   console.log("🚀 Starting Complaints Snapshot Refresh...");
@@ -10,7 +10,7 @@ async function refreshComplaintsSnapshot() {
   // 2. Create new partitioned snapshot from changelog up to cutoff
   console.log("\n📦 Step 1: Baking latest deduplicated complaints into `complaints_snapshot`...");
   const createSql = `
-    CREATE OR REPLACE TABLE \`riviere-a1ff4.CUSTOMER_CARE_LOGS.complaints_snapshot\`
+    CREATE OR REPLACE TABLE ${bqTable("CUSTOMER_CARE_LOGS", "complaints_snapshot")}
     PARTITION BY complaint_date
     CLUSTER BY REGION, ROUTE_NUMBER, STATUS, MAIN_ISSUE
     AS
@@ -77,7 +77,7 @@ async function refreshComplaintsSnapshot() {
           UNIX_MILLIS(timestamp)
         ) AS complaint_date_millis,
         ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) AS rn
-      FROM \`riviere-a1ff4.CUSTOMER_CARE_LOGS.CUSTOMER_CARE_LOGS_raw_changelog\`
+      FROM ${bqTable("CUSTOMER_CARE_LOGS", "CUSTOMER_CARE_LOGS_raw_changelog")}
       WHERE timestamp <= TIMESTAMP('${currentUtcTimestamp}')
         AND (
           UPPER(TRIM(COALESCE(JSON_VALUE(data, '$.CALL_TYPE'), ''))) IN ('TICKET', 'QUALITY', 'SERVICE ISSUE', 'EQUIPMENT ISSUE', 'SUPPORT AGENT', 'REPLACEMENT', 'OTHER', 'COMPLAINT', 'CUSTOMER COMPLAINT', 'MAINTENANCE')
@@ -94,14 +94,14 @@ async function refreshComplaintsSnapshot() {
   const [j1] = await bigquery.createQueryJob({ query: createSql });
   await j1.getQueryResults();
 
-  const [meta] = await bigquery.dataset("CUSTOMER_CARE_LOGS").table("complaints_snapshot").getMetadata();
+  const [meta] = await bigquery.dataset(bqDataset("CUSTOMER_CARE_LOGS")).table("complaints_snapshot").getMetadata();
   console.log(`✅ complaints_snapshot created with ${meta.numRows} verified active complaints!`);
 
   // 3. Apply BigQuery Search Index
   console.log("\n🔍 Step 2: Applying Search Index `complaints_search_idx`...");
   const indexSql = `
     CREATE SEARCH INDEX IF NOT EXISTS complaints_search_idx
-    ON \`riviere-a1ff4.CUSTOMER_CARE_LOGS.complaints_snapshot\`(
+    ON ${bqTable("CUSTOMER_CARE_LOGS", "complaints_snapshot")}(
       CUSTOMER_NAME,
       CUSTOMER_PHONE,
       CUSTOMER_ID,
@@ -124,7 +124,7 @@ async function refreshComplaintsSnapshot() {
   // 4. Update `complaints_search_live` view with new cutoff timestamp
   console.log("\n🌐 Step 3: Updating `complaints_search_live` view with new cutoff timestamp...");
   const updateViewSql = `
-    CREATE OR REPLACE VIEW \`riviere-a1ff4.CUSTOMER_CARE_LOGS.complaints_search_live\` AS
+    CREATE OR REPLACE VIEW ${bqTable("CUSTOMER_CARE_LOGS", "complaints_search_live")} AS
     WITH recent_changelog_latest AS (
       SELECT
         SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
@@ -189,7 +189,7 @@ async function refreshComplaintsSnapshot() {
         ) AS complaint_date_millis,
         2 AS priority,
         ROW_NUMBER() OVER(PARTITION BY document_name ORDER BY timestamp DESC) as rn
-      FROM \`riviere-a1ff4.CUSTOMER_CARE_LOGS.CUSTOMER_CARE_LOGS_raw_changelog\`
+      FROM ${bqTable("CUSTOMER_CARE_LOGS", "CUSTOMER_CARE_LOGS_raw_changelog")}
       WHERE _PARTITIONTIME >= TIMESTAMP_SUB(TIMESTAMP '${currentUtcTimestamp}', INTERVAL 1 HOUR)
         AND timestamp >= TIMESTAMP '${currentUtcTimestamp}'
         AND (
@@ -204,7 +204,7 @@ async function refreshComplaintsSnapshot() {
     ),
     base AS (
       SELECT *, 1 AS priority
-      FROM \`riviere-a1ff4.CUSTOMER_CARE_LOGS.complaints_snapshot\`
+      FROM ${bqTable("CUSTOMER_CARE_LOGS", "complaints_snapshot")}
     ),
     combined AS (
       SELECT * FROM base

@@ -1,16 +1,16 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
 //-------------------------------old-----------------------------------------///
 
-// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.CUSTOMERS_FLAT_VIEW`";
-// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_latest`";
-// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_hybrid_live`";
-// const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customer_realtime_optimized`";
+// const VIEW_REF = bqTable("CUSTOMERS", "CUSTOMERS_FLAT_VIEW");
+// const VIEW_REF = bqTable("CUSTOMERS", "customer_realtime_raw_latest");
+// const VIEW_REF = bqTable("CUSTOMERS", "customer_realtime_hybrid_live");
+// const VIEW_REF = bqTable("CUSTOMERS", "customer_realtime_optimized");
 
 //-------------------------------old-----------------------------------------///
 
 // Clean, fully-featured, 100% real-time hybrid search view:
-const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customers_search_live`";
+const VIEW_REF = bqTable("CUSTOMERS", "customers_search_live");
 
 // In-memory LRU cache for search results (TTL: 60 seconds)
 const searchCache = new Map();

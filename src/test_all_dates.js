@@ -1,21 +1,6 @@
-const { BigQuery } = require("@google-cloud/bigquery");
-const admin = require("firebase-admin");
-const path = require("path");
-const fs = require("fs");
-
-const serviceAccountPath = path.join(__dirname, "../serviceAccountKey.json");
-if (!admin.apps.length) {
-  if (fs.existsSync(serviceAccountPath)) {
-    admin.initializeApp({ credential: admin.credential.cert(serviceAccountPath) });
-  } else {
-    admin.initializeApp({ projectId: "riviere-a1ff4" });
-  }
-}
-const db = admin.firestore();
-const bigquery = new BigQuery({
-  projectId: "riviere-a1ff4",
-  keyFilename: fs.existsSync(serviceAccountPath) ? serviceAccountPath : undefined
-});
+const { bigquery, bqTable } = require("./bigquery");
+const admin = require("./firebase");
+const db = admin.db;
 
 async function run() {
   console.log("=== COMPARING FIRESTORE VS BIGQUERY ACROSS DATE RANGES ===\n");
@@ -43,8 +28,7 @@ async function run() {
     }).length;
 
     // 2. BigQuery SQL
-    const BQ_PROJECT = "riviere-a1ff4";
-    const T_LOGS = `${BQ_PROJECT}.CUSTOMER_CARE_LOGS.CUSTOMER_CARE_LOGS_raw_changelog`;
+    const T_LOGS = bqTable("CUSTOMER_CARE_LOGS", "CUSTOMER_CARE_LOGS_raw_changelog");
 
     const sqlQuery = `
       WITH latest_logs AS (
@@ -54,7 +38,7 @@ async function run() {
           operation,
           timestamp,
           ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY timestamp DESC) as rn
-        FROM \`${T_LOGS}\`
+        FROM ${T_LOGS}
       ),
       filtered_logs AS (
         SELECT

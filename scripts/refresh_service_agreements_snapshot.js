@@ -1,4 +1,4 @@
-const { bigquery } = require("../src/bigquery");
+const { bigquery, bqDataset, bqTable } = require("../src/bigquery");
 
 async function refreshServiceAgreementsSnapshot() {
   console.log("🚀 Starting Service Agreements Snapshot Refresh...");
@@ -10,7 +10,7 @@ async function refreshServiceAgreementsSnapshot() {
   // 2. Create new partitioned snapshot from changelog up to cutoff
   console.log("\n📦 Step 1: Baking latest deduplicated service agreements into `service_agreements_snapshot_refreshed`...");
   const createSql = `
-    CREATE OR REPLACE TABLE \`riviere-a1ff4.SERVICE_AGREEMENTS.service_agreements_snapshot_refreshed\`
+    CREATE OR REPLACE TABLE ${bqTable("SERVICE_AGREEMENTS", "service_agreements_snapshot_refreshed")}
     PARTITION BY added_date
     CLUSTER BY ROUTE_NUMBER, REGION, AGREEMENT_TYPE, CUSTOMER_CATEGORY
     AS
@@ -81,7 +81,7 @@ async function refreshServiceAgreementsSnapshot() {
         IFNULL(JSON_EXTRACT_STRING_ARRAY(data, '$.DELIVERY_DAY'), []) AS DELIVERY_DAY,
         IFNULL(JSON_EXTRACT_STRING_ARRAY(data, '$.PAYMENT_TYPE'), []) AS PAYMENT_TYPE,
         ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) AS rn
-      FROM \`riviere-a1ff4.SERVICE_AGREEMENTS.SERVICE_AGREEMENTS_raw_changelog\`
+      FROM ${bqTable("SERVICE_AGREEMENTS", "SERVICE_AGREEMENTS_raw_changelog")}
       WHERE timestamp <= TIMESTAMP('${currentUtcTimestamp}')
     )
     SELECT * EXCEPT(rn)
@@ -92,30 +92,30 @@ async function refreshServiceAgreementsSnapshot() {
   const [j1] = await bigquery.createQueryJob({ query: createSql });
   await j1.getQueryResults();
 
-  const [meta] = await bigquery.dataset("SERVICE_AGREEMENTS").table("service_agreements_snapshot_refreshed").getMetadata();
+  const [meta] = await bigquery.dataset(bqDataset("SERVICE_AGREEMENTS")).table("service_agreements_snapshot_refreshed").getMetadata();
   console.log(`✅ service_agreements_snapshot_refreshed created with ${meta.numRows} verified agreements!`);
 
   // 3. Atomically replace base table (Zero Downtime)
   console.log("\n🔄 Step 2: Atomically replacing `service_agreements_snapshot` with fresh partitioned table...");
   const swapSql = `
-    CREATE OR REPLACE TABLE \`riviere-a1ff4.SERVICE_AGREEMENTS.service_agreements_snapshot\`
+    CREATE OR REPLACE TABLE ${bqTable("SERVICE_AGREEMENTS", "service_agreements_snapshot")}
     PARTITION BY added_date
     CLUSTER BY ROUTE_NUMBER, REGION, AGREEMENT_TYPE, CUSTOMER_CATEGORY
     AS
-    SELECT * FROM \`riviere-a1ff4.SERVICE_AGREEMENTS.service_agreements_snapshot_refreshed\`;
+    SELECT * FROM ${bqTable("SERVICE_AGREEMENTS", "service_agreements_snapshot_refreshed")};
   `;
   const [j2] = await bigquery.createQueryJob({ query: swapSql });
   await j2.getQueryResults();
 
   // Clean up refreshed temp table
-  await bigquery.dataset("SERVICE_AGREEMENTS").table("service_agreements_snapshot_refreshed").delete();
+  await bigquery.dataset(bqDataset("SERVICE_AGREEMENTS")).table("service_agreements_snapshot_refreshed").delete();
   console.log("✅ `service_agreements_snapshot` successfully replaced!");
 
   // 4. Re-apply BigQuery Search Index
   console.log("\n🔍 Step 3: Re-applying Search Index `service_agreements_search_idx`...");
   const indexSql = `
     CREATE SEARCH INDEX IF NOT EXISTS service_agreements_search_idx
-    ON \`riviere-a1ff4.SERVICE_AGREEMENTS.service_agreements_snapshot\`(
+    ON ${bqTable("SERVICE_AGREEMENTS", "service_agreements_snapshot")}(
       CUSTOMER_NAME,
       CUSTOMER_PHONE,
       CUSTOMER_CODE,
@@ -137,7 +137,7 @@ async function refreshServiceAgreementsSnapshot() {
   // 5. Update `service_agreements_search_live` view with new cutoff timestamp
   console.log("\n🌐 Step 4: Updating `service_agreements_search_live` view with new cutoff timestamp...");
   const updateViewSql = `
-    CREATE OR REPLACE VIEW \`riviere-a1ff4.SERVICE_AGREEMENTS.service_agreements_search_live\` AS
+    CREATE OR REPLACE VIEW ${bqTable("SERVICE_AGREEMENTS", "service_agreements_search_live")} AS
     WITH recent_changelog_latest AS (
       SELECT
         SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
@@ -206,7 +206,7 @@ async function refreshServiceAgreementsSnapshot() {
         IFNULL(JSON_EXTRACT_STRING_ARRAY(data, '$.PAYMENT_TYPE'), []) AS PAYMENT_TYPE,
         2 AS priority,
         ROW_NUMBER() OVER(PARTITION BY document_name ORDER BY timestamp DESC) as rn
-      FROM \`riviere-a1ff4.SERVICE_AGREEMENTS.SERVICE_AGREEMENTS_raw_changelog\`
+      FROM ${bqTable("SERVICE_AGREEMENTS", "SERVICE_AGREEMENTS_raw_changelog")}
       WHERE timestamp >= TIMESTAMP '${currentUtcTimestamp}'
     ),
     recent_live AS (
@@ -225,7 +225,7 @@ async function refreshServiceAgreementsSnapshot() {
         PET_BOTTLE_CUSTOMER, CREDIT_CUSTOMER, FIVE_GALLON_BOTTLE, PRODUCTS,
         PET_BOTTLE_PRODUCTS, PRODUCT_IDS, DELIVERY_DAY, PAYMENT_TYPE,
         1 AS priority
-      FROM \`riviere-a1ff4.SERVICE_AGREEMENTS.service_agreements_snapshot\`
+      FROM ${bqTable("SERVICE_AGREEMENTS", "service_agreements_snapshot")}
       
       UNION ALL
       

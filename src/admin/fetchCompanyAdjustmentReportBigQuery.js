@@ -1,7 +1,6 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_SHORTAGE = `\`${BQ_PROJECT}.SHORTAGE_OR_EXCESS.SHORTAGE_OR_EXCESS_raw_changelog\``;
+const T_SHORTAGE = bqTable("SHORTAGE_OR_EXCESS", "SHORTAGE_OR_EXCESS_raw_changelog");
 
 // In-memory LRU cache for Company Adjustment report (TTL: 60 seconds)
 const adjustmentCache = new Map();

@@ -1,7 +1,6 @@
-const { bigquery: defaultBigQuery } = require("../bigquery");
+const { bigquery: defaultBigQuery, bqTable } = require("../bigquery");
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_DSR_CLEARANCE = `\`${BQ_PROJECT}.DSR_CLEARANCE_REQUESTS.DSR_CLEARANCE_REQUESTS_raw_changelog\``;
+const T_DSR_CLEARANCE = bqTable("DSR_CLEARANCE_REQUESTS", "DSR_CLEARANCE_REQUESTS_raw_changelog");
 
 // In-memory LRU cache for DSR Clearance Report results (TTL: 60 seconds)
 const dsrClearanceCache = new Map();

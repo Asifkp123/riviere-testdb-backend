@@ -1,7 +1,7 @@
-const { bigquery } = require("./bigquery");
+const { bigquery, bqTable } = require("./bigquery");
 
 // Pointed to clean real-time hybrid search view
-const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customers_search_live`";
+const VIEW_REF = bqTable("CUSTOMERS", "customers_search_live");
 
 // In-memory LRU cache for bulk customer IDs (TTL: 60 seconds)
 const bulkSelectCache = new Map();

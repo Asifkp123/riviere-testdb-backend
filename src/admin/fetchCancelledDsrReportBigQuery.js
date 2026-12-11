@@ -1,7 +1,6 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
-const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
-const T_CANCELLED_DSR = `\`${BQ_PROJECT}.CANCELLED_DSR.cancelled_dsr_search_live\``;
+const T_CANCELLED_DSR = bqTable("CANCELLED_DSR", "cancelled_dsr_search_live");
 
 // In-memory LRU cache for Cancelled DSR Report results (TTL: 60 seconds)
 const cancelledDsrCache = new Map();

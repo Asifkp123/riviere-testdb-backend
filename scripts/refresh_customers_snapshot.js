@@ -1,4 +1,4 @@
-const { bigquery } = require("../src/bigquery");
+const { bigquery, bqDataset, bqTable } = require("../src/bigquery");
 
 async function refreshSnapshot() {
   console.log("🚀 Starting Customers Snapshot Refresh...");
@@ -10,25 +10,25 @@ async function refreshSnapshot() {
   // 2. Atomically bake all latest customers directly into customers_snapshot
   console.log("\n📦 Step 1: Atomically baking all latest customers into `customers_snapshot`...");
   const createSql = `
-    CREATE OR REPLACE TABLE \`riviere-a1ff4.CUSTOMERS.customers_snapshot\`
+    CREATE OR REPLACE TABLE ${bqTable("CUSTOMERS", "customers_snapshot")}
     PARTITION BY RANGE_BUCKET(REGION_BUCKET, GENERATE_ARRAY(0, 100, 1))
     CLUSTER BY ROUTE_NUMBER, CUSTOMER_STATUS, CUSTOMER_CATEGORY
     AS
     SELECT 
       *
-    FROM \`riviere-a1ff4.CUSTOMERS.customers_search_live\`
+    FROM ${bqTable("CUSTOMERS", "customers_search_live")}
   `;
   const [j1] = await bigquery.createQueryJob({ query: createSql });
   await j1.getQueryResults();
 
-  const [meta] = await bigquery.dataset("CUSTOMERS").table("customers_snapshot").getMetadata();
+  const [meta] = await bigquery.dataset(bqDataset("CUSTOMERS")).table("customers_snapshot").getMetadata();
   console.log(`✅ customers_snapshot updated with ${meta.numRows} verified customers!`);
 
   // 4. Re-apply BigQuery Search Index
   console.log("\n🔍 Step 3: Re-applying Search Index `customer_search_idx`...");
   const indexSql = `
     CREATE SEARCH INDEX IF NOT EXISTS customer_search_idx
-    ON \`riviere-a1ff4.CUSTOMERS.customers_snapshot\`(
+    ON ${bqTable("CUSTOMERS", "customers_snapshot")}(
       CUSTOMER_NAME,
       CUSTOMER_PHONE,
       WHATSAPP_NUMBER,
@@ -49,7 +49,7 @@ async function refreshSnapshot() {
   // 5. Update `customers_search_live` view with new cutoff timestamp
   console.log("\n🌐 Step 4: Updating `customers_search_live` view with new cutoff timestamp...");
   const updateViewSql = `
-    CREATE OR REPLACE VIEW \`riviere-a1ff4.CUSTOMERS.customers_search_live\` AS
+    CREATE OR REPLACE VIEW ${bqTable("CUSTOMERS", "customers_search_live")} AS
     WITH recent_changelog_latest AS (
       SELECT
         COALESCE(document_id, CUSTOMER_ID, JSON_VALUE(data, '$.CUSTOMER_ID')) AS CUSTOMER_ID,
@@ -171,7 +171,7 @@ async function refreshSnapshot() {
         operation,
         2 AS priority,
         ROW_NUMBER() OVER(PARTITION BY document_name ORDER BY timestamp DESC) as rn
-      FROM \`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_changelog\`
+      FROM ${bqTable("CUSTOMERS", "customer_realtime_raw_changelog")}
       WHERE timestamp >= TIMESTAMP '${currentUtcTimestamp}'
     ),
     recent_live AS (
@@ -192,7 +192,7 @@ async function refreshSnapshot() {
         'NO' AS EXISTING_CUSTOMER, '' AS CALL_TYPE,
         'INSERT' AS operation,
         1 AS priority
-      FROM \`riviere-a1ff4.CUSTOMERS.customers_snapshot\`
+      FROM ${bqTable("CUSTOMERS", "customers_snapshot")}
       
       UNION ALL
       

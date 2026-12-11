@@ -1,4 +1,4 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
 function pad2(n) {
   return n.toString().padStart(2, "0");
@@ -17,9 +17,8 @@ function toInt(v, defaultVal = 0) {
   return Number.isFinite(n) ? n : defaultVal;
 }
 
-const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
 // Use the high-performance partitioned & clustered hybrid live view
-const T_SERVICE_REQUEST = `\`${BQ_PROJECT}.SERVICE_REQUEST.service_request_search_live\``;
+const T_SERVICE_REQUEST = bqTable("SERVICE_REQUEST", "service_request_search_live");
 
 // In-memory LRU cache for Service Report results (TTL: 60 seconds)
 const serviceCache = new Map();

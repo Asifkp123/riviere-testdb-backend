@@ -1,6 +1,6 @@
 
 
-const admin = require('firebase-admin');
+const admin = require('./firebase');
 const fs = require('fs');
 const path = require('path');
 
@@ -26,10 +26,6 @@ const CONFIG = {
 
   // commit fail ആയാൽ എത്ര തവണ retry
   MAX_RETRIES: 3,
-
-  // service account key file
-  SERVICE_ACCOUNT_PATH:
-    process.env.SERVICE_ACCOUNT_PATH || path.join(__dirname, 'serviceAccountKey.json'),
 
   // മാറ്റേണ്ട fields
   FIELDS: [
@@ -68,17 +64,7 @@ function fmtDuration(ms) {
 // SECTION 3: FIREBASE INIT
 // ================================================================
 function initFirebase() {
-  if (admin.apps.length) return admin.firestore();
-
-  if (fs.existsSync(CONFIG.SERVICE_ACCOUNT_PATH)) {
-    const serviceAccount = require(CONFIG.SERVICE_ACCOUNT_PATH);
-    admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
-    log(`Firebase connected using service account file`);
-  } else {
-    admin.initializeApp({ credential: admin.credential.applicationDefault() });
-    log(`Firebase connected using default credentials (server environment)`);
-  }
-  return admin.firestore();
+  return admin.db;
 }
 
 // ================================================================

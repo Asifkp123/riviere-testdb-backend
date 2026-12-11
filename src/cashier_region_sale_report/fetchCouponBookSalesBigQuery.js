@@ -1,7 +1,6 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_BILLS = `\`${BQ_PROJECT}.BILLS.BILLS_raw_changelog\``;
+const T_BILLS = bqTable("BILLS", "BILLS_raw_changelog");
 
 function toDouble(v) {
     const n = Number(v);

@@ -1,7 +1,6 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_ROUTES = `\`${BQ_PROJECT}.ROUTES.ROUTES_raw_changelog\``;
+const T_ROUTES = bqTable("ROUTES", "ROUTES_raw_changelog");
 
 async function fetchAdminRoutesBigQuery({
     regionQuery,

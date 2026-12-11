@@ -1,4 +1,4 @@
-const { bigquery } = require("../src/bigquery");
+const { bigquery, bqDataset, bqTable } = require("../src/bigquery");
 
 async function refreshCancelledDsrSnapshot() {
   console.log("🚀 Starting Cancelled DSR BigQuery Snapshot Refresh...");
@@ -9,7 +9,7 @@ async function refreshCancelledDsrSnapshot() {
   // Step 1: Create Partitioned and Clustered Base Snapshot Table
   console.log("\n📦 Step 1: Baking `cancelled_dsr_snapshot` from raw changelog...");
   const snapshotSql = `
-    CREATE OR REPLACE TABLE \`riviere-a1ff4.CANCELLED_DSR.cancelled_dsr_snapshot\`
+    CREATE OR REPLACE TABLE ${bqTable("CANCELLED_DSR", "cancelled_dsr_snapshot")}
     PARTITION BY cancelled_date
     CLUSTER BY REGION, ROUTE, CANCELLED_STAFF_TYPE, CANCELLED_REASON
     AS
@@ -56,7 +56,7 @@ async function refreshCancelledDsrSnapshot() {
         ) AS cancelled_millis,
 
         ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) AS rn
-      FROM \`riviere-a1ff4.CANCELLED_DSR.CANCELLED_DSR_raw_changelog\`
+      FROM ${bqTable("CANCELLED_DSR", "CANCELLED_DSR_raw_changelog")}
       WHERE timestamp <= TIMESTAMP('${currentUtcTimestamp}')
     )
     SELECT * EXCEPT(rn)
@@ -66,7 +66,7 @@ async function refreshCancelledDsrSnapshot() {
 
   const [j1] = await bigquery.createQueryJob({ query: snapshotSql });
   await j1.getQueryResults();
-  const [meta1] = await bigquery.dataset("CANCELLED_DSR").table("cancelled_dsr_snapshot").getMetadata();
+  const [meta1] = await bigquery.dataset(bqDataset("CANCELLED_DSR")).table("cancelled_dsr_snapshot").getMetadata();
   console.log(`✅ \`cancelled_dsr_snapshot\` created with ${meta1.numRows} verified active records!`);
 
   // Step 2: Create Search Index
@@ -74,7 +74,7 @@ async function refreshCancelledDsrSnapshot() {
   try {
     const idxSql = `
       CREATE SEARCH INDEX IF NOT EXISTS cancelled_dsr_search_idx
-      ON \`riviere-a1ff4.CANCELLED_DSR.cancelled_dsr_snapshot\`(
+      ON ${bqTable("CANCELLED_DSR", "cancelled_dsr_snapshot")}(
         CUSTOMER_NAME,
         CUSTOMER_PHONE,
         CUSTOMER_ID,
@@ -96,7 +96,7 @@ async function refreshCancelledDsrSnapshot() {
   // Step 3: Create Hybrid Live View
   console.log("\n🌐 Step 3: Updating `cancelled_dsr_search_live` view...");
   const liveViewSql = `
-    CREATE OR REPLACE VIEW \`riviere-a1ff4.CANCELLED_DSR.cancelled_dsr_search_live\` AS
+    CREATE OR REPLACE VIEW ${bqTable("CANCELLED_DSR", "cancelled_dsr_search_live")} AS
     WITH recent_changelog_latest AS (
       SELECT
         SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
@@ -140,7 +140,7 @@ async function refreshCancelledDsrSnapshot() {
         ) AS cancelled_millis,
         2 AS priority,
         ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) AS rn
-      FROM \`riviere-a1ff4.CANCELLED_DSR.CANCELLED_DSR_raw_changelog\`
+      FROM ${bqTable("CANCELLED_DSR", "CANCELLED_DSR_raw_changelog")}
       WHERE _PARTITIONTIME >= TIMESTAMP_SUB(TIMESTAMP '${currentUtcTimestamp}', INTERVAL 1 HOUR)
         AND timestamp >= TIMESTAMP '${currentUtcTimestamp}'
     ),
@@ -149,7 +149,7 @@ async function refreshCancelledDsrSnapshot() {
     ),
     base AS (
       SELECT *, 1 AS priority
-      FROM \`riviere-a1ff4.CANCELLED_DSR.cancelled_dsr_snapshot\`
+      FROM ${bqTable("CANCELLED_DSR", "cancelled_dsr_snapshot")}
     ),
     combined AS (
       SELECT * FROM base

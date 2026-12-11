@@ -1,4 +1,4 @@
-const { bigquery } = require("../src/bigquery");
+const { bigquery, bqDataset, bqTable } = require("../src/bigquery");
 
 async function refreshServiceRequestSnapshot() {
   console.log("🚀 Starting Service Request Snapshot Refresh...");
@@ -10,7 +10,7 @@ async function refreshServiceRequestSnapshot() {
   // 2. Create new partitioned snapshot from changelog up to cutoff
   console.log("\n📦 Step 1: Baking latest deduplicated service requests into `service_request_snapshot`...");
   const createSql = `
-    CREATE OR REPLACE TABLE \`riviere-a1ff4.SERVICE_REQUEST.service_request_snapshot\`
+    CREATE OR REPLACE TABLE ${bqTable("SERVICE_REQUEST", "service_request_snapshot")}
     PARTITION BY service_date
     CLUSTER BY REGION, ROUTE_NUMBER, SERVICE_STATUS, COMPLAINT_TYPE
     AS
@@ -62,7 +62,7 @@ async function refreshServiceRequestSnapshot() {
           DATE(timestamp)
         ) AS service_date,
         ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) AS rn
-      FROM \`riviere-a1ff4.SERVICE_REQUEST.SERVICE_REQUEST_raw_changelog\`
+      FROM ${bqTable("SERVICE_REQUEST", "SERVICE_REQUEST_raw_changelog")}
       WHERE timestamp <= TIMESTAMP('${currentUtcTimestamp}')
         AND (
           JSON_VALUE(data, '$.CUSTOMER_NAME') IS NOT NULL OR 
@@ -79,14 +79,14 @@ async function refreshServiceRequestSnapshot() {
   const [j1] = await bigquery.createQueryJob({ query: createSql });
   await j1.getQueryResults();
 
-  const [meta] = await bigquery.dataset("SERVICE_REQUEST").table("service_request_snapshot").getMetadata();
+  const [meta] = await bigquery.dataset(bqDataset("SERVICE_REQUEST")).table("service_request_snapshot").getMetadata();
   console.log(`✅ service_request_snapshot created with ${meta.numRows} verified active service requests!`);
 
   // 3. Apply BigQuery Search Index
   console.log("\n🔍 Step 2: Applying Search Index `service_request_search_idx`...");
   const indexSql = `
     CREATE SEARCH INDEX IF NOT EXISTS service_request_search_idx
-    ON \`riviere-a1ff4.SERVICE_REQUEST.service_request_snapshot\`(
+    ON ${bqTable("SERVICE_REQUEST", "service_request_snapshot")}(
       CUSTOMER_NAME,
       CUSTOMER_PHONE,
       CUSTOMER_ID,
@@ -110,7 +110,7 @@ async function refreshServiceRequestSnapshot() {
   // 4. Update `service_request_search_live` view with new cutoff timestamp
   console.log("\n🌐 Step 3: Updating `service_request_search_live` view with new cutoff timestamp...");
   const updateViewSql = `
-    CREATE OR REPLACE VIEW \`riviere-a1ff4.SERVICE_REQUEST.service_request_search_live\` AS
+    CREATE OR REPLACE VIEW ${bqTable("SERVICE_REQUEST", "service_request_search_live")} AS
     WITH recent_changelog_latest AS (
       SELECT
         SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
@@ -160,7 +160,7 @@ async function refreshServiceRequestSnapshot() {
         ) AS service_date,
         2 AS priority,
         ROW_NUMBER() OVER(PARTITION BY document_name ORDER BY timestamp DESC) as rn
-      FROM \`riviere-a1ff4.SERVICE_REQUEST.SERVICE_REQUEST_raw_changelog\`
+      FROM ${bqTable("SERVICE_REQUEST", "SERVICE_REQUEST_raw_changelog")}
       WHERE _PARTITIONTIME >= TIMESTAMP_SUB(TIMESTAMP '${currentUtcTimestamp}', INTERVAL 1 HOUR)
         AND timestamp >= TIMESTAMP '${currentUtcTimestamp}'
         AND (
@@ -185,7 +185,7 @@ async function refreshServiceRequestSnapshot() {
         SERIAL_NUMBER, SERVICE_REQUEST_ID, ORDER_NUMBER,
         service_date_millis, service_date,
         1 AS priority
-      FROM \`riviere-a1ff4.SERVICE_REQUEST.service_request_snapshot\`
+      FROM ${bqTable("SERVICE_REQUEST", "service_request_snapshot")}
       
       UNION ALL
       

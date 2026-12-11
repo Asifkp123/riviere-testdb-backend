@@ -1,4 +1,4 @@
-const { bigquery: defaultBigQuery } = require("../bigquery");
+const { bigquery: defaultBigQuery, bqTable } = require("../bigquery");
 
 function pad2(n) {
   return n.toString().padStart(2, "0");
@@ -9,9 +9,8 @@ function toInt(v, defaultVal = 0) {
   return Number.isFinite(n) ? n : defaultVal;
 }
 
-const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
 // Use the high-performance partitioned & clustered hybrid live view
-const T_ENQUIRIES = `\`${BQ_PROJECT}.ENQUIRIES.enquiries_search_live\``;
+const T_ENQUIRIES = bqTable("ENQUIRIES", "enquiries_search_live");
 
 // In-memory LRU cache for New Enquiries report results (TTL: 60 seconds)
 const enquiryCache = new Map();

@@ -1,4 +1,4 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqDataset } = require("../bigquery");
 
 let isMasterRefreshInProgress = false;
 
@@ -139,7 +139,7 @@ const SNAPSHOT_CONFIGS = [
  */
 async function inspectSnapshotCutoffAge(dataset, view) {
   try {
-    const [meta] = await bigquery.dataset(dataset).table(view).getMetadata();
+    const [meta] = await bigquery.dataset(bqDataset(dataset)).table(view).getMetadata();
     const query = meta.view?.query || "";
     // Match cutoff timestamp in view definition
     const match = query.match(/timestamp\s*>=\s*(?:TIMESTAMP\s*)?['"]([^'"]+)['"]/i);

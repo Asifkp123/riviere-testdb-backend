@@ -1,4 +1,4 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
 function pad2(n) {
     return n.toString().padStart(2, "0");
@@ -9,8 +9,7 @@ function toInt(v, defaultVal = 0) {
     return Number.isFinite(n) ? n : defaultVal;
 }
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_STAFFS = `\`${BQ_PROJECT}.STAFF_DETAILS.STAFF_DETAILS_raw_changelog\``;
+const T_STAFFS = bqTable("STAFF_DETAILS", "STAFF_DETAILS_raw_changelog");
 
 async function fetchAllStaffBigQuery({
     regionQuery,

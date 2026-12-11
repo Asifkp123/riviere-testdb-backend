@@ -1,8 +1,7 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
-const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
-const T_STOCK_TRANSFER = `\`${BQ_PROJECT}.STOCK_TRANSFER.STOCK_TRANSFER_raw_changelog\``;
-const T_MARK_DAMAGE = `\`${BQ_PROJECT}.MARK_DAMAGE.MARK_DAMAGE_raw_changelog\``;
+const T_STOCK_TRANSFER = bqTable("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog");
+const T_MARK_DAMAGE = bqTable("MARK_DAMAGE", "MARK_DAMAGE_raw_changelog");
 
 /**
  * Controller to fetch aggregated Route and Sales Executive stats for Store Operator Daily Closing table.

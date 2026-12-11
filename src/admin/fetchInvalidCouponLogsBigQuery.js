@@ -1,7 +1,6 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_CHANGELOG = `\`${BQ_PROJECT}.INVALID_COUPON_LOGS.invalid_coupon_logs_raw_changelog\``;
+const T_CHANGELOG = bqTable("INVALID_COUPON_LOGS", "invalid_coupon_logs_raw_changelog");
 
 /**
  * Fetch Invalid Coupon Scan Logs exclusively from BigQuery with dynamic filters and pagination.

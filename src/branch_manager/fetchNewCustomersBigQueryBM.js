@@ -1,8 +1,8 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 const { db } = require("../firebase");
 
 // Clean, fully-featured, 100% real-time hybrid search view:
-const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customers_search_live`";
+const VIEW_REF = bqTable("CUSTOMERS", "customers_search_live");
 
 // In-memory LRU cache for search results (TTL: 60 seconds)
 const searchCache = new Map();
@@ -241,7 +241,7 @@ async function fetchNewCustomersBigQueryBM(req, res) {
           SUM(CASE WHEN ADDED_BY_DATE_MILLIS >= @thisWeekStart AND ADDED_BY_DATE_MILLIS <= @thisWeekEnd THEN FILLED_FIVE_GALLON_BOTTLE ELSE 0 END) AS THIS_WEEK,
           SUM(CASE WHEN ADDED_BY_DATE_MILLIS >= @lastWeekStart AND ADDED_BY_DATE_MILLIS <= @lastWeekEnd THEN FILLED_FIVE_GALLON_BOTTLE ELSE 0 END) AS LAST_WEEK,
           SUM(CASE WHEN ADDED_BY_DATE_MILLIS >= @secondLastWeekStart AND ADDED_BY_DATE_MILLIS <= @secondLastWeekEnd THEN FILLED_FIVE_GALLON_BOTTLE ELSE 0 END) AS SECOND_LAST_WEEK
-        FROM \`riviere-a1ff4.BILLS.bills_search_live\`
+        FROM ${bqTable("BILLS", "bills_search_live")}
         WHERE ADDED_BY_DATE_MILLIS >= @secondLastWeekStart
           AND ADDED_BY_DATE_MILLIS <= @thisWeekEnd
         GROUP BY CUSTOMER_ID

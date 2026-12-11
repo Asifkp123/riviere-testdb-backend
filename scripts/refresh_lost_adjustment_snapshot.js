@@ -1,4 +1,4 @@
-const { bigquery } = require("../src/bigquery");
+const { bigquery, bqDataset, bqTable } = require("../src/bigquery");
 
 async function refreshLostAdjustmentSnapshot() {
   console.log("🚀 Starting Lost Adjustment Snapshot Refresh...");
@@ -10,7 +10,7 @@ async function refreshLostAdjustmentSnapshot() {
   // 2. Create new partitioned snapshot from changelog up to cutoff
   console.log("\n📦 Step 1: Baking latest deduplicated lost adjustment records into `lost_adjustment_snapshot`...");
   const createSql = `
-    CREATE OR REPLACE TABLE \`riviere-a1ff4.CUSTOMER_CARE_LOGS.lost_adjustment_snapshot\`
+    CREATE OR REPLACE TABLE ${bqTable("CUSTOMER_CARE_LOGS", "lost_adjustment_snapshot")}
     PARTITION BY adjustment_date
     CLUSTER BY REGION, ROUTE_NUMBER, STAFF_TYPE, STAFF_NAME
     AS
@@ -73,7 +73,7 @@ async function refreshLostAdjustmentSnapshot() {
         ) AS adjustment_millis,
 
         ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) AS rn
-      FROM \`riviere-a1ff4.CUSTOMER_CARE_LOGS.CUSTOMER_CARE_LOGS_raw_changelog\`
+      FROM ${bqTable("CUSTOMER_CARE_LOGS", "CUSTOMER_CARE_LOGS_raw_changelog")}
       WHERE timestamp <= TIMESTAMP('${currentUtcTimestamp}')
         AND UPPER(TRIM(COALESCE(JSON_VALUE(data, '$.FROM'), ''))) = 'LOST_ADJUSTMENT'
         AND UPPER(TRIM(COALESCE(JSON_VALUE(data, '$.CALLED_STATUS'), ''))) = 'COMPLETED'
@@ -89,14 +89,14 @@ async function refreshLostAdjustmentSnapshot() {
   const [j1] = await bigquery.createQueryJob({ query: createSql });
   await j1.getQueryResults();
 
-  const [meta] = await bigquery.dataset("CUSTOMER_CARE_LOGS").table("lost_adjustment_snapshot").getMetadata();
+  const [meta] = await bigquery.dataset(bqDataset("CUSTOMER_CARE_LOGS")).table("lost_adjustment_snapshot").getMetadata();
   console.log(`✅ lost_adjustment_snapshot created with ${meta.numRows} verified active records!`);
 
   // 3. Apply BigQuery Search Index
   console.log("\n🔍 Step 2: Applying Search Index `lost_adjustment_search_idx`...");
   const indexSql = `
     CREATE SEARCH INDEX IF NOT EXISTS lost_adjustment_search_idx
-    ON \`riviere-a1ff4.CUSTOMER_CARE_LOGS.lost_adjustment_snapshot\`(
+    ON ${bqTable("CUSTOMER_CARE_LOGS", "lost_adjustment_snapshot")}(
       CUSTOMER_NAME,
       CUSTOMER_PHONE,
       CUSTOMER_ID,
@@ -118,7 +118,7 @@ async function refreshLostAdjustmentSnapshot() {
   // 4. Update `lost_adjustment_search_live` view with new cutoff timestamp
   console.log("\n🌐 Step 3: Updating `lost_adjustment_search_live` view with new cutoff timestamp...");
   const updateViewSql = `
-    CREATE OR REPLACE VIEW \`riviere-a1ff4.CUSTOMER_CARE_LOGS.lost_adjustment_search_live\` AS
+    CREATE OR REPLACE VIEW ${bqTable("CUSTOMER_CARE_LOGS", "lost_adjustment_search_live")} AS
     WITH recent_changelog_latest AS (
       SELECT
         SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
@@ -178,7 +178,7 @@ async function refreshLostAdjustmentSnapshot() {
         ) AS adjustment_millis,
         2 AS priority,
         ROW_NUMBER() OVER(PARTITION BY document_name ORDER BY timestamp DESC) as rn
-      FROM \`riviere-a1ff4.CUSTOMER_CARE_LOGS.CUSTOMER_CARE_LOGS_raw_changelog\`
+      FROM ${bqTable("CUSTOMER_CARE_LOGS", "CUSTOMER_CARE_LOGS_raw_changelog")}
       WHERE _PARTITIONTIME >= TIMESTAMP_SUB(TIMESTAMP '${currentUtcTimestamp}', INTERVAL 1 HOUR)
         AND timestamp >= TIMESTAMP '${currentUtcTimestamp}'
         AND UPPER(TRIM(COALESCE(JSON_VALUE(data, '$.FROM'), ''))) = 'LOST_ADJUSTMENT'
@@ -192,7 +192,7 @@ async function refreshLostAdjustmentSnapshot() {
     ),
     base AS (
       SELECT *, 1 AS priority
-      FROM \`riviere-a1ff4.CUSTOMER_CARE_LOGS.lost_adjustment_snapshot\`
+      FROM ${bqTable("CUSTOMER_CARE_LOGS", "lost_adjustment_snapshot")}
     ),
     combined AS (
       SELECT * FROM base

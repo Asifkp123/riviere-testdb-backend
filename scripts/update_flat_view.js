@@ -1,7 +1,7 @@
-const { bigquery } = require("../src/bigquery");
+const { bigquery, bqTable } = require("../src/bigquery");
 
 const flatViewSql = `
-CREATE OR REPLACE VIEW \`riviere-a1ff4.CUSTOMERS.CUSTOMERS_FLAT_VIEW\` AS
+CREATE OR REPLACE VIEW ${bqTable("CUSTOMERS", "CUSTOMERS_FLAT_VIEW")} AS
 WITH latest AS (
   SELECT
     document_id AS CUSTOMER_ID,
@@ -58,7 +58,7 @@ WITH latest AS (
     COALESCE(ADDED_DATE_MILLIS, SAFE_CAST(JSON_VALUE(data, '$.ADDED_DATE_MILLIS') AS INT64)) AS ADDED_DATE_MILLIS,
     operation,
     ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY timestamp DESC) AS row_num
-  FROM \`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_changelog\`
+  FROM ${bqTable("CUSTOMERS", "customer_realtime_raw_changelog")}
 )
 SELECT * EXCEPT(row_num, operation)
 FROM latest

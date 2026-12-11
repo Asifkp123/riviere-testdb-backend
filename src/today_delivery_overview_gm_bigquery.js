@@ -1,11 +1,10 @@
 const admin = require("./firebase");
 const db = admin.firestore();
-const { bigquery } = require("./bigquery");
+const { bigquery, bqTable } = require("./bigquery");
 const todayDeliveryOverviewGM = require("./today_delivery_overview_gm");
 
-const BQ_PROJECT = "riviere-a1ff4";
-const T_BILLS = `\`${BQ_PROJECT}.BILLS.bills_search_live\``;
-const T_PHONE_ORDERS = `\`${BQ_PROJECT}.PHONE_ORDERS.PHONE_ORDERS_raw_changelog\``;
+const T_BILLS = bqTable("BILLS", "bills_search_live");
+const T_PHONE_ORDERS = bqTable("PHONE_ORDERS", "PHONE_ORDERS_raw_changelog");
 
 // 60-second in-memory LRU cache to eliminate duplicate scans
 const overviewCache = new Map();

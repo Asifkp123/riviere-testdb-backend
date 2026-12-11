@@ -1,10 +1,10 @@
-const { bigquery } = require("../src/bigquery");
+const { bigquery, bqTable } = require("../src/bigquery");
 
 async function updateCustomersSearchLive() {
   console.log("🚀 Updating `customers_search_live` view with deterministic snapshot cutoff, INACTIVE_DATE, and timestamp objects...");
   
   const createHybridLiveViewSql = `
-    CREATE OR REPLACE VIEW \`riviere-a1ff4.CUSTOMERS.customers_search_live\` AS
+    CREATE OR REPLACE VIEW ${bqTable("CUSTOMERS", "customers_search_live")} AS
     WITH recent_changelog_latest AS (
       SELECT
         COALESCE(document_id, CUSTOMER_ID, JSON_VALUE(data, '$.CUSTOMER_ID')) AS CUSTOMER_ID,
@@ -84,7 +84,7 @@ async function updateCustomersSearchLive() {
         operation,
         2 AS priority,
         ROW_NUMBER() OVER(PARTITION BY document_name ORDER BY timestamp DESC) as rn
-      FROM \`riviere-a1ff4.CUSTOMERS.customer_realtime_raw_changelog\`
+      FROM ${bqTable("CUSTOMERS", "customer_realtime_raw_changelog")}
       WHERE timestamp >= TIMESTAMP '2026-10-14 10:19:39 UTC'
     ),
     recent_live AS (
@@ -105,7 +105,7 @@ async function updateCustomersSearchLive() {
         EXISTING_CUSTOMER, CALL_TYPE,
         'INSERT' AS operation,
         1 AS priority
-      FROM \`riviere-a1ff4.CUSTOMERS.customers_snapshot\`
+      FROM ${bqTable("CUSTOMERS", "customers_snapshot")}
       
       UNION ALL
       

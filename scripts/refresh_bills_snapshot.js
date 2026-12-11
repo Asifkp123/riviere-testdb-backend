@@ -1,4 +1,4 @@
-const { bigquery } = require("../src/bigquery");
+const { bigquery, bqDataset, bqTable } = require("../src/bigquery");
 
 async function refreshBillsSnapshot() {
   console.log("🚀 Starting Bills Snapshot Refresh...");
@@ -10,7 +10,7 @@ async function refreshBillsSnapshot() {
   // 2. Create new partitioned snapshot from changelog up to cutoff
   console.log("\n📦 Step 1: Baking latest deduplicated bills into `bills_snapshot_refreshed`...");
   const createSql = `
-    CREATE OR REPLACE TABLE \`riviere-a1ff4.BILLS.bills_snapshot_refreshed\`
+    CREATE OR REPLACE TABLE ${bqTable("BILLS", "bills_snapshot_refreshed")}
     PARTITION BY bill_date
     CLUSTER BY ROUTE_NUMBER, REGION, STATUS, AGREEMENT_TYPE
     AS
@@ -96,7 +96,7 @@ async function refreshBillsSnapshot() {
         COALESCE(JSON_QUERY(data, '$.FIVE_GALLON_BOTTLE'), '') AS FIVE_GALLON_BOTTLE,
         IFNULL(JSON_EXTRACT_STRING_ARRAY(data, '$.PAYMENT_TYPE'), []) AS PAYMENT_TYPE,
         ROW_NUMBER() OVER (PARTITION BY document_name ORDER BY timestamp DESC) AS rn
-      FROM \`riviere-a1ff4.BILLS.BILLS_raw_changelog\`
+      FROM ${bqTable("BILLS", "BILLS_raw_changelog")}
       WHERE timestamp <= TIMESTAMP('${currentUtcTimestamp}')
     )
     SELECT * EXCEPT(rn)
@@ -107,30 +107,30 @@ async function refreshBillsSnapshot() {
   const [j1] = await bigquery.createQueryJob({ query: createSql });
   await j1.getQueryResults();
 
-  const [meta] = await bigquery.dataset("BILLS").table("bills_snapshot_refreshed").getMetadata();
+  const [meta] = await bigquery.dataset(bqDataset("BILLS")).table("bills_snapshot_refreshed").getMetadata();
   console.log(`✅ bills_snapshot_refreshed created with ${meta.numRows} verified bills!`);
 
   // 3. Atomically replace base table (Zero Downtime)
   console.log("\n🔄 Step 2: Atomically replacing `bills_snapshot` with fresh partitioned table...");
   const swapSql = `
-    CREATE OR REPLACE TABLE \`riviere-a1ff4.BILLS.bills_snapshot\`
+    CREATE OR REPLACE TABLE ${bqTable("BILLS", "bills_snapshot")}
     PARTITION BY bill_date
     CLUSTER BY ROUTE_NUMBER, REGION, STATUS, AGREEMENT_TYPE
     AS
-    SELECT * FROM \`riviere-a1ff4.BILLS.bills_snapshot_refreshed\`;
+    SELECT * FROM ${bqTable("BILLS", "bills_snapshot_refreshed")};
   `;
   const [j2] = await bigquery.createQueryJob({ query: swapSql });
   await j2.getQueryResults();
 
   // Clean up refreshed temp table
-  await bigquery.dataset("BILLS").table("bills_snapshot_refreshed").delete();
+  await bigquery.dataset(bqDataset("BILLS")).table("bills_snapshot_refreshed").delete();
   console.log("✅ `bills_snapshot` successfully replaced!");
 
   // 4. Re-apply BigQuery Search Index
   console.log("\n🔍 Step 3: Re-applying Search Index `bills_search_idx`...");
   const indexSql = `
     CREATE SEARCH INDEX IF NOT EXISTS bills_search_idx
-    ON \`riviere-a1ff4.BILLS.bills_snapshot\`(
+    ON ${bqTable("BILLS", "bills_snapshot")}(
       CUSTOMER_NAME,
       CUSTOMER_PHONE,
       CUSTOMER_CODE,
@@ -152,7 +152,7 @@ async function refreshBillsSnapshot() {
   // 5. Update `bills_search_live` view with new cutoff timestamp
   console.log("\n🌐 Step 4: Updating `bills_search_live` view with new cutoff timestamp...");
   const updateViewSql = `
-    CREATE OR REPLACE VIEW \`riviere-a1ff4.BILLS.bills_search_live\` AS
+    CREATE OR REPLACE VIEW ${bqTable("BILLS", "bills_search_live")} AS
     WITH recent_changelog_latest AS (
       SELECT
         SPLIT(document_name, '/')[OFFSET(ARRAY_LENGTH(SPLIT(document_name, '/')) - 1)] AS document_id,
@@ -236,7 +236,7 @@ async function refreshBillsSnapshot() {
         IFNULL(JSON_EXTRACT_STRING_ARRAY(data, '$.PAYMENT_TYPE'), []) AS PAYMENT_TYPE,
         2 AS priority,
         ROW_NUMBER() OVER(PARTITION BY document_name ORDER BY timestamp DESC) as rn
-      FROM \`riviere-a1ff4.BILLS.BILLS_raw_changelog\`
+      FROM ${bqTable("BILLS", "BILLS_raw_changelog")}
       WHERE timestamp >= TIMESTAMP '${currentUtcTimestamp}'
     ),
     recent_live AS (
@@ -256,7 +256,7 @@ async function refreshBillsSnapshot() {
         PET_BOTTLE_FOC_COUNT, FOC_BOTTLES, M_FOC_BOTTLES, COUPON_COUNT,
         PRODUCT_CATEGORIES, PRODUCT_IDS, PRODUCTS, FIVE_GALLON_BOTTLE, PAYMENT_TYPE,
         1 AS priority
-      FROM \`riviere-a1ff4.BILLS.bills_snapshot\`
+      FROM ${bqTable("BILLS", "bills_snapshot")}
       
       UNION ALL
       

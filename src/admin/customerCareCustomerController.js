@@ -1,7 +1,7 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
 // Clean, fully-featured, 100% real-time hybrid search view:
-const VIEW_REF = "`riviere-a1ff4.CUSTOMERS.customers_search_live`";
+const VIEW_REF = bqTable("CUSTOMERS", "customers_search_live");
 
 // In-memory LRU cache for search results (TTL: 60 seconds)
 const searchCache = new Map();
@@ -620,7 +620,7 @@ async function searchCustomersCustomerCareBigQuery(req, res) {
               document_id,
               data,
               ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY timestamp DESC) AS rn
-            FROM \`riviere-a1ff4.CUSTOMERS.CUSTOMERS_raw_changelog\`
+            FROM ${bqTable("CUSTOMERS", "CUSTOMERS_raw_changelog")}
             WHERE document_id IN UNNEST(@inactiveIds)
           )
           WHERE rn = 1

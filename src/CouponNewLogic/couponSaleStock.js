@@ -1,6 +1,5 @@
-const admin = require("firebase-admin");
-if (!admin.apps.length) admin.initializeApp();
-const db = admin.firestore();
+const admin = require("../firebase");
+const db = admin.db;
 const FieldPath = admin.firestore.FieldPath;
 
 const n = (v) => (typeof v === "number" ? Math.trunc(v) : parseInt(v, 10) || 0);

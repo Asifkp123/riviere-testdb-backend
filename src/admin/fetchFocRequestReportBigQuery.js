@@ -1,9 +1,8 @@
-const { bigquery } = require("../bigquery");
+const { bigquery, bqTable } = require("../bigquery");
 
-const BQ_PROJECT = process.env.BIGQUERY_PROJECT_ID || "riviere-a1ff4";
-const T_FOC = `\`${BQ_PROJECT}.FOC_REQUESTS.foc_search_live\``;
-const T_MFOC = `\`${BQ_PROJECT}.MARKETING_FOC_REQUESTS.marketing_foc_search_live\``;
-const T_PETBOTTLE_FOC = `\`${BQ_PROJECT}.PETBOTTLE_FOC_REQUESTS.petbottle_foc_search_live\``;
+const T_FOC = bqTable("FOC_REQUESTS", "foc_search_live");
+const T_MFOC = bqTable("MARKETING_FOC_REQUESTS", "marketing_foc_search_live");
+const T_PETBOTTLE_FOC = bqTable("PETBOTTLE_FOC_REQUESTS", "petbottle_foc_search_live");
 
 // In-memory LRU cache for FOC Request Report results (TTL: 60 seconds)
 const focRequestCache = new Map();
@@ -330,7 +329,7 @@ async function fetchFocRequestReportBigQuery(params = {}) {
       COALESCE(NULLIF(f.STAFF_TYPE, ''), UPPER(TRIM(s.STAFF_JOB_ROLE)), '') AS effective_staff_type,
       COUNT(1) OVER() AS total_count
     FROM ${tableName} f
-    LEFT JOIN \`${BQ_PROJECT}.STAFF_DETAILS.staff_optimized\` s
+    LEFT JOIN ${bqTable("STAFF_DETAILS", "staff_optimized")} s
       ON LOWER(TRIM(f.STAFF_NAME)) = LOWER(TRIM(s.STAFF_NAME))
     ${dynamicWhere}
     ORDER BY f.added_millis DESC

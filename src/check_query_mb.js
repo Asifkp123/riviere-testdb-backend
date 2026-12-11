@@ -3,9 +3,7 @@
 // This does a DRY RUN — BigQuery estimates the bytes it WOULD scan,
 // without actually executing the query or charging for it.
 
-const { BigQuery } = require("@google-cloud/bigquery");
-const bigquery = new BigQuery();
-
+const { bigquery, bqTable } = require("./bigquery");
 async function checkMB(label, sql, params, types) {
   const [job] = await bigquery.createQueryJob({
     query: sql,
@@ -28,7 +26,7 @@ async function main() {
 
   await checkMB(
     "Q0 STOCKS",
-    `SELECT data FROM \`riviere-a1ff4.STOCKS.STOCKS_raw_changelog\`
+    `SELECT data FROM ${bqTable("STOCKS", "STOCKS_raw_changelog")}
      WHERE document_id = @routeId AND operation != 'DELETE'
      ORDER BY timestamp DESC
      LIMIT 1`,
@@ -37,7 +35,7 @@ async function main() {
 
   await checkMB(
     "Q1-Q4 MERGED STOCK_TRANSFER",
-    `SELECT data FROM \`riviere-a1ff4.STOCK_TRANSFER.STOCK_TRANSFER_raw_changelog\`
+    `SELECT data FROM ${bqTable("STOCK_TRANSFER", "STOCK_TRANSFER_raw_changelog")}
      WHERE operation != 'DELETE'
      AND JSON_VALUE(data, '$.REGION_ID') = @regionId
      AND JSON_VALUE(data, '$.ROUTE_NUMBER') = @routeNumber
